@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 
+// Loading the bot can take most of a minute on a cold CI runner with several browsers starting
+// at once, so these tests need more than Playwright's default 30 s budget (the load wait alone is 50 s).
+test.describe.configure({ timeout: 90_000 })
+
 async function enterBeginnerTable(page: Page) {
   await page.goto('/')
   const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
