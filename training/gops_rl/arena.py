@@ -4,89 +4,24 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 import numpy as np
 import torch
 
-from .environment import GOPSEnvironment, GameState
-from .model import ActorCritic
+from .agents import Agent, NearestPrizeAgent, PolicyAgent, PotAwareAgent, RandomAgent, reseed
+from .environment import GOPSEnvironment
 
-
-class Agent(Protocol):
-    name: str
-
-    def choose_batch(
-        self,
-        observations: np.ndarray,
-        legal_masks: np.ndarray,
-        states: list[GameState],
-        players: np.ndarray,
-    ) -> np.ndarray: ...
-
-
-class PolicyAgent:
-    def __init__(self, checkpoint: Path, device: torch.device, seed: int = 0):
-        payload = torch.load(checkpoint, map_location=device, weights_only=False)
-        config = payload["config"]
-        self.model = ActorCritic(int(config["hidden_size"])).to(device)
-        self.model.load_state_dict(payload["model_state"])
-        self.model.eval()
-        self.device = device
-        self.name = checkpoint.stem
-        self.generator = torch.Generator(device=device).manual_seed(seed)
-        self.update = int(payload["update"])
-
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
-        del states, players
-        with torch.no_grad():
-            observation = torch.as_tensor(observations, dtype=torch.float32, device=self.device)
-            mask = torch.as_tensor(legal_masks, dtype=torch.float32, device=self.device)
-            distribution, _ = self.model.distribution(observation, mask)
-            actions = torch.multinomial(distribution.probs, 1, generator=self.generator).squeeze(1)
-        return actions.cpu().numpy() + 1
-
-
-class RandomAgent:
-    name = "random"
-
-    def __init__(self, seed: int = 0):
-        self.random = np.random.default_rng(seed)
-
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
-        del observations, states, players
-        choices = []
-        for mask in legal_masks:
-            legal = np.flatnonzero(mask) + 1
-            choices.append(int(self.random.choice(legal)))
-        return np.asarray(choices)
-
-
-class NearestPrizeAgent:
-    name = "nearest-prize"
-
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
-        del observations, players
-        choices = []
-        for mask, state in zip(legal_masks, states, strict=True):
-            legal = np.flatnonzero(mask) + 1
-            target = int(state.current_prize or 1)
-            choices.append(int(min(legal, key=lambda card: (abs(card - target), card))))
-        return np.asarray(choices)
-
-
-class PotAwareAgent:
-    name = "pot-aware"
-
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
-        del observations, players
-        choices = []
-        for mask, state in zip(legal_masks, states, strict=True):
-            legal = np.flatnonzero(mask) + 1
-            pot = state.carried_pot + int(state.current_prize or 0)
-            target = min(state.deck_size, max(1, round(pot * state.deck_size / max(1, state.deck_size * 2))))
-            choices.append(int(min(legal, key=lambda card: (abs(card - target), -card))))
-        return np.asarray(choices)
+__all__ = [
+    "Agent",
+    "ArenaResult",
+    "NearestPrizeAgent",
+    "PolicyAgent",
+    "PotAwareAgent",
+    "RandomAgent",
+    "evaluate_run",
+    "play_matchup",
+    "reseed",
+]
 
 
 @dataclass(frozen=True)

@@ -22,6 +22,31 @@ From the repository root:
   --output web/public/models
 ```
 
+## League evaluation
+
+`league` plays every pair of agents on identical deals from both seats. It fits Bradley–Terry Elo ratings (random = 0) with bootstrap 95% intervals and writes `league.json` and `league.md`:
+
+```powershell
+# Shipped web tiers plus every heuristic baseline (the default)
+.venv\Scripts\python -m training.gops_rl league --games 3000 --output training/reports/league-release-v1
+
+# Compare a new checkpoint, greedy and at T=0.5, against a few baselines only
+.venv\Scripts\python -m training.gops_rl league `
+  --agent new=ckpt:training/runs/my-run/checkpoints/checkpoint-0500.pt `
+  --agent new-greedy=ckpt:training/runs/my-run/checkpoints/checkpoint-0500.pt@0 `
+  --release web/public/models@0.5 `
+  --heuristics random match-prize noisy-match
+```
+
+Agent specs are `[label=]kind[:path][@temperature]`. The kinds are:
+
+- a heuristic: `random`, `match-prize`, `match-prize+1`, `noisy-match` (a human proxy), `pot-aware`, `hoarder` or `aggressor`;
+- `ckpt:<file.pt>`, a PyTorch checkpoint;
+- `onnx:<file.onnx>`, a single exported model;
+- `release:<models dir>`, every tier listed in that directory's `manifest.json`.
+
+The deterministic heuristics beat each other in rock-paper-scissors cycles (for example, `match-prize+1` crushes `match-prize` but loses to `aggressor`). Their Elo is therefore only a summary, and the head-to-head matrix is the ground truth. `training/reports/league-release-v1/` is the baseline for the v1 models.
+
 Use `--resume <checkpoint>` to continue an interrupted run. Evaluation caches each completed checkpoint immediately, so large arenas can also resume without repeating completed work.
 
 ## Cloud portability

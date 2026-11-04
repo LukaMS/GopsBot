@@ -24,7 +24,8 @@ Round-1 policy entropy: Beginner 2.52 nats (uniform over 13 cards is 2.56), Expe
 2. **Beginner is close to uniformly random.** Random play looks nonsensical rather than like a beginner.
 3. **Lower temperature or argmax doesn't fix it.** Expert scores 0.42–0.44 against match-prize at T = 1.0, 0.5, 0.25 and greedy. The policy itself is undertrained.
 4. **The "calibration" gate measures the wrong thing.** `arenaElo` is just the logit of the average score rate against three fixed heuristics, not Elo between tiers. The tier checkpoints (`[5, 30, 40, 160]`) appear hand-picked to pass a 75-point gap, and a 75-point gap means about a 60/40 split, which players barely notice.
-5. **Root causes in training:** only 160 updates × 128 games ≈ **20k games total**; an entropy bonus of 0.02 that never decays; 80% mirror self-play (which cycles in simultaneous-move games); heuristic bots are never in the opponent pool; and the reward is score margin, while players judge bots by win/loss.
+5. **The full league (task 0.2) confirms it.** With seven heuristics and 3,000 games per seat, Expert ranks only **4th of 11** (+390 Elo). The human proxy `noisy-match` (+414) and two one-line scripts rate higher. **Beginner is indistinguishable from random:** +1 Elo, CI −4…+6, and 0.51 head-to-head. The tier gaps are uneven: +107, +89, then +193.
+6. **Root causes in training:** only 160 updates × 128 games ≈ **20k games total**; an entropy bonus of 0.02 that never decays; 80% mirror self-play (which cycles in simultaneous-move games); heuristic bots are never in the opponent pool; and the reward is score margin, while players judge bots by win/loss.
 
 ---
 
@@ -56,13 +57,13 @@ Round-1 policy entropy: Beginner 2.52 nats (uniform over 13 cards is 2.56), Expe
 Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days). Every task has a done-when check.
 
 ### Phase 0 — Foundations
-- [ ] **0.1 [S]** Make an initial commit and rename `master` → `main` (or point CI at `master`). Stop tracking `.venv`/checkpoints (already in `.gitignore`; verify). *Done when:* `git log` shows the baseline and CI triggers on the right branch.
-- [ ] **0.2 [M]** Build an evaluation harness, `training/gops_rl/league_eval.py`:
+- [x] **0.1 [S]** Make an initial commit and rename `master` → `main` (or point CI at `master`). Stop tracking `.venv`/checkpoints (already in `.gitignore`; verify). *Done when:* `git log` shows the baseline and CI triggers on the right branch.
+- [x] **0.2 [M]** Build an evaluation harness, `training/gops_rl/league_eval.py`:
   - round robin between any set of agents (checkpoints, heuristics, search bots), both seats;
   - Bradley–Terry Elo with bootstrap CIs, anchored at random = 0;
   - more heuristic baselines: `match-prize`, `match-prize+1`, `noisy-match` (a human proxy), `hoarder` (saves high cards), `aggressor`;
   - a JSON + Markdown report.
-  *Done when:* it reproduces the table in §1.
+  *Done when:* it reproduces the table in §1. ✅ Baseline in `training/reports/league-release-v1/`.
 - [ ] **0.3 [M]** Add a best-response probe: train a fresh PPO agent for a fixed budget against a **frozen** policy and report its score rate as the real exploitability number. Replace the mislabeled `exploitabilityProbe`.
 - [ ] **0.4 [L]** Add an exact solver for small decks (n ≤ 6–7): backward induction with a zero-sum matrix-game LP at each state. Use it to measure **true exploitability** and to sanity-check the PPO pipeline on small decks before spending compute on 13 cards.
 
@@ -139,10 +140,11 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 ---
 
-## 4. Decision points before starting
-1. **Tier philosophy:** the README forbids "injected mistakes." Tiers based on personas or temperature (2.3) break that rule but produce differences players can feel. Recommended: allow it.
-2. **Compute budget for 1.6:** CPU-only works after vectorization (1.1). A GPU only helps with larger networks.
-3. **Drop ONNX in the browser (2.4)?** Recommended. It removes 14 MB and simplifies search.
+## 4. Decisions (agreed 2026-11-04)
+1. **Tier philosophy:** ✅ Persona/temperature-based tiers are allowed. Drop the README's "no injected mistakes" rule.
+2. **Compute budget for 1.6:** CPU-only after vectorization (1.1). Revisit if networks grow.
+3. **Drop ONNX in the browser (2.4):** ✅ Yes, move to a pure-TS MLP.
+4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
 ## 5. Suggested execution order
 0.1 → 0.2 → 3.1/3.2/3.3 (quick UX wins while training runs) → 1.1 → 1.2–1.5 → 1.6 (long run) → 0.3/1.7 → 2.1/2.2/2.4 → 2.3 → 2.5 → rest of Phase 3 → Phases 4–6.
