@@ -104,11 +104,11 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [x] **3.2 [M]** **Proper reveal sequence.** Keep the round's prize on screen, flip both bid cards together, slide the pot to the winner (or stack it on a tie), then deal the next prize. Make the duration configurable and respect reduced motion. ✅ Two beats (flip 750 ms, settle 1050 ms), tap the table to skip; duration setting moves to 3.10.
 - [x] **3.3 [S]** Add the prize to each ledger row (`R3 · ♦Q · You K vs Bot 9 · +12`).
 - [x] **3.4 [M]** **Mobile layout.** Show the ledger as a collapsible bottom sheet or drawer below 920 px. Lay out the hand as an overlapped fan or two rows so all 13 cards are visible without scrolling. Raise the minimum text size to 0.7 rem. ✅ Bottom-sheet ledger (toggle, Escape, focus return), balanced two-row hand on phones, 0.7 rem minimum on phones.
-- [ ] **3.5 [S]** Keyboard play: `A 2–9 0/T J Q K` select, `Enter` plays, `Esc` deselects. Add a hint line on desktop.
-- [ ] **3.6 [S]** Optional "tap selected card again to play" (setting).
-- [ ] **3.7 [M]** Persist the in-progress match to localStorage and offer "Resume match" on load. Confirm before leaving mid-match. Count abandoned matches as forfeits in stats (or track them separately).
-- [ ] **3.8 [S]** Tutorial modal: Escape to close, focus trap, restore focus. Replace `window.confirm` with a styled dialog.
-- [ ] **3.9 [S]** Add a small randomized "thinking" delay (250–700 ms, scaled by tier) so the bot doesn't feel instant or mechanical.
+- [x] **3.5 [S]** Keyboard play: `A 2–9 0/T J Q K` select, `Enter` plays, `Esc` deselects. Add a hint line on desktop.
+- [x] **3.6 [S]** Optional "tap selected card again to play" (setting). ✅ On by default; stored setting gets its toggle in 3.10.
+- [x] **3.7 [M]** Persist the in-progress match to localStorage and offer "Resume match" on load. Confirm before leaving mid-match. Count abandoned matches as forfeits in stats (or track them separately). ✅ Auto-saved every round (seed + bids, replayed through the engine); leaving pauses, starting a new match asks first, forfeits count as losses.
+- [x] **3.8 [S]** Tutorial modal: Escape to close, focus trap, restore focus. Replace `window.confirm` with a styled dialog.
+- [x] **3.9 [S]** Add a small randomized "thinking" delay (250–700 ms, scaled by tier) so the bot doesn't feel instant or mechanical.
 - [ ] **3.10 [M]** Settings panel: animation speed, sound on/off, card labels (A/J/Q/K vs 1/11/12/13), tap-to-play, show helpers.
 
 ### Phase 4 — Styling polish

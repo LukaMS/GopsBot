@@ -34,6 +34,17 @@ button:focus-visible, a:focus-visible { outline: 3px solid #e59b58; outline-offs
 .brand .app-mark { color: var(--ink); }
 .home-nav > div { display: flex; align-items: center; gap: 30px; }
 .home-nav button, .home-nav a:not(.brand) { border: 0; background: none; color: var(--ink); text-decoration: none; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.resume-banner { max-width: 1284px; margin: 26px auto 0; padding: 22px 26px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 30px; background: radial-gradient(circle at 20% 0, #225648, var(--felt-deep) 70%); color: var(--paper); box-shadow: 0 18px 40px rgba(14,45,39,.18); }
+.home-nav + .resume-banner { margin-inline: max(48px, calc((100vw - 1284px) / 2)); }
+.resume-copy .eyebrow { margin-bottom: 10px; color: #e3ad72; }
+.resume-copy h2 { margin: 0 0 6px; font-family: var(--display); font-size: clamp(1.25rem, 2.4vw, 1.7rem); font-weight: 600; letter-spacing: -.02em; }
+.resume-copy span { color: rgba(247,243,233,.55); font-size: .72rem; }
+.resume-actions { display: flex; gap: 10px; }
+.resume-actions button { white-space: nowrap; }
+.resume-banner .secondary-button { color: var(--paper); border-color: rgba(247,243,233,.25); }
+.resume-banner button:disabled { opacity: .6; cursor: wait; }
+.resume-banner .model-error { flex-basis: 100%; margin: 0; color: var(--ink); }
+.record-grid dd small { display: block; margin-top: 4px; color: #7b6159; font-family: 'Manrope Variable', system-ui, sans-serif; font-size: .66rem; }
 .hero { max-width: 1380px; min-height: 660px; margin: auto; padding: 70px 48px 90px; display: grid; grid-template-columns: 0.92fr 1.08fr; align-items: center; gap: 20px; }
 .hero-copy { position: relative; z-index: 2; padding-left: clamp(0px, 4vw, 65px); }
 .hero-copy .eyebrow { color: #8c4f37; display: flex; align-items: center; gap: 9px; }
@@ -112,6 +123,11 @@ button.playing-card { cursor: pointer; color: var(--ink); }
 .card-back span::first-letter { transform: rotate(-45deg); }
 .modal-backdrop { position: fixed; z-index: 50; inset: 0; padding: 20px; display: grid; place-items: center; background: rgba(6,24,20,.72); backdrop-filter: blur(8px); }
 .tutorial-modal { position: relative; width: min(820px, 100%); min-height: 450px; padding: 46px 48px; display: grid; grid-template-columns: .9fr 1.1fr; grid-template-rows: auto auto 1fr auto; column-gap: 55px; background: var(--paper); box-shadow: 0 35px 90px rgba(0,0,0,.35); }
+.confirm-modal { width: min(460px, 100%); padding: 34px 34px 28px; background: var(--paper); color: var(--ink); box-shadow: 0 35px 90px rgba(0,0,0,.35); border-top: 4px solid var(--orange); }
+.confirm-modal.danger { border-top-color: var(--red); }
+.confirm-modal h2 { margin: 0 0 12px; font-family: var(--display); font-size: 1.8rem; font-weight: 600; letter-spacing: -.035em; }
+.confirm-body p { margin: 0; color: #607069; font-size: .86rem; line-height: 1.65; }
+.confirm-actions { margin-top: 26px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .modal-close { position: absolute; right: 18px; top: 18px; color: var(--ink); border-color: var(--line) !important; }
 .tutorial-visual { grid-row: 1 / 5; min-height: 340px; display: flex; align-items: center; justify-content: center; gap: 18px; background: var(--felt); overflow: hidden; }
 .tutorial-visual .playing-card { transform: rotate(-5deg); }
@@ -254,6 +270,9 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 .bid-button { min-width: 180px; min-height: 44px; margin-top: 4px; padding: 0 8px 0 19px; display: flex; justify-content: space-between; align-items: center; border: 0; background: var(--red); color: #fff; font-size: .7rem; font-weight: 800; cursor: pointer; }
 .bid-button span { width: 34px; height: 32px; display: grid; place-items: center; background: rgba(255,255,255,.12); }
 .bid-button:disabled { background: rgba(247,243,233,.12); color: rgba(247,243,233,.4); cursor: not-allowed; }
+.key-hint { display: none; margin: 10px 0 0; color: rgba(247,243,233,.4); font-size: .62rem; }
+.key-hint kbd { padding: 1px 5px; border: 1px solid rgba(247,243,233,.22); border-radius: 4px; font-family: inherit; font-size: .6rem; }
+@media (hover: hover) and (pointer: fine) and (min-width: 921px) { .key-hint { display: block; } }
 .inline-error { margin-top: 7px; color: #ffc0ba; font-size: .66rem; }
 .inline-error button { margin-left: 5px; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
 
@@ -336,6 +355,11 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
   .difficulty-signal { position: absolute; right: 25px; bottom: 14px; }
   .start-row { align-items: stretch; flex-direction: column-reverse; gap: 15px; }
   .start-button { width: 100%; }
+  .home-nav + .resume-banner { margin: 18px 16px 0; padding: 20px; }
+  .resume-actions { width: 100%; }
+  .resume-actions button { flex: 1; }
+  .confirm-modal { padding: 28px 22px 22px; }
+  .confirm-actions button { flex: 1 1 100%; }
   .record-section { grid-template-columns: 1fr; padding-block: 70px 95px; }
   .reset-button { left: 24px; right: auto; bottom: 52px; }
   footer { padding-inline: 24px; flex-direction: column; gap: 8px; }

@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { PlayingCard } from './PlayingCard'
+import { useDialog } from './useDialog'
 
 interface TutorialProps {
   readonly onClose: () => void
@@ -25,9 +26,11 @@ const steps = [
 
 export function Tutorial({ onClose }: TutorialProps) {
   const [step, setStep] = useState(0)
+  const dialogRef = useRef<HTMLElement | null>(null)
+  useDialog(dialogRef, onClose)
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <section ref={dialogRef} className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
         <button className="icon-button modal-close" type="button" onClick={onClose} aria-label="Close tutorial">×</button>
         <div className="tutorial-visual" aria-hidden="true">
           {step === 0 && <><PlayingCard rank={8} suit="diamond" /><span className="pot-chip">8 pts</span></>}

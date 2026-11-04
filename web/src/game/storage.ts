@@ -1,7 +1,9 @@
-import type { Difficulty, MatchState, MatchWinner } from './engine'
+import { applyBidPair, startMatch, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
 
 const STORAGE_KEY = 'gops.player-data.v1'
+const MATCH_KEY = 'gops.match-in-progress.v1'
 const SCHEMA_VERSION = 1
+const MAX_MATCHES = 100
 
 export interface MatchSummary {
   readonly id: string
@@ -11,24 +13,40 @@ export interface MatchSummary {
   readonly humanScore: number
   readonly botScore: number
   readonly result: MatchWinner
+  /** The player abandoned the match; it counts as a loss. */
+  readonly forfeit?: boolean
+}
+
+export interface Settings {
+  /** Tapping the already-selected card plays it. */
+  readonly tapToPlay: boolean
 }
 
 export interface PlayerData {
   readonly schemaVersion: 1
   readonly preferredDifficulty: Difficulty
   readonly tutorialSeen: boolean
+  readonly settings: Settings
   readonly matches: readonly MatchSummary[]
 }
+
+const defaultSettings: Settings = { tapToPlay: true }
 
 const defaults: PlayerData = {
   schemaVersion: SCHEMA_VERSION,
   preferredDifficulty: 'casual',
   tutorialSeen: false,
+  settings: defaultSettings,
   matches: [],
 }
 
 function isDifficulty(value: unknown): value is Difficulty {
   return value === 'beginner' || value === 'casual' || value === 'skilled' || value === 'expert'
+}
+
+function parseSettings(value: unknown): Settings {
+  const raw = (value && typeof value === 'object' ? value : {}) as Partial<Settings>
+  return { tapToPlay: typeof raw.tapToPlay === 'boolean' ? raw.tapToPlay : defaultSettings.tapToPlay }
 }
 
 export function loadPlayerData(): PlayerData {
@@ -39,7 +57,8 @@ export function loadPlayerData(): PlayerData {
       schemaVersion: SCHEMA_VERSION,
       preferredDifficulty: isDifficulty(parsed.preferredDifficulty) ? parsed.preferredDifficulty : 'casual',
       tutorialSeen: parsed.tutorialSeen === true,
-      matches: Array.isArray(parsed.matches) ? parsed.matches.slice(0, 100) : [],
+      settings: parseSettings(parsed.settings),
+      matches: Array.isArray(parsed.matches) ? parsed.matches.slice(0, MAX_MATCHES) : [],
     }
   } catch {
     return defaults
@@ -56,31 +75,115 @@ export function savePreference(difficulty: Difficulty): PlayerData {
   return data
 }
 
+export function saveSettings(changes: Partial<Settings>): PlayerData {
+  const current = loadPlayerData()
+  const data = { ...current, settings: { ...current.settings, ...changes } }
+  savePlayerData(data)
+  return data
+}
+
 export function markTutorialSeen(): PlayerData {
   const data = { ...loadPlayerData(), tutorialSeen: true }
   savePlayerData(data)
   return data
 }
 
-export function recordMatch(state: MatchState, difficulty: Difficulty, modelVersion: string): PlayerData {
-  if (state.phase !== 'complete' || state.winner === null) throw new Error('Only complete matches can be recorded.')
-  const summary: MatchSummary = {
+function appendSummary(summary: MatchSummary): PlayerData {
+  const current = loadPlayerData()
+  const data = { ...current, matches: [summary, ...current.matches].slice(0, MAX_MATCHES) }
+  savePlayerData(data)
+  return data
+}
+
+function summarize(state: MatchState, difficulty: Difficulty, modelVersion: string, result: MatchWinner, forfeit: boolean): MatchSummary {
+  return {
     id: `${Date.now()}-${state.seed}`,
     playedAt: new Date().toISOString(),
     difficulty,
     modelVersion,
     humanScore: state.humanScore,
     botScore: state.botScore,
-    result: state.winner,
+    result,
+    ...(forfeit ? { forfeit: true } : {}),
   }
-  const current = loadPlayerData()
-  const data = { ...current, matches: [summary, ...current.matches].slice(0, 100) }
-  savePlayerData(data)
-  return data
+}
+
+export function recordMatch(state: MatchState, difficulty: Difficulty, modelVersion: string): PlayerData {
+  if (state.phase !== 'complete' || state.winner === null) throw new Error('Only complete matches can be recorded.')
+  return appendSummary(summarize(state, difficulty, modelVersion, state.winner, false))
+}
+
+/** Record an abandoned match as a loss. Matches with no rounds played are discarded instead. */
+export function recordForfeit(state: MatchState, difficulty: Difficulty, modelVersion: string): PlayerData {
+  if (state.phase === 'complete') throw new Error('A complete match cannot be forfeited.')
+  if (state.history.length === 0) return loadPlayerData()
+  return appendSummary(summarize(state, difficulty, modelVersion, 'bot', true))
 }
 
 export function clearPlayerData(): PlayerData {
   localStorage.removeItem(STORAGE_KEY)
+  localStorage.removeItem(MATCH_KEY)
   return defaults
 }
 
+// --------------------------------------------------------------------------- match in progress
+
+/** A match in progress, stored as its seed and bids so it is rebuilt (and validated) by the rules engine. */
+interface StoredMatch {
+  readonly schemaVersion: 1
+  readonly savedAt: string
+  readonly difficulty: Difficulty
+  readonly modelVersion: string
+  readonly seed: number
+  readonly bids: ReadonlyArray<readonly [Rank, Rank]>
+}
+
+export interface SavedMatch {
+  readonly savedAt: string
+  readonly difficulty: Difficulty
+  readonly modelVersion: string
+  readonly state: MatchState
+}
+
+export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, modelVersion: string): void {
+  if (state.phase === 'complete') {
+    clearMatchInProgress()
+    return
+  }
+  const stored: StoredMatch = {
+    schemaVersion: SCHEMA_VERSION,
+    savedAt: new Date().toISOString(),
+    difficulty,
+    modelVersion,
+    seed: state.seed,
+    bids: state.history.map((round) => [round.humanBid, round.botBid] as const),
+  }
+  try {
+    localStorage.setItem(MATCH_KEY, JSON.stringify(stored))
+  } catch {
+    // Storage can be full or disabled; resuming is a convenience, so play continues.
+  }
+}
+
+export function loadMatchInProgress(): SavedMatch | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(MATCH_KEY) || 'null') as StoredMatch | null
+    if (!stored || stored.schemaVersion !== SCHEMA_VERSION || !isDifficulty(stored.difficulty) || !Array.isArray(stored.bids)) {
+      if (stored) clearMatchInProgress()
+      return null
+    }
+    const state = stored.bids.reduce<MatchState>((current, [human, bot]) => applyBidPair(current, human, bot), startMatch(stored.seed))
+    if (state.phase === 'complete') {
+      clearMatchInProgress()
+      return null
+    }
+    return { savedAt: stored.savedAt, difficulty: stored.difficulty, modelVersion: String(stored.modelVersion), state }
+  } catch {
+    clearMatchInProgress()
+    return null
+  }
+}
+
+export function clearMatchInProgress(): void {
+  localStorage.removeItem(MATCH_KEY)
+}

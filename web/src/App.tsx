@@ -1,12 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { BotClient } from './bot/client'
 import type { ModelEntry, ModelManifest } from './bot/types'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { PlayingCard } from './components/PlayingCard'
 import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
+import { rankFromKey } from './game/keys'
 import { encodeBotObservation, OBSERVATION_SIZE, OBSERVATION_VERSION } from './game/observation'
-import { clearPlayerData, loadPlayerData, markTutorialSeen, recordMatch, savePreference, type PlayerData } from './game/storage'
+import {
+  clearMatchInProgress,
+  clearPlayerData,
+  loadMatchInProgress,
+  loadPlayerData,
+  markTutorialSeen,
+  recordForfeit,
+  recordMatch,
+  saveMatchInProgress,
+  savePreference,
+  type PlayerData,
+  type SavedMatch,
+} from './game/storage'
 import { matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
 
 type Screen = 'home' | 'game' | 'results'
@@ -23,6 +37,27 @@ interface Reveal {
 
 const FLIP_MS = 750
 const SETTLE_MS = 1050
+
+/** Which confirmation is open on the home screen. */
+type Confirm = 'forfeit' | 'replace' | 'reset' | null
+
+/**
+ * Inference takes a few milliseconds, which makes the bot feel mechanical. It "thinks" for a
+ * short, slightly random moment instead, a little longer at higher tiers.
+ */
+const THINKING_MS: Record<Difficulty, readonly [number, number]> = {
+  beginner: [250, 450],
+  casual: [300, 550],
+  skilled: [400, 650],
+  expert: [450, 750],
+}
+
+const delay = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
+
+function thinkingPause(difficulty: Difficulty): number {
+  const [low, high] = THINKING_MS[difficulty]
+  return low + Math.random() * (high - low)
+}
 
 const DIFFICULTIES: ReadonlyArray<{
   id: Difficulty
@@ -63,6 +98,10 @@ export function App() {
   const [ledgerOpen, setLedgerOpen] = useState(false)
   const ledgerToggleRef = useRef<HTMLButtonElement | null>(null)
   const ledgerCloseRef = useRef<HTMLButtonElement | null>(null)
+  const [resumable, setResumable] = useState<SavedMatch | null>(() => loadMatchInProgress())
+  const [confirm, setConfirm] = useState<Confirm>(null)
+  /** Which home-screen action the current load (and any load error) belongs to. */
+  const [loadTarget, setLoadTarget] = useState<'new' | 'resume'>('new')
   const botRef = useRef<BotClient | null>(null)
   /** Bumped whenever a match starts or is abandoned, so stale reveal timers do nothing. */
   const matchTokenRef = useRef(0)
@@ -70,6 +109,49 @@ export function App() {
   const revealing = reveal !== null
 
   useEffect(() => () => botRef.current?.terminate(), [])
+
+  // Every change to a live match is saved, so a refresh or a trip home never loses it.
+  useEffect(() => {
+    if (screen !== 'game' || !match || match.phase === 'complete') return
+    saveMatchInProgress(match, difficulty, modelEntry?.modelVersion ?? 'unknown')
+  }, [screen, match, difficulty, modelEntry])
+
+  const onGameKey = useEffectEvent((event: KeyboardEvent) => {
+    if (screen !== 'game' || !match || match.phase === 'complete' || showTutorial || ledgerOpen) return
+    if (event.metaKey || event.ctrlKey || event.altKey) return
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+    if (revealing) {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault()
+        skipRevealBeat()
+      }
+      return
+    }
+    if (thinking) return
+    if (event.key === 'Escape') {
+      setSelectedBid(null)
+      return
+    }
+    if (event.key === 'Enter') {
+      // A focused button handles Enter itself (a focused card selects or plays).
+      if (target?.tagName === 'BUTTON' || selectedBid === null) return
+      event.preventDefault()
+      void playSelectedBid()
+      return
+    }
+    const rank = rankFromKey(event.key)
+    if (rank !== null && match.remainingHumanBids.includes(rank)) {
+      event.preventDefault()
+      setSelectedBid(rank)
+    }
+  })
+
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onGameKey(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
 
   useEffect(() => {
     if (!ledgerOpen) return
@@ -115,7 +197,8 @@ export function App() {
     const wins = playerData.matches.filter((item) => item.result === 'human').length
     const losses = playerData.matches.filter((item) => item.result === 'bot').length
     const draws = playerData.matches.filter((item) => item.result === 'draw').length
-    return { games: playerData.matches.length, wins, losses, draws }
+    const forfeits = playerData.matches.filter((item) => item.forfeit).length
+    return { games: playerData.matches.length, wins, losses, draws, forfeits }
   }, [playerData])
 
   function selectDifficulty(next: Difficulty) {
@@ -124,8 +207,11 @@ export function App() {
     setError(null)
   }
 
-  async function startGame() {
+  /** Load the bot and enter the table, either with a fresh deal or a saved match. */
+  async function startGame(resume?: SavedMatch) {
+    const tier = resume?.difficulty ?? difficulty
     setError(null)
+    setLoadTarget(resume ? 'resume' : 'new')
     setLoadState('loading')
     abandonReveal()
     botRef.current?.terminate()
@@ -139,14 +225,16 @@ export function App() {
       if (manifest.schemaVersion !== 1 || manifest.observationSize !== OBSERVATION_SIZE || manifest.actionSize !== 13) {
         throw new Error('The model catalogue uses an unsupported contract version.')
       }
-      const entry = manifest.models.find((item) => item.difficulty === difficulty)
-      if (!entry) throw new Error(`No ${difficultyLabel(difficulty)} policy is listed in the model catalogue.`)
+      const entry = manifest.models.find((item) => item.difficulty === tier)
+      if (!entry) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the model catalogue.`)
       if (entry.observationVersion !== OBSERVATION_VERSION) {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
       await bot.initialize(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256)
       setModelEntry(entry)
-      setMatch(startMatch(createSeed()))
+      setDifficulty(tier)
+      setMatch(resume?.state ?? startMatch(createSeed()))
+      setResumable(null)
       setSelectedBid(null)
       setLastInferenceMs(null)
       setLoadState('ready')
@@ -166,11 +254,19 @@ export function App() {
     setThinking(true)
     setError(null)
     try {
-      const choice = await botRef.current.choose(encodeBotObservation(stateBeforeBid), stateBeforeBid.remainingBotBids)
+      const [choice] = await Promise.all([
+        botRef.current.choose(encodeBotObservation(stateBeforeBid), stateBeforeBid.remainingBotBids),
+        delay(thinkingPause(difficulty)),
+      ])
       if (matchTokenRef.current !== token) return
       setLastInferenceMs(choice.latencyMs)
       const next = applyBidPair(stateBeforeBid, selectedBid, choice.rank)
       const result = next.history[next.history.length - 1]
+      if (next.phase === 'complete') {
+        // Record straight away so leaving during the final reveal cannot lose the result.
+        clearMatchInProgress()
+        setPlayerData(recordMatch(next, difficulty, modelEntry?.modelVersion ?? 'unknown'))
+      }
       setMatch(next)
       setSelectedBid(null)
       setThinking(false)
@@ -181,17 +277,30 @@ export function App() {
       await revealBeat(SETTLE_MS)
       if (matchTokenRef.current !== token) return
       setReveal(null)
-      if (next.phase === 'complete') {
-        const data = recordMatch(next, difficulty, modelEntry?.modelVersion ?? 'unknown')
-        setPlayerData(data)
-        setScreen('results')
-      }
+      if (next.phase === 'complete') setScreen('results')
     } catch (caught) {
       if (matchTokenRef.current !== token) return
       setThinking(false)
       setReveal(null)
       setError(caught instanceof Error ? caught.message : 'The bot could not choose a bid.')
     }
+  }
+
+  /** Start a new match, asking first if that would forfeit a saved one. */
+  function requestNewGame() {
+    if (resumable) setConfirm('replace')
+    else void startGame()
+  }
+
+  function forfeitSavedMatch() {
+    if (resumable) setPlayerData(recordForfeit(resumable.state, resumable.difficulty, resumable.modelVersion))
+    clearMatchInProgress()
+    setResumable(null)
+  }
+
+  function onCardClick(rank: Rank) {
+    if (selectedBid === rank && playerData.settings.tapToPlay) void playSelectedBid()
+    else setSelectedBid(rank)
   }
 
   function closeTutorial() {
@@ -208,13 +317,14 @@ export function App() {
     setSelectedBid(null)
     setError(null)
     setLoadState('idle')
+    setResumable(loadMatchInProgress())
   }
 
   function resetStats() {
-    if (!window.confirm('Reset all local match history and preferences? This cannot be undone.')) return
     const data = clearPlayerData()
     setPlayerData(data)
     setDifficulty(data.preferredDifficulty)
+    setResumable(null)
   }
 
   if (screen === 'game' && match) {
@@ -339,7 +449,7 @@ export function App() {
             <div className="human-zone">
               <div className="hand-heading">
                 <div><span className="status-dot human" />YOUR HAND</div>
-                <span>{selectedBid ? `${rankLabel(selectedBid)} selected` : 'Select a bid'}</span>
+                <span>{selectedBid ? `${rankLabel(selectedBid)} selected${playerData.settings.tapToPlay ? ' · tap again to play' : ''}` : 'Select a bid'}</span>
               </div>
               <div className="human-hand" style={{ '--hand-row': handRow } as React.CSSProperties}>
                 {match.remainingHumanBids.map((rank) => (
@@ -349,7 +459,7 @@ export function App() {
                     suit="spade"
                     selected={selectedBid === rank}
                     disabled={thinking || revealing}
-                    onClick={() => setSelectedBid(rank)}
+                    onClick={() => onCardClick(rank)}
                     compact
                   />
                 ))}
@@ -358,6 +468,7 @@ export function App() {
                 {thinking ? 'Bid locked…' : selectedBid ? `Play ${rankLabel(selectedBid)}` : 'Choose a card'}
                 <span aria-hidden="true">↗</span>
               </button>
+              <p className="key-hint" aria-hidden="true"><kbd>A</kbd>–<kbd>K</kbd> choose · <kbd>T</kbd> ten · <kbd>Enter</kbd> play · <kbd>Space</kbd> skip reveal</p>
               {error && <div className="inline-error" role="alert">{error} <button type="button" onClick={playSelectedBid}>Try again</button></div>}
             </div>
           </section>
@@ -384,7 +495,7 @@ export function App() {
           </div>
           {match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
           <div className="results-actions">
-            <button className="primary-button" type="button" onClick={startGame} disabled={loadState === 'loading'}>{loadState === 'loading' ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
+            <button className="primary-button" type="button" onClick={() => void startGame()} disabled={loadState === 'loading'}>{loadState === 'loading' ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
             <button className="secondary-button" type="button" onClick={returnHome}>Change difficulty</button>
           </div>
           {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
@@ -402,6 +513,23 @@ export function App() {
           <a href="#statistics">Your record</a>
         </div>
       </nav>
+
+      {resumable && (
+        <section className="resume-banner" aria-labelledby="resume-title">
+          <div className="resume-copy">
+            <p className="eyebrow">Match in progress · {difficultyLabel(resumable.difficulty)}</p>
+            <h2 id="resume-title">Round {resumable.state.round} of 13 · You {resumable.state.humanScore} — {resumable.state.botScore} Bot</h2>
+            <span>Saved automatically on this device.</span>
+          </div>
+          <div className="resume-actions">
+            <button className="secondary-button" type="button" onClick={() => setConfirm('forfeit')} disabled={loadState === 'loading'}>Forfeit</button>
+            <button className="primary-button" type="button" onClick={() => void startGame(resumable)} disabled={loadState === 'loading'}>
+              {loadState === 'loading' && loadTarget === 'resume' ? 'Loading rival…' : 'Resume match'} <span>→</span>
+            </button>
+          </div>
+          {error && loadTarget === 'resume' && <div className="model-error" role="alert"><strong>Couldn’t resume.</strong><span>{error}</span></div>}
+        </section>
+      )}
 
       <section className="hero" id="top">
         <div className="hero-copy">
@@ -445,11 +573,11 @@ export function App() {
         </div>
         <div className="start-row">
           <div><span className="privacy-dot" /> Runs privately in your browser</div>
-          <button className="start-button" type="button" onClick={startGame} disabled={loadState === 'loading'}>
-            <span>{loadState === 'loading' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}`}</span><b>{loadState === 'loading' ? '···' : '→'}</b>
+          <button className="start-button" type="button" onClick={requestNewGame} disabled={loadState === 'loading'}>
+            <span>{loadState === 'loading' && loadTarget === 'new' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}`}</span><b>{loadState === 'loading' && loadTarget === 'new' ? '···' : '→'}</b>
           </button>
         </div>
-        {error && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={startGame}>Retry</button></div>}
+        {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={requestNewGame}>Retry</button></div>}
       </section>
 
       <section className="record-section" id="statistics">
@@ -460,11 +588,11 @@ export function App() {
         </div>
         <dl className="record-grid">
           <div><dt>Wins</dt><dd>{totals.wins}</dd></div>
-          <div><dt>Losses</dt><dd>{totals.losses}</dd></div>
+          <div><dt>Losses</dt><dd>{totals.losses}{totals.forfeits > 0 && <small>incl. {totals.forfeits} {totals.forfeits === 1 ? 'forfeit' : 'forfeits'}</small>}</dd></div>
           <div><dt>Draws</dt><dd>{totals.draws}</dd></div>
           <div><dt>Win rate</dt><dd>{totals.games ? `${Math.round((totals.wins / totals.games) * 100)}%` : '—'}</dd></div>
         </dl>
-        {totals.games > 0 && <button className="reset-button" type="button" onClick={resetStats}>Reset local data</button>}
+        {(totals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')}>Reset local data</button>}
       </section>
 
       <footer>
@@ -472,6 +600,41 @@ export function App() {
         <span>13 cards · 91 points · 0 hidden advantages</span>
       </footer>
       {showTutorial && <Tutorial onClose={closeTutorial} />}
+      {confirm === 'replace' && resumable && (
+        <ConfirmDialog
+          title="Start a new match?"
+          confirmLabel="Forfeit and start"
+          secondary={{ label: 'Resume instead', onClick: () => { setConfirm(null); void startGame(resumable) } }}
+          onConfirm={() => { setConfirm(null); forfeitSavedMatch(); void startGame() }}
+          onCancel={() => setConfirm(null)}
+          tone="danger"
+        >
+          <p>You have a {difficultyLabel(resumable.difficulty)} match in progress (round {resumable.state.round}, {resumable.state.humanScore}–{resumable.state.botScore}). Starting a new one forfeits it{resumable.state.history.length > 0 ? ', and it counts as a loss' : ''}.</p>
+        </ConfirmDialog>
+      )}
+      {confirm === 'forfeit' && resumable && (
+        <ConfirmDialog
+          title="Forfeit this match?"
+          confirmLabel="Forfeit"
+          onConfirm={() => { setConfirm(null); forfeitSavedMatch() }}
+          onCancel={() => setConfirm(null)}
+          cancelLabel="Keep playing later"
+          tone="danger"
+        >
+          <p>{resumable.state.history.length > 0 ? 'The match is recorded as a loss in your local record.' : 'No rounds have been played, so nothing is recorded.'}</p>
+        </ConfirmDialog>
+      )}
+      {confirm === 'reset' && (
+        <ConfirmDialog
+          title="Reset local data?"
+          confirmLabel="Reset everything"
+          onConfirm={() => { setConfirm(null); resetStats() }}
+          onCancel={() => setConfirm(null)}
+          tone="danger"
+        >
+          <p>This clears your match history, preferences and any match in progress on this device. It can’t be undone.</p>
+        </ConfirmDialog>
+      )}
     </main>
   )
 }

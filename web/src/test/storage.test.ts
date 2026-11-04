@@ -1,14 +1,32 @@
-import { clearPlayerData, loadPlayerData, markTutorialSeen, savePreference } from '../game/storage'
+import { applyBidPair, startMatch } from '../game/engine'
+import { rankFromKey } from '../game/keys'
+import {
+  clearMatchInProgress,
+  clearPlayerData,
+  loadMatchInProgress,
+  loadPlayerData,
+  markTutorialSeen,
+  recordForfeit,
+  saveMatchInProgress,
+  savePreference,
+  saveSettings,
+} from '../game/storage'
 
 describe('local player data', () => {
   beforeEach(() => localStorage.clear())
 
   it('uses versioned defaults and persists preferences', () => {
-    expect(loadPlayerData()).toMatchObject({ schemaVersion: 1, preferredDifficulty: 'casual', matches: [] })
+    expect(loadPlayerData()).toMatchObject({ schemaVersion: 1, preferredDifficulty: 'casual', matches: [], settings: { tapToPlay: true } })
     savePreference('expert')
     markTutorialSeen()
-    expect(loadPlayerData()).toMatchObject({ preferredDifficulty: 'expert', tutorialSeen: true })
+    saveSettings({ tapToPlay: false })
+    expect(loadPlayerData()).toMatchObject({ preferredDifficulty: 'expert', tutorialSeen: true, settings: { tapToPlay: false } })
     expect(clearPlayerData().preferredDifficulty).toBe('casual')
+  })
+
+  it('keeps data saved before settings existed', () => {
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, preferredDifficulty: 'skilled', tutorialSeen: true, matches: [] }))
+    expect(loadPlayerData()).toMatchObject({ preferredDifficulty: 'skilled', settings: { tapToPlay: true } })
   })
 
   it('recovers safely from corrupt browser data', () => {
@@ -17,3 +35,43 @@ describe('local player data', () => {
   })
 })
 
+describe('match in progress', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('round-trips a match by replaying its bids', () => {
+    const state = applyBidPair(applyBidPair(startMatch(42), 13, 1), 2, 9)
+    saveMatchInProgress(state, 'skilled', '1.0.0-u40')
+    const saved = loadMatchInProgress()
+    expect(saved).toMatchObject({ difficulty: 'skilled', modelVersion: '1.0.0-u40' })
+    expect(saved?.state).toEqual(state)
+  })
+
+  it('drops tampered or finished matches', () => {
+    const state = applyBidPair(startMatch(42), 13, 1)
+    saveMatchInProgress(state, 'casual', 'v')
+    const stored = JSON.parse(localStorage.getItem('gops.match-in-progress.v1')!)
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ ...stored, bids: [[13, 1], [13, 2]] }))
+    expect(loadMatchInProgress()).toBeNull()
+    expect(localStorage.getItem('gops.match-in-progress.v1')).toBeNull()
+
+    let finished = startMatch(7)
+    for (let rank = 1; rank <= 13; rank += 1) finished = applyBidPair(finished, rank, rank)
+    saveMatchInProgress(finished, 'casual', 'v')
+    expect(loadMatchInProgress()).toBeNull()
+  })
+
+  it('records a forfeit as a loss, but discards a match with no rounds played', () => {
+    expect(recordForfeit(startMatch(3), 'beginner', 'v').matches).toHaveLength(0)
+    const data = recordForfeit(applyBidPair(startMatch(3), 13, 1), 'beginner', 'v')
+    expect(data.matches[0]).toMatchObject({ result: 'bot', forfeit: true, difficulty: 'beginner' })
+    clearMatchInProgress()
+  })
+})
+
+describe('keyboard ranks', () => {
+  it('maps card keys and ignores others', () => {
+    expect(['a', 'A', '1', '7', '0', 't', 'T', 'j', 'Q', 'k'].map(rankFromKey)).toEqual([1, 1, 1, 7, 10, 10, 10, 11, 12, 13])
+    expect(rankFromKey('x')).toBeNull()
+    expect(rankFromKey('Enter')).toBeNull()
+  })
+})
