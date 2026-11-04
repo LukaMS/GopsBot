@@ -2,13 +2,27 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BotClient } from './bot/client'
 import type { ModelEntry, ModelManifest } from './bot/types'
 import { PlayingCard } from './components/PlayingCard'
+import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
-import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank } from './game/engine'
+import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { encodeBotObservation, OBSERVATION_SIZE, OBSERVATION_VERSION } from './game/observation'
 import { clearPlayerData, loadPlayerData, markTutorialSeen, recordMatch, savePreference, type PlayerData } from './game/storage'
+import { matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
 
 type Screen = 'home' | 'game' | 'results'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
+
+/**
+ * A round resolves in two beats: both bids flip face up over the prize (``flip``), then the
+ * pot goes to the winner or carries forward (``settle``). The next prize is dealt afterwards.
+ */
+interface Reveal {
+  readonly result: RoundResult
+  readonly stage: 'flip' | 'settle'
+}
+
+const FLIP_MS = 750
+const SETTLE_MS = 1050
 
 const DIFFICULTIES: ReadonlyArray<{
   id: Difficulty
@@ -22,8 +36,6 @@ const DIFFICULTIES: ReadonlyArray<{
   { id: 'skilled', number: '03', label: 'Skilled', detail: 'Tracks the deck and protects leverage.', accent: 'Sharp play' },
   { id: 'expert', number: '04', label: 'Expert', detail: 'The strongest policy from the self-play league.', accent: 'No mercy' },
 ]
-
-const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds))
 
 function difficultyLabel(difficulty: Difficulty): string {
   return DIFFICULTIES.find((item) => item.id === difficulty)?.label ?? difficulty
@@ -45,11 +57,38 @@ export function App() {
   const [loadState, setLoadState] = useState<LoadState>('idle')
   const [error, setError] = useState<string | null>(null)
   const [thinking, setThinking] = useState(false)
-  const [revealing, setRevealing] = useState(false)
+  const [reveal, setReveal] = useState<Reveal | null>(null)
   const [lastInferenceMs, setLastInferenceMs] = useState<number | null>(null)
   const botRef = useRef<BotClient | null>(null)
+  /** Bumped whenever a match starts or is abandoned, so stale reveal timers do nothing. */
+  const matchTokenRef = useRef(0)
+  const skipWaitRef = useRef<(() => void) | null>(null)
+  const revealing = reveal !== null
 
   useEffect(() => () => botRef.current?.terminate(), [])
+
+  /** Wait for a reveal beat; the player can cut it short by tapping the table. */
+  function revealBeat(milliseconds: number): Promise<void> {
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer)
+        if (skipWaitRef.current === finish) skipWaitRef.current = null
+        resolve()
+      }
+      const timer = setTimeout(finish, milliseconds)
+      skipWaitRef.current = finish
+    })
+  }
+
+  function skipRevealBeat() {
+    skipWaitRef.current?.()
+  }
+
+  function abandonReveal() {
+    matchTokenRef.current += 1
+    skipWaitRef.current?.()
+    setReveal(null)
+  }
 
   const totals = useMemo(() => {
     const wins = playerData.matches.filter((item) => item.result === 'human').length
@@ -67,6 +106,7 @@ export function App() {
   async function startGame() {
     setError(null)
     setLoadState('loading')
+    abandonReveal()
     botRef.current?.terminate()
     const bot = new BotClient()
     botRef.current = bot
@@ -101,26 +141,34 @@ export function App() {
   async function playSelectedBid() {
     if (!match || selectedBid === null || thinking || revealing || !botRef.current) return
     const stateBeforeBid = match
+    const token = matchTokenRef.current
     setThinking(true)
     setError(null)
     try {
       const choice = await botRef.current.choose(encodeBotObservation(stateBeforeBid), stateBeforeBid.remainingBotBids)
+      if (matchTokenRef.current !== token) return
       setLastInferenceMs(choice.latencyMs)
       const next = applyBidPair(stateBeforeBid, selectedBid, choice.rank)
+      const result = next.history[next.history.length - 1]
       setMatch(next)
       setSelectedBid(null)
       setThinking(false)
-      setRevealing(true)
-      await delay(900)
-      setRevealing(false)
+      setReveal({ result, stage: 'flip' })
+      await revealBeat(FLIP_MS)
+      if (matchTokenRef.current !== token) return
+      setReveal({ result, stage: 'settle' })
+      await revealBeat(SETTLE_MS)
+      if (matchTokenRef.current !== token) return
+      setReveal(null)
       if (next.phase === 'complete') {
         const data = recordMatch(next, difficulty, modelEntry?.modelVersion ?? 'unknown')
         setPlayerData(data)
         setScreen('results')
       }
     } catch (caught) {
+      if (matchTokenRef.current !== token) return
       setThinking(false)
-      setRevealing(false)
+      setReveal(null)
       setError(caught instanceof Error ? caught.message : 'The bot could not choose a bid.')
     }
   }
@@ -131,6 +179,8 @@ export function App() {
   }
 
   function returnHome() {
+    abandonReveal()
+    setThinking(false)
     setScreen('home')
     setMatch(null)
     setSelectedBid(null)
@@ -146,13 +196,26 @@ export function App() {
   }
 
   if (screen === 'game' && match) {
-    const latest = match.history.at(-1)
-    const displayPrize = match.currentPrize ?? latest?.prize ?? 1
+    const flipping = reveal?.stage === 'flip'
+    const settling = reveal?.stage === 'settle'
+    const result = reveal?.result ?? null
+    // While bids flip, the table still shows the round being played: its prize, the scores
+    // before it, and a ledger without it. Once it settles the outcome is applied.
+    const shownHistory = flipping ? match.history.slice(0, -1) : match.history
+    const shownScores = flipping ? scoresBeforeLastRound(match) : match
+    const shownRound = result?.round ?? match.round
+    const shownPrize = (result?.prize ?? match.currentPrize ?? match.history.at(-1)?.prize ?? 1) as Rank
+    const shownCarry = result ? result.potValue - result.prize : match.carriedPot
+    const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping)
+    const left = pointsInPlay(shownScores.humanScore, shownScores.botScore)
+    const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore)
+    const outcome = result?.winner ?? null
+    const bidClass = (side: 'human' | 'bot') => (settling && outcome ? (outcome === 'tie' ? 'tie' : outcome === side ? 'win' : 'lose') : '')
     return (
       <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)}>
         <header className="game-topbar">
           <button className="brand-button" type="button" onClick={returnHome} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
-          <div className="round-marker"><span>Round</span><strong>{match.round.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
+          <div className="round-marker"><span>Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
           <div className="game-actions">
             <span className={`difficulty-pill ${difficulty}`}>{difficultyLabel(difficulty)}</span>
             <button className="icon-button" type="button" onClick={() => setShowTutorial(true)} aria-label="Open rules">?</button>
@@ -160,57 +223,77 @@ export function App() {
         </header>
 
         <section className="score-ribbon" aria-label="Score">
-          <div><span>You</span><strong>{match.humanScore}</strong></div>
-          <p>{match.carriedPot > 0 ? `${match.carriedPot} points carried` : 'The table is clear'}</p>
-          <div className="bot-score"><strong>{match.botScore}</strong><span>Bot</span></div>
+          <div><span>You</span><strong>{shownScores.humanScore}</strong></div>
+          <p className={`table-status ${outlook}`}>{outlook === 'open' ? `${left} pts still in play` : OUTLOOK_COPY[outlook]}</p>
+          <div className="bot-score"><strong>{shownScores.botScore}</strong><span>Bot</span></div>
         </section>
 
         <div className="game-layout">
           <aside className="history-panel" aria-label="Round history">
-            <div className="panel-heading"><span>Ledger</span><strong>{match.history.length}/13</strong></div>
-            {match.history.length === 0 ? (
+            <div className="panel-heading"><span>Ledger</span><strong>{shownHistory.length}/13</strong></div>
+            {shownHistory.length === 0 ? (
               <div className="empty-history"><span>♢</span><p>Your plays will appear here.</p></div>
             ) : (
               <ol className="history-list">
-                {[...match.history].reverse().map((round) => (
+                {[...shownHistory].reverse().map((round) => (
                   <li key={round.round}>
-                    <span>{round.round.toString().padStart(2, '0')}</span>
+                    <span className="ledger-round">{round.round.toString().padStart(2, '0')}</span>
+                    <span className="ledger-prize" title={round.potValue > round.prize ? `Pot worth ${round.potValue} with the carry` : undefined}>
+                      <i aria-hidden="true">♦</i>{rankLabel(round.prize)}
+                      {round.potValue > round.prize && <small>+{round.potValue - round.prize}</small>}
+                    </span>
                     <b className={round.winner}>{round.winner === 'tie' ? 'Carry' : round.winner === 'human' ? 'Won' : 'Lost'}</b>
-                    <span>{rankLabel(round.humanBid)} : {rankLabel(round.botBid)}</span>
-                    <strong>{round.winner === 'tie' ? `+${round.carriedAfter}` : `${round.awarded} pts`}</strong>
+                    <span className="ledger-bids">You {rankLabel(round.humanBid)} · Bot {rankLabel(round.botBid)}</span>
+                    <strong>{round.winner === 'tie' ? `${round.carriedAfter} carried` : `${round.awarded} ${round.awarded === 1 ? 'pt' : 'pts'}`}</strong>
                   </li>
                 ))}
               </ol>
             )}
           </aside>
 
-          <section className="table" aria-label="Game table">
+          <section
+            className={`table ${revealing ? 'is-revealing' : ''}`}
+            aria-label="Game table"
+            onClick={revealing ? skipRevealBeat : undefined}
+          >
             <div className="bot-zone">
-              <div className="player-label"><span className="status-dot" />SELF-PLAY BOT</div>
-              <div className="bot-hand" aria-label={`${match.remainingBotBids.length} cards in the bot hand`}>
-                {Array.from({ length: Math.min(7, match.remainingBotBids.length) }, (_, index) => (
-                  <div className="card-back mini" key={index} style={{ '--card-index': index } as React.CSSProperties}><span>G</span></div>
-                ))}
-                <span className="card-count">{match.remainingBotBids.length} cards</span>
-              </div>
+              <div className="player-label"><span className="status-dot" />SELF-PLAY BOT<span className="zone-count">{match.remainingBotBids.length} left</span></div>
+              <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} />
             </div>
 
             <div className="prize-zone">
               <div className="prize-deck" aria-hidden="true"><span>{match.remainingPrizes.length}</span></div>
-              <div className={`prize-card-wrap ${revealing ? 'reveal' : ''}`}>
-                <p className="eyebrow">{match.carriedPot ? `Pot worth ${match.carriedPot + displayPrize}` : 'Current prize'}</p>
-                <PlayingCard rank={displayPrize as Rank} suit="diamond" />
-                {match.carriedPot > 0 && <span className="carry-badge">+{match.carriedPot} carried</span>}
+              <div className="duel">
+                {result && (
+                  <div className={`bid-slot human ${bidClass('human')}`}>
+                    <PlayingCard key={`h-${result.round}`} rank={result.humanBid} suit="spade" className="bid-flip" />
+                    <span>You</span>
+                  </div>
+                )}
+                <div className={`prize-card-wrap ${settling && outcome ? `sweep-${outcome}` : ''}`}>
+                  <p className="eyebrow">{shownCarry ? `Pot worth ${shownCarry + shownPrize}` : 'Current prize'}</p>
+                  <PlayingCard key={`p-${shownRound}`} rank={shownPrize} suit="diamond" className="deal-in" />
+                  {shownCarry > 0 && <span className="carry-badge">+{shownCarry} carried</span>}
+                </div>
+                {result && (
+                  <div className={`bid-slot bot ${bidClass('bot')}`}>
+                    <PlayingCard key={`b-${result.round}`} rank={result.botBid} suit="club" className="bid-flip" />
+                    <span>Bot</span>
+                  </div>
+                )}
               </div>
               <div className="bid-reveal" aria-live="polite">
                 {thinking && <span className="thinking"><i /><i /><i /> Bot is considering the table</span>}
-                {revealing && latest && (
-                  <span className={`round-call ${latest.winner}`}>
-                    You {rankLabel(latest.humanBid)} · Bot {rankLabel(latest.botBid)} — {latest.winner === 'tie' ? 'Pot carries' : latest.winner === 'human' ? `You take ${latest.awarded}` : `Bot takes ${latest.awarded}`}
+                {flipping && result && <span>You {rankLabel(result.humanBid)} · Bot {rankLabel(result.botBid)}</span>}
+                {settling && result && (
+                  <span className={`round-call ${result.winner}`}>
+                    {result.winner === 'tie' ? `Tied at ${rankLabel(result.humanBid)} — ${result.potValue} pts carry forward` : result.winner === 'human' ? `You take ${result.awarded}` : `Bot takes ${result.awarded}`}
                   </span>
                 )}
                 {!thinking && !revealing && <span>Choose one card. Both bids reveal together.</span>}
+                {revealing && <span className="skip-hint">Tap the table to skip</span>}
               </div>
+              <PrizeStrip statuses={statuses} />
             </div>
 
             <div className="human-zone">

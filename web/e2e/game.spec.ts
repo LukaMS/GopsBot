@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 
 test('a player can enter the table and complete a full match', async ({ page }) => {
+  // Each round now reveals in two beats (about 1.8 s), so a full match needs more than the default budget.
+  test.setTimeout(90_000)
   await page.goto('/')
   const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
@@ -9,11 +11,34 @@ test('a player can enter the table and complete a full match', async ({ page }) 
   await page.getByRole('button', { name: 'Play Beginner' }).click()
   await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 20000 })
 
+  // The table shows public information to the human as well: the bot's hand and every prize.
+  const botHand = page.getByRole('img', { name: /^Bot's remaining cards:/ })
+  await expect(botHand).toHaveAccessibleName("Bot's remaining cards: A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K")
+  await expect(page.getByRole('list', { name: 'Prize cards' }).getByRole('listitem')).toHaveCount(13)
+  await expect(page.getByText('91 pts still in play')).toBeVisible()
+
+  const table = page.locator('section.table')
   for (let round = 1; round <= 13; round += 1) {
     const card = page.getByRole('button', { name: /^Bid .* of spades/ }).first()
     await card.click()
     await page.getByRole('button', { name: /^Play / }).click()
-    if (round < 13) await expect(page.getByText(new RegExp(`^${String(round).padStart(2, '0')}$`)).first()).toBeVisible({ timeout: 5000 })
+
+    if (round === 1) {
+      // Both bids flip face up over the prize, then the round settles into the ledger.
+      await expect(table.locator('.bid-slot')).toHaveCount(2)
+      await expect(botHand).not.toHaveAccessibleName(/A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K/)
+      await expect(page.locator('.history-list li')).toHaveCount(1, { timeout: 5000 })
+      await expect(page.locator('.history-list li').first().locator('.ledger-prize')).not.toBeEmpty()
+    } else if (round < 13 && round % 2 === 0) {
+      // Tapping the table skips the rest of the reveal.
+      await expect(table).toHaveClass(/is-revealing/)
+      await table.click({ position: { x: 12, y: 12 } })
+    }
+
+    if (round < 13) {
+      await expect(table).not.toHaveClass(/is-revealing/, { timeout: 5000 })
+      await expect(page.getByText(new RegExp(`^${String(round + 1).padStart(2, '0')}$`)).first()).toBeVisible()
+    }
     if (round === 12) {
       const latency = await page.locator('main.game-shell').getAttribute('data-last-inference-ms')
       expect(Number(latency)).toBeLessThan(100)

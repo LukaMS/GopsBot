@@ -1,17 +1,27 @@
 import { rankLabel, type Rank } from '../game/engine'
 
+export type Suit = 'diamond' | 'spade' | 'club'
+
+const SUITS: Record<Suit, { symbol: string; name: string }> = {
+  diamond: { symbol: '♦', name: 'diamonds' },
+  spade: { symbol: '♠', name: 'spades' },
+  club: { symbol: '♣', name: 'clubs' },
+}
+
 interface PlayingCardProps {
   readonly rank: Rank
-  readonly suit: 'diamond' | 'spade'
+  readonly suit: Suit
   readonly selected?: boolean
   readonly disabled?: boolean
   readonly onClick?: () => void
   readonly compact?: boolean
+  readonly className?: string
 }
 
-export function PlayingCard({ rank, suit, selected = false, disabled = false, onClick, compact = false }: PlayingCardProps) {
-  const symbol = suit === 'diamond' ? '♦' : '♠'
-  const label = `${rankLabel(rank)} of ${suit === 'diamond' ? 'diamonds' : 'spades'}`
+export function PlayingCard({ rank, suit, selected = false, disabled = false, onClick, compact = false, className = '' }: PlayingCardProps) {
+  const { symbol, name } = SUITS[suit]
+  const label = `${rankLabel(rank)} of ${name}`
+  const classes = ['playing-card', suit, selected && 'selected', compact && 'compact', className].filter(Boolean).join(' ')
   const content = (
     <>
       <span className="card-corner">{rankLabel(rank)}</span>
@@ -23,7 +33,7 @@ export function PlayingCard({ rank, suit, selected = false, disabled = false, on
     return (
       <button
         type="button"
-        className={`playing-card ${suit} ${selected ? 'selected' : ''} ${compact ? 'compact' : ''}`}
+        className={classes}
         aria-label={`Bid ${label}${selected ? ', selected' : ''}`}
         aria-pressed={selected}
         disabled={disabled}
@@ -33,6 +43,5 @@ export function PlayingCard({ rank, suit, selected = false, disabled = false, on
       </button>
     )
   }
-  return <div className={`playing-card ${suit} ${compact ? 'compact' : ''}`}>{content}</div>
+  return <div className={classes}>{content}</div>
 }
-

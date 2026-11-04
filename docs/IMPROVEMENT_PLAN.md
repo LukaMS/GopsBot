@@ -34,6 +34,7 @@ Round-1 policy entropy: Beginner 2.52 nats (uniform over 13 cards is 2.56), Expe
 ### Bugs and correctness
 - **The bot sees more than you do.** The bot's observation includes the human's remaining hand, but the UI only shows the bot's card backs and a count. Played cards are public in GOPS, so the human should see the bot's remaining cards and the remaining prize set. The footer line "0 hidden advantages" is currently untrue in practice.
 - **The reveal is out of sync.** After a bid, `match` advances right away, so during the 900 ms reveal the prize card already shows the *next* prize while the text describes the *previous* round. Neither bid is ever shown as a card.
+- **The table was wider than the screen on phones (fixed with 3.1–3.3).** The grid column grew to fit all 13 hand cards (645 px on a 390 px screen), so the table sat off-centre and shifted when a card was tapped.
 - **No history on tablet or phone.** `.history-panel { display: none }` below 920 px.
 - **On phones the 13-card hand scrolls sideways,** so some cards are off-screen.
 - **Games are easy to lose.** Refreshing mid-match loses the game. Clicking the logo mid-match exits without confirmation. Abandoned matches are never recorded, which also lets players dodge losses.
@@ -99,9 +100,9 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [ ] **2.5 [S]** Cache the loaded bot per difficulty and preload the selected tier while the user is on the home screen.
 
 ### Phase 3 — In-game fixes and QoL
-- [ ] **3.1 [M]** **Equal information.** Show the bot's remaining cards face-up (dim the played ones) and a remaining-prizes strip (dim the revealed ones). Add a "points left in play" counter and a "clinched / can't win" indicator.
-- [ ] **3.2 [M]** **Proper reveal sequence.** Keep the round's prize on screen, flip both bid cards together, slide the pot to the winner (or stack it on a tie), then deal the next prize. Make the duration configurable and respect reduced motion.
-- [ ] **3.3 [S]** Add the prize to each ledger row (`R3 · ♦Q · You K vs Bot 9 · +12`).
+- [x] **3.1 [M]** **Equal information.** Show the bot's remaining cards face-up (dim the played ones) and a remaining-prizes strip (dim the revealed ones). Add a "points left in play" counter and a "clinched / can't win" indicator.
+- [x] **3.2 [M]** **Proper reveal sequence.** Keep the round's prize on screen, flip both bid cards together, slide the pot to the winner (or stack it on a tie), then deal the next prize. Make the duration configurable and respect reduced motion. ✅ Two beats (flip 750 ms, settle 1050 ms), tap the table to skip; duration setting moves to 3.10.
+- [x] **3.3 [S]** Add the prize to each ledger row (`R3 · ♦Q · You K vs Bot 9 · +12`).
 - [ ] **3.4 [M]** **Mobile layout.** Show the ledger as a collapsible bottom sheet or drawer below 920 px. Lay out the hand as an overlapped fan or two rows so all 13 cards are visible without scrolling. Raise the minimum text size to 0.7 rem.
 - [ ] **3.5 [S]** Keyboard play: `A 2–9 0/T J Q K` select, `Enter` plays, `Esc` deselects. Add a hint line on desktop.
 - [ ] **3.6 [S]** Optional "tap selected card again to play" (setting).
