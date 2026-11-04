@@ -67,6 +67,7 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - For screenshots, write a `.cjs` script in the scratchpad and run it with `NODE_PATH=web/node_modules node script.cjs`.
   - Settings radios and switches are visually hidden inputs under their labels, so tests must click the label text.
   - Don't assert on wall-clock timing; it's flaky under parallel workers.
+  - The e2e suite runs against the **production build** (`npm run build && npm run preview`), not the dev server. Vite's dev server reloads the page on its first dependency optimization, which made the first tests on a cold CI runner flaky.
 - **Verification checklist before each commit:**
   - `npm run lint`, `npm test`, `npm run build` and `npx playwright test --project=chromium --project=mobile-chromium` in `web/`;
   - `.venv/Scripts/python -m pytest training/tests -q` from the repo root;
