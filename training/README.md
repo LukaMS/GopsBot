@@ -12,6 +12,14 @@ Each rollout splits its games across an opponent pool (`opponents.py`):
 
 The only reward comes at the end of the game, with no hand-written strategic shaping. Choose it with `reward` in the config: `win_loss` (+1/0/−1), `margin` (score difference ÷ maximum score), or `mixed` (`win_loss` + 0.1·`margin`, the default). `metrics.jsonl` logs the learner's `scoreRate` and `meanMargin` for every update, so runs with different rewards stay comparable.
 
+Training schedules and advantages:
+
+- **Learning rate:** decays linearly from `learning_rate` to `final_learning_rate`. The default, `null`, keeps it constant, because a decay to 0 cost about 100 Elo in a 51k-game A/B.
+- **Entropy bonus:** anneals from `entropy_coefficient` (0.02) to `final_entropy_coefficient` (0.002).
+- **Advantages:** generalized advantage estimation with `gamma` (1.0) and `gae_lambda` (0.95). With `gae_lambda: 1` the advantage is the plain final reward minus the value.
+
+The schedules depend only on the update number, so `--resume` continues them exactly. `metrics.jsonl` logs `learningRate` and `entropyCoefficient` for every update.
+
 ## Local workflow
 
 From the repository root:

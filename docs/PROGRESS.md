@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 1.1–1.3, 3.1–3.10 (all of Phase 3).
-- **Next:** **1.4**, the schedules (LR decay, entropy annealing) and GAE. See §5 of the plan for the full order.
+- **Done:** 0.1, 0.2, 1.1–1.4, 3.1–3.10 (all of Phase 3).
+- **Next:** **1.5**, observation v2 (Python **and** TS, with a shared fixture in `contracts/`). See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -114,6 +114,34 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - **All six non-random heuristics in the pool** (seeds 1 and 2): the best Elo, +443/+440, with no heuristic below 0.52 and `aggressor`/`hoarder` at 0.74–0.83. But it does worse against `match-prize` (0.59/0.54) and v1 Expert (0.63/0.61, against 0.71/0.66 for the league). I kept the plan's three-heuristic default.
   - **For 1.6:** re-run the three-heuristic vs six-heuristic pool A/B at full scale.
   - **Caveat:** Elo is partly circular here, because the league is mostly heuristics. The non-circular measures are the head-to-heads against the other learned bots and against v1 Expert.
+
+### 1.4 Schedules and GAE
+- **Schedules in `ppo.py`:**
+  - `linear_schedule(start, end, update, updates)`: `start` at update 1, moving linearly towards `end`.
+  - `PPOConfig` gains `final_learning_rate` (default `None`, which keeps the LR constant), `final_entropy_coefficient` (0.002), `gamma` (1.0) and `gae_lambda` (0.95).
+  - The LR is set on the optimizer each update, and the entropy coefficient is passed to `ppo_update`.
+  - Both depend only on the update number, so `--resume` continues them exactly; a test covers this.
+  - `metrics.jsonl` logs `learningRate` and `entropyCoefficient`.
+- **GAE:** `generalized_advantages(values (T, N), final_rewards (N,), γ, λ)` returns the advantages and the TD(λ) returns (advantages + values). The returns are the value targets.
+  - `Rollout.advantages` carries the advantages. When it's `None`, `ppo_update` falls back to returns − values.
+  - Tests check that λ = 1 gives R − V, that λ = 0 gives one-step TD, and that the result matches the explicit λ-sum over 13 steps.
+  - The 1.2 rollout test now pins λ = 1, since it asserts Monte-Carlo returns.
+- **A/B** (200 updates × 256 games, 1.3 league defaults otherwise; Elo from 2,000-game leagues):
+
+  | Variant | Elo | Head to head vs 1.3 |
+  |---|---:|---|
+  | 1.3 baseline, seeds 1 and 2 | +447/+439 | — |
+  | GAE only, seeds 1 and 2 | +473/+456 and +428 | 0.53–0.57 |
+  | GAE + entropy annealing | +464 | 0.54–0.59 |
+  | GAE + LR decay to 0 | +353 | 0.39–0.40 |
+  | Full plan (all three), seeds 1 and 2 | +348/+330 and +396 | 0.24–0.43 |
+  | Schedules without GAE | +350 | 0.36–0.37 |
+
+  The GAE seed-1 run and the full-plan seed-1 run were each rated in both leagues, which is why they show two Elo values.
+  - GAE only also scores 0.78–0.80 against `hoarder`.
+  - **Conclusion:** GAE helps and entropy annealing is neutral to positive, so both are on by default. LR decay to 0 roughly halves the total learning at this budget, so it's opt-in.
+  - **For 1.6:** A/B a late or partial LR decay (for example to 0.3× over the last 20% of updates) on the long run.
+- **Gotcha:** float rounding means the λ-returns at λ = 1 equal R only to about 1e-7, so tests compare rounded values.
 
 ## Working notes for future sessions
 

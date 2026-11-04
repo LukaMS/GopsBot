@@ -38,11 +38,11 @@ def test_config_defaults_to_mixed_and_rejects_unknown_rewards():
 @pytest.mark.parametrize("kind", ["win_loss", "margin", "mixed"])
 def test_rollout_returns_use_the_configured_reward(kind):
     torch.manual_seed(0)
-    config = replace(PPOConfig(), deck_size=5, episodes_per_update=64, reward=kind)
+    config = replace(PPOConfig(), deck_size=5, episodes_per_update=64, reward=kind, gae_lambda=1.0)  # Monte-Carlo returns
     model = ActorCritic(16)
     rollout = collect_rollout(model, model, config, torch.device("cpu"), np.random.default_rng(3))
-    final = rollout.returns.reshape(config.deck_size, -1)
-    assert torch.equal(final[0], final[-1])  # one final reward per game, broadcast to every step
+    final = rollout.returns.reshape(config.deck_size, -1).double().round(decimals=6)
+    assert torch.equal(final[0], final[-1])  # one final reward per game at every step (up to float rounding)
     expected_outcomes = np.sign(final[0].numpy())
     if kind == "win_loss":
         assert set(final[0].tolist()) <= {-1.0, 0.0, 1.0}

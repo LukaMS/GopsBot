@@ -27,10 +27,18 @@ class PPOConfig:
     ppo_epochs: int = 4
     minibatch_size: int = 512
     learning_rate: float = 3e-4
+    # Linear schedules from the start value at update 1 towards these values at the last update.
+    # final_learning_rate None keeps the learning rate constant: decaying it to 0 cost ~100 Elo in the
+    # 51k-game A/B of plan 1.4, so only enable it for long runs after an A/B.
+    final_learning_rate: float | None = None
     clip_ratio: float = 0.2
     value_coefficient: float = 0.5
     entropy_coefficient: float = 0.02
+    final_entropy_coefficient: float = 0.002
     max_grad_norm: float = 0.5
+    # Generalized advantage estimation. gae_lambda = 1 gives the plain final-reward advantage (R - V).
+    gamma: float = 1.0
+    gae_lambda: float = 0.95
     snapshot_interval: int = 5
     tier_updates: tuple[int, ...] = (5, 15, 35, 80)
     # Final reward: "win_loss" (+1/0/-1), "margin" (score margin / maximum score) or "mixed" (win_loss + 0.1 * margin).
@@ -52,6 +60,8 @@ class PPOConfig:
             raise ValueError("self_play_fraction and heuristic_fraction must be between 0 and 1")
         if self.self_play_fraction + self.heuristic_fraction > 1 + 1e-9:
             raise ValueError("self_play_fraction + heuristic_fraction must not exceed 1")
+        if not (0 <= self.gamma <= 1 and 0 <= self.gae_lambda <= 1):
+            raise ValueError("gamma and gae_lambda must be between 0 and 1")
 
     @classmethod
     def from_yaml(cls, path: Path) -> "PPOConfig":
@@ -75,6 +85,8 @@ class Rollout:
     old_log_probabilities: torch.Tensor
     returns: torch.Tensor
     old_values: torch.Tensor
+    # GAE advantages (unnormalized), same layout as returns. None means returns - old_values.
+    advantages: torch.Tensor | None = None
     # Reward-independent progress signals: learner score rate (win = 1, draw = 0.5) and mean point margin.
     score_rate: float = 0.5
     mean_margin: float = 0.0
@@ -172,20 +184,51 @@ def collect_rollout(
     rewards = np.concatenate([env.reward(seats, config.reward) for env, seats in pairs])
     margins = [env.reward(seats, "margin") * env.maximum_score for env, seats in pairs]
     all_margins = np.concatenate(margins)
-    returns = torch.as_tensor(rewards, dtype=torch.float32).unsqueeze(0).expand(config.deck_size, -1).reshape(-1)
+    step_values = torch.stack(values_by_step)
+    advantages, returns = generalized_advantages(
+        step_values, torch.as_tensor(rewards, dtype=torch.float32), config.gamma, config.gae_lambda
+    )
     return Rollout(
         observations=torch.stack(observations_by_step).reshape(-1, 56),
         legal_masks=torch.stack(masks_by_step).reshape(-1, 13),
         actions=torch.stack(actions_by_step).reshape(-1),
         old_log_probabilities=torch.stack(log_probabilities_by_step).reshape(-1),
-        returns=returns,
-        old_values=torch.stack(values_by_step).reshape(-1),
+        returns=returns.reshape(-1),
+        old_values=step_values.reshape(-1),
+        advantages=advantages.reshape(-1),
         score_rate=_score_rate(all_margins),
         mean_margin=float(np.mean(all_margins)),
         opponent_results={
             group.name: (_score_rate(group_margins), group.games) for group, group_margins in zip(groups, margins, strict=True)
         },
     )
+
+
+def linear_schedule(start: float, end: float, update: int, updates: int) -> float:
+    """``start`` at update 1, moving linearly to ``end`` (reached one step after the last update)."""
+    progress = min(1.0, max(0.0, (update - 1) / max(1, updates)))
+    return start + (end - start) * progress
+
+
+def generalized_advantages(
+    values: torch.Tensor, final_rewards: torch.Tensor, gamma: float, gae_lambda: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """GAE for games whose only reward arrives after the last step.
+
+    ``values`` is (steps, games); ``final_rewards`` is (games,). Returns (advantages, returns), both
+    (steps, games), where returns = advantages + values are the TD(lambda) value targets.
+    """
+    steps = values.shape[0]
+    advantages = torch.zeros_like(values)
+    running = torch.zeros_like(final_rewards)
+    for step in reversed(range(steps)):
+        if step == steps - 1:
+            delta = final_rewards - values[step]
+        else:
+            delta = gamma * values[step + 1] - values[step]
+        running = delta + gamma * gae_lambda * running
+        advantages[step] = running
+    return advantages, advantages + values
 
 
 def _score_rate(margins: np.ndarray) -> float:
@@ -198,9 +241,12 @@ def ppo_update(
     rollout: Rollout,
     config: PPOConfig,
     device: torch.device,
+    entropy_coefficient: float | None = None,
 ) -> dict[str, Any]:
     model.train()
-    advantages = rollout.returns - rollout.old_values
+    if entropy_coefficient is None:
+        entropy_coefficient = config.entropy_coefficient
+    advantages = rollout.advantages if rollout.advantages is not None else rollout.returns - rollout.old_values
     advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
     sample_count = rollout.actions.shape[0]
     latest: dict[str, Any] = {}
@@ -224,7 +270,7 @@ def ppo_update(
             policy_loss = -torch.min(unclipped, clipped).mean()
             value_loss = torch.nn.functional.mse_loss(values, batch_returns)
             entropy = distribution.entropy().mean()
-            loss = policy_loss + config.value_coefficient * value_loss - config.entropy_coefficient * entropy
+            loss = policy_loss + config.value_coefficient * value_loss - entropy_coefficient * entropy
 
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -235,6 +281,8 @@ def ppo_update(
                 "policyLoss": float(policy_loss.detach().cpu()),
                 "valueLoss": float(value_loss.detach().cpu()),
                 "entropy": float(entropy.detach().cpu()),
+                "entropyCoefficient": entropy_coefficient,
+                "learningRate": float(optimizer.param_groups[0]["lr"]),
                 "meanReturn": float(rollout.returns.mean()),
                 "scoreRate": rollout.score_rate,
                 "meanMargin": rollout.mean_margin,
@@ -310,7 +358,14 @@ def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resu
         groups = pool.plan(model, config.episodes_per_update, random_generator)
         rollout = collect_rollout(model, groups, config, device, random_generator)
         pool.record(rollout.opponent_results)
-        metrics = ppo_update(model, optimizer, rollout, config, device)
+        # Schedules depend only on the update number, so a resumed run continues them exactly.
+        for group in optimizer.param_groups:
+            final_rate = config.learning_rate if config.final_learning_rate is None else config.final_learning_rate
+            group["lr"] = linear_schedule(config.learning_rate, final_rate, update, config.updates)
+        entropy_coefficient = linear_schedule(
+            config.entropy_coefficient, config.final_entropy_coefficient, update, config.updates
+        )
+        metrics = ppo_update(model, optimizer, rollout, config, device, entropy_coefficient)
         metrics["update"] = update
         with metrics_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(metrics) + "\n")
