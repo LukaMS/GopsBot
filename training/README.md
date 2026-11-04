@@ -22,6 +22,14 @@ From the repository root:
   --output web/public/models
 ```
 
+## Environments
+
+`environment.py` holds `GOPSEnvironment`, the readable one-game reference. Training and the arena use `vector_env.py`'s `VectorGOPSEnvironment`, which steps N games in lockstep on NumPy arrays. The parity tests (`tests/test_vector_env.py`) require it to match the reference exactly: deals, observations, masks, scores and rewards. Agents bid from a `BatchState`, which holds one row per game. Check the speed with:
+
+```powershell
+.venv\Scripts\python -m training.gops_rl bench-env
+```
+
 ## League evaluation
 
 `league` plays every pair of agents on identical deals from both seats. It fits Bradley–Terry Elo ratings (random = 0) with bootstrap 95% intervals and writes `league.json` and `league.md`:

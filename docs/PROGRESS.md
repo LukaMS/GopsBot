@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 3.1–3.10 (all of Phase 3).
-- **Next:** **1.1**, the vectorized environment. See §5 of the plan for the full order.
+- **Done:** 0.1, 0.2, 1.1, 3.1–3.10 (all of Phase 3).
+- **Next:** **1.2**, the configurable reward. See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -16,7 +16,9 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - Lowering the sampling temperature doesn't help.
   - Any new model must beat this report.
 - **Targets for the retrained policy (1.6):** ≥ 0.75 vs `match-prize`, ≥ 0.95 vs `random`, ≥ 0.85 vs old Expert.
-- **Env speed (baseline for 1.1):** the current Python env runs about **1,200 games/s** on this CPU. That's measured from the release league run: 55 pairs × 2 seats × 3,000 games = 330k games in 278 s. The 1.1 target is ≥ 20× that.
+- **Env speed:** the reference env runs about 1.5k games/s on this CPU. `VectorGOPSEnvironment` (1.1) runs 100–150k games/s (`python -m training.gops_rl bench-env`).
+  - The full 11-agent, 3,000-game release league now takes **7 s** (it was 278 s).
+  - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
 
@@ -53,6 +55,25 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - Older saves without a field fall back to defaults; schema stays v1.
 - The **sound toggle is deferred to 4.3**, when sound exists.
 - Fixed: Enter after closing a dialog reopened it, and modal close buttons were invisible.
+
+### 1.1 Vectorized environment
+- **New `training/gops_rl/vector_env.py`:**
+  - `VectorGOPSEnvironment` steps N games in lockstep. Every game lasts `deck_size` rounds, so one round counter serves the whole batch.
+  - State lives in NumPy arrays: hands `(N, 2, 13)`, unrevealed prizes, scores, carried pot, and a bid history.
+  - `observe`, `legal_mask` and `reward` take one seat or one seat per game.
+  - `mulberry32_shuffles` vectorizes the seeded shuffle with uint32 wraparound.
+  - `deal_seeds` draws seeds one at a time, so the deals match the old per-game loop exactly.
+- **`GOPSEnvironment` stays the reference.** `tests/test_vector_env.py` checks that the two agree exactly on shuffles, observations (own seat and mixed seats), masks, scores, carries, rewards and bid history. It covers random games on decks of 2, 5 and 13 with forced ties, plus the seed-42 fixture and illegal-bid rejection.
+- **Agent API change:** `choose_batch(observations, masks, state: BatchState, players)`. `BatchState` holds per-game arrays (`current_prize`, `carried_pot`, `scores`) instead of a list of `GameState`.
+  - The heuristics are vectorized with the same tie-break rules. `_nearest` picks the lowest or highest card among the exact-distance ties.
+- **`arena.play_matchup` and `ppo.collect_rollout` use the vector env.**
+- **New CLI command:** `bench-env`.
+- **Verification:**
+  - A league with five deterministic heuristics plus ONNX Expert gives bit-identical records before and after, on 13- and 7-card decks.
+  - Rerunning the full release league reproduces 90 of 110 matrix cells of `league-release-v1` exactly. Only pairs involving `random` differ, because its RNG is now drawn as one array. The largest difference is 0.011, and every rating stays within its CI. `noisy-match` still matches exactly, because NumPy's `normal(size=N)` gives the same stream as N scalar draws.
+  - The first rollout step's observations equal the old rollout's for the same RNG seed.
+- **Speed:** 60–95× for the env alone. The release league takes 7 s instead of 278 s. Rollouts run at 1.2k → 14k games/s.
+- **For 1.6:** speeding up rollouts further means trimming torch overhead (`Categorical` construction, thread count), not env work.
 
 ## Working notes for future sessions
 

@@ -7,7 +7,7 @@ import torch
 
 from training.gops_rl.agents import HEURISTICS, OnnxPolicyAgent, reseed
 from training.gops_rl.arena import play_matchup
-from training.gops_rl.environment import GOPSEnvironment
+from training.gops_rl.vector_env import VectorGOPSEnvironment
 from training.gops_rl.league_eval import (
     PairRecord,
     _pair_matrices,
@@ -79,11 +79,11 @@ def test_release_spec_loads_every_tier_and_plays_legally():
     assert [agent.name for agent in agents] == ["beginner@0.5", "casual@0.5", "skilled@0.5", "expert@0.5"]
     assert all(isinstance(agent, OnnxPolicyAgent) for agent in agents)
     greedy = OnnxPolicyAgent(MODELS / "expert-v1.onnx", temperature=0)
-    environment = GOPSEnvironment()
-    environment.reset(42)
-    observation = environment.observe(0)[None, :]
-    mask = environment.legal_mask(0)[None, :]
-    assert 1 <= int(greedy.choose_batch(observation, mask, [environment.state], np.zeros(1))[0]) <= 13
+    environment = VectorGOPSEnvironment()
+    state = environment.reset(np.asarray([42]))
+    observation = environment.observe(0)
+    mask = environment.legal_mask(0)
+    assert 1 <= int(greedy.choose_batch(observation, mask, state, np.zeros(1))[0]) <= 13
     result = play_matchup(agents[0], agents[3], 30, seed=2)
     assert result.wins + result.losses + result.draws == 30
 
@@ -114,3 +114,17 @@ def test_report_rendering_without_random_anchor():
     assert report["anchor"] == "mean"
     assert report["ratings"][0]["name"] == "a"
     assert "| 1 | a |" in render_markdown(report)
+
+
+def test_vectorized_nearest_breaks_ties_like_the_original_rule():
+    from training.gops_rl.agents import _highest, _lowest, _nearest
+
+    masks = np.zeros((3, 13), dtype=np.float32)
+    masks[0, [3, 5]] = 1  # cards 4 and 6, target 5: tie
+    masks[1, [3, 5]] = 1
+    masks[2, [0, 12]] = 1  # cards 1 and 13
+    targets = np.asarray([5.0, 5.0, 12.4])
+    assert _nearest(masks, targets).tolist() == [4, 4, 13]
+    assert _nearest(masks, targets, prefer_higher=True).tolist() == [6, 6, 13]
+    assert _lowest(masks).tolist() == [4, 4, 1]
+    assert _highest(masks).tolist() == [6, 6, 13]

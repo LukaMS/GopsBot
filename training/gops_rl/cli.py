@@ -8,6 +8,7 @@ from .arena import evaluate_run
 from .export import export_release
 from .league_eval import parse_agent_spec, run_league
 from .ppo import resolve_device, train
+from .vector_env import benchmark
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -57,6 +58,11 @@ def build_parser() -> argparse.ArgumentParser:
     league_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
     league_parser.add_argument("--output", type=Path, default=Path("training/reports/league"))
 
+    bench_parser = commands.add_parser("bench-env", help="Compare games/s of the reference and vectorized environments")
+    bench_parser.add_argument("--games", type=int, default=4096, help="Games for the vectorized environment")
+    bench_parser.add_argument("--reference-games", type=int, default=1024, help="Games for the reference environment")
+    bench_parser.add_argument("--deck-size", type=int, default=13)
+
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
@@ -103,6 +109,12 @@ def main() -> None:
         )
     elif args.command == "league":
         result = _run_league_command(args)
+    elif args.command == "bench-env":
+        rates = benchmark(args.games, args.deck_size, reference_games=args.reference_games)
+        result = (
+            f"reference {rates['referenceGamesPerSecond']:,.0f} games/s, "
+            f"vectorized {rates['vectorGamesPerSecond']:,.0f} games/s, speedup {rates['speedup']:.1f}x"
+        )
     else:
         result = export_release(args.run_dir, args.output, args.allow_uncalibrated)
     print(result)

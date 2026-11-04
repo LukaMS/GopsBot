@@ -13,8 +13,8 @@ import numpy as np
 import torch
 import yaml
 
-from .environment import GOPSEnvironment
 from .model import ActorCritic
+from .vector_env import VectorGOPSEnvironment, deal_seeds
 
 
 @dataclass(frozen=True)
@@ -92,10 +92,11 @@ def collect_rollout(
     device: torch.device,
     random_generator: np.random.Generator,
 ) -> Rollout:
-    environments = [GOPSEnvironment(config.deck_size) for _ in range(config.episodes_per_update)]
-    learner_seats = random_generator.integers(0, 2, size=config.episodes_per_update)
-    for environment in environments:
-        environment.reset(int(random_generator.integers(0, 2**32, dtype=np.uint64)))
+    count = config.episodes_per_update
+    learner_seats = random_generator.integers(0, 2, size=count)
+    opponent_seats = 1 - learner_seats
+    environment = VectorGOPSEnvironment(config.deck_size)
+    environment.reset(deal_seeds(random_generator, count))
 
     observations_by_step: list[torch.Tensor] = []
     masks_by_step: list[torch.Tensor] = []
@@ -106,23 +107,10 @@ def collect_rollout(
     model.eval()
     opponent.eval()
     for _ in range(config.deck_size):
-        learner_observations = np.stack(
-            [environment.observe(int(seat)) for environment, seat in zip(environments, learner_seats, strict=True)]
-        )
-        learner_masks = np.stack(
-            [environment.legal_mask(int(seat)) for environment, seat in zip(environments, learner_seats, strict=True)]
-        )
-        opponent_observations = np.stack(
-            [environment.observe(int(1 - seat)) for environment, seat in zip(environments, learner_seats, strict=True)]
-        )
-        opponent_masks = np.stack(
-            [environment.legal_mask(int(1 - seat)) for environment, seat in zip(environments, learner_seats, strict=True)]
-        )
-
-        observation_tensor = torch.as_tensor(learner_observations, dtype=torch.float32, device=device)
-        mask_tensor = torch.as_tensor(learner_masks, dtype=torch.float32, device=device)
-        opponent_observation_tensor = torch.as_tensor(opponent_observations, dtype=torch.float32, device=device)
-        opponent_mask_tensor = torch.as_tensor(opponent_masks, dtype=torch.float32, device=device)
+        observation_tensor = torch.as_tensor(environment.observe(learner_seats), device=device)
+        mask_tensor = torch.as_tensor(environment.legal_mask(learner_seats), device=device)
+        opponent_observation_tensor = torch.as_tensor(environment.observe(opponent_seats), device=device)
+        opponent_mask_tensor = torch.as_tensor(environment.legal_mask(opponent_seats), device=device)
         with torch.no_grad():
             distribution, values = model.distribution(observation_tensor, mask_tensor)
             actions = distribution.sample()
@@ -130,13 +118,13 @@ def collect_rollout(
             opponent_distribution, _ = opponent.distribution(opponent_observation_tensor, opponent_mask_tensor)
             opponent_actions = opponent_distribution.sample()
 
-        for index, environment in enumerate(environments):
-            learner_bid = int(actions[index].item()) + 1
-            opponent_bid = int(opponent_actions[index].item()) + 1
-            if learner_seats[index] == 0:
-                environment.step(learner_bid, opponent_bid)
-            else:
-                environment.step(opponent_bid, learner_bid)
+        learner_bids = actions.cpu().numpy() + 1
+        opponent_bids = opponent_actions.cpu().numpy() + 1
+        learner_first = learner_seats == 0
+        environment.step(
+            np.where(learner_first, learner_bids, opponent_bids),
+            np.where(learner_first, opponent_bids, learner_bids),
+        )
 
         observations_by_step.append(observation_tensor.cpu())
         masks_by_step.append(mask_tensor.cpu())
@@ -144,10 +132,7 @@ def collect_rollout(
         log_probabilities_by_step.append(log_probabilities.cpu())
         values_by_step.append(values.cpu())
 
-    final_rewards = torch.as_tensor(
-        [environment.reward(int(seat)) for environment, seat in zip(environments, learner_seats, strict=True)],
-        dtype=torch.float32,
-    )
+    final_rewards = torch.as_tensor(environment.reward(learner_seats), dtype=torch.float32)
     returns = final_rewards.unsqueeze(0).expand(config.deck_size, -1).reshape(-1)
     return Rollout(
         observations=torch.stack(observations_by_step).reshape(-1, 56),

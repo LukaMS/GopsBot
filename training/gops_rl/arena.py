@@ -9,7 +9,7 @@ import numpy as np
 import torch
 
 from .agents import Agent, NearestPrizeAgent, PolicyAgent, PotAwareAgent, RandomAgent, reseed
-from .environment import GOPSEnvironment
+from .vector_env import VectorGOPSEnvironment, deal_seeds
 
 __all__ = [
     "Agent",
@@ -38,28 +38,16 @@ class ArenaResult:
 
 
 def play_matchup(agent_zero: Agent, agent_one: Agent, games: int, seed: int, deck_size: int = 13) -> ArenaResult:
-    environments = [GOPSEnvironment(deck_size) for _ in range(games)]
-    random = np.random.default_rng(seed)
-    for environment in environments:
-        environment.reset(int(random.integers(0, 2**32, dtype=np.uint64)))
-
+    environment = VectorGOPSEnvironment(deck_size)
+    state = environment.reset(deal_seeds(np.random.default_rng(seed), games))
+    players_zero = np.zeros(games, dtype=np.int64)
+    players_one = np.ones(games, dtype=np.int64)
     for _ in range(deck_size):
-        states = [environment.state for environment in environments]
-        if any(state is None for state in states):
-            raise RuntimeError("Arena environment was not initialized")
-        typed_states = [state for state in states if state is not None]
-        observations_zero = np.stack([environment.observe(0) for environment in environments])
-        observations_one = np.stack([environment.observe(1) for environment in environments])
-        masks_zero = np.stack([environment.legal_mask(0) for environment in environments])
-        masks_one = np.stack([environment.legal_mask(1) for environment in environments])
-        players_zero = np.zeros(games, dtype=np.int64)
-        players_one = np.ones(games, dtype=np.int64)
-        bids_zero = agent_zero.choose_batch(observations_zero, masks_zero, typed_states, players_zero)
-        bids_one = agent_one.choose_batch(observations_one, masks_one, typed_states, players_one)
-        for environment, bid_zero, bid_one in zip(environments, bids_zero, bids_one, strict=True):
-            environment.step(int(bid_zero), int(bid_one))
+        bids_zero = agent_zero.choose_batch(environment.observe(0), environment.legal_mask(0), state, players_zero)
+        bids_one = agent_one.choose_batch(environment.observe(1), environment.legal_mask(1), state, players_one)
+        state = environment.step(bids_zero, bids_one)
 
-    differences = np.asarray([environment.state.scores[0] - environment.state.scores[1] for environment in environments])
+    differences = environment.scores[:, 0] - environment.scores[:, 1]
     return ArenaResult(
         wins=int(np.sum(differences > 0)),
         losses=int(np.sum(differences < 0)),

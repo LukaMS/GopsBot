@@ -1,7 +1,8 @@
 """Batch-playing agents: learned policies and hand-written heuristic baselines.
 
-Every agent implements ``choose_batch`` and returns 1-based bids. Stochastic agents
-also implement ``reseed`` so tournaments can give each matchup a reproducible stream.
+Every agent implements ``choose_batch`` over a whole batch of games (a
+``VectorGOPSEnvironment``) and returns 1-based bids. Stochastic agents also implement
+``reseed`` so tournaments can give each matchup a reproducible stream.
 """
 
 from __future__ import annotations
@@ -13,8 +14,10 @@ from typing import Callable, Protocol
 import numpy as np
 import torch
 
-from .environment import GameState
 from .model import ActorCritic
+from .vector_env import BatchState
+
+MAX_CARD = 13
 
 
 class Agent(Protocol):
@@ -24,7 +27,7 @@ class Agent(Protocol):
         self,
         observations: np.ndarray,
         legal_masks: np.ndarray,
-        states: list[GameState],
+        state: BatchState,
         players: np.ndarray,
     ) -> np.ndarray: ...
 
@@ -64,8 +67,8 @@ class PolicyAgent:
     def reseed(self, seed: int) -> None:
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
-        del states, players
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
+        del state, players
         with torch.no_grad():
             observation = torch.as_tensor(observations, dtype=torch.float32, device=self.device)
             mask = torch.as_tensor(legal_masks, dtype=torch.float32, device=self.device)
@@ -96,8 +99,8 @@ class OnnxPolicyAgent:
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
-        del states, players
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
+        del state, players
         logits = self.session.run(["logits"], {"observation": observations.astype(np.float32)})[0].astype(np.float64)
         legal = legal_masks > 0
         if self.temperature <= 0:
@@ -117,18 +120,29 @@ def release_agents(models_dir: Path, seed: int = 0, temperature: float = 1.0) ->
 
 # --------------------------------------------------------------------------- heuristic baselines
 
-
-def _legal_cards(mask: np.ndarray) -> np.ndarray:
-    return np.flatnonzero(mask) + 1
+_CARD_VALUES = np.arange(1, 14, dtype=np.int64)
 
 
-def _nearest(legal: np.ndarray, target: float, prefer_higher: bool = False) -> int:
-    sign = -1 if prefer_higher else 1
-    return int(min(legal, key=lambda card: (abs(card - target), sign * card)))
+def _nearest(legal_masks: np.ndarray, targets: np.ndarray, prefer_higher: bool = False) -> np.ndarray:
+    """Per game, the legal card closest to the target; exact distance ties go low (or high)."""
+    legal = legal_masks > 0
+    distance = np.where(legal, np.abs(_CARD_VALUES - np.asarray(targets, dtype=np.float64)[:, None]), np.inf)
+    closest = legal & (distance == distance.min(axis=1, keepdims=True))
+    if prefer_higher:
+        return MAX_CARD - closest[:, ::-1].argmax(axis=1)
+    return closest.argmax(axis=1) + 1
 
 
-def _pot(state: GameState) -> int:
-    return state.carried_pot + int(state.current_prize or 0)
+def _lowest(legal_masks: np.ndarray) -> np.ndarray:
+    return (legal_masks > 0).argmax(axis=1) + 1
+
+
+def _highest(legal_masks: np.ndarray) -> np.ndarray:
+    return MAX_CARD - (legal_masks[:, ::-1] > 0).argmax(axis=1)
+
+
+def _pot(state: BatchState) -> np.ndarray:
+    return state.carried_pot + state.current_prize
 
 
 class RandomAgent:
@@ -140,9 +154,9 @@ class RandomAgent:
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
-        del observations, states, players
-        return np.asarray([int(self.random.choice(_legal_cards(mask))) for mask in legal_masks])
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
+        del observations, state, players
+        return np.where(legal_masks > 0, self.random.random(legal_masks.shape), -1.0).argmax(axis=1) + 1
 
 
 class NearestPrizeAgent:
@@ -154,11 +168,9 @@ class NearestPrizeAgent:
     def __init__(self, name: str = "nearest-prize"):
         self.name = name
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, players
-        return np.asarray(
-            [_nearest(_legal_cards(mask), int(state.current_prize or 1)) for mask, state in zip(legal_masks, states, strict=True)]
-        )
+        return _nearest(legal_masks, state.current_prize)
 
 
 class MatchPrizePlusOneAgent:
@@ -166,26 +178,20 @@ class MatchPrizePlusOneAgent:
 
     name = "match-prize+1"
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, players
-        return np.asarray(
-            [
-                _nearest(_legal_cards(mask), int(state.current_prize or 1) + 1, prefer_higher=True)
-                for mask, state in zip(legal_masks, states, strict=True)
-            ]
-        )
+        return _nearest(legal_masks, state.current_prize + 1, prefer_higher=True)
 
 
 class PotAwareAgent:
     name = "pot-aware"
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, players
-        choices = []
-        for mask, state in zip(legal_masks, states, strict=True):
-            target = min(state.deck_size, max(1, round(_pot(state) * state.deck_size / max(1, state.deck_size * 2))))
-            choices.append(int(min(_legal_cards(mask), key=lambda card: (abs(card - target), -card))))
-        return np.asarray(choices)
+        deck_size = state.deck_size
+        # np.rint rounds half to even, like Python's round().
+        target = np.clip(np.rint(_pot(state) * deck_size / max(1, deck_size * 2)), 1, deck_size)
+        return _nearest(legal_masks, target, prefer_higher=True)
 
 
 class NoisyMatchAgent:
@@ -201,14 +207,11 @@ class NoisyMatchAgent:
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, players
-        choices = []
-        for mask, state in zip(legal_masks, states, strict=True):
-            target = int(state.current_prize or 1) + self.carry_weight * state.carried_pot
-            target += self.random.normal(0.0, self.noise)
-            choices.append(_nearest(_legal_cards(mask), target))
-        return np.asarray(choices)
+        target = state.current_prize + self.carry_weight * state.carried_pot
+        target = target + self.random.normal(0.0, self.noise, size=target.shape)
+        return _nearest(legal_masks, target)
 
 
 class HoarderAgent:
@@ -219,13 +222,9 @@ class HoarderAgent:
     def __init__(self, big_pot: int = 9):
         self.big_pot = big_pot
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, players
-        choices = []
-        for mask, state in zip(legal_masks, states, strict=True):
-            legal = _legal_cards(mask)
-            choices.append(int(legal.max() if _pot(state) >= self.big_pot else legal.min()))
-        return np.asarray(choices)
+        return np.where(_pot(state) >= self.big_pot, _highest(legal_masks), _lowest(legal_masks))
 
 
 class AggressorAgent:
@@ -236,14 +235,9 @@ class AggressorAgent:
     def __init__(self, margin: int = 2):
         self.margin = margin
 
-    def choose_batch(self, observations, legal_masks, states, players) -> np.ndarray:
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, players
-        return np.asarray(
-            [
-                _nearest(_legal_cards(mask), _pot(state) + self.margin, prefer_higher=True)
-                for mask, state in zip(legal_masks, states, strict=True)
-            ]
-        )
+        return _nearest(legal_masks, _pot(state) + self.margin, prefer_higher=True)
 
 
 HEURISTICS: dict[str, Callable[[int], Agent]] = {
