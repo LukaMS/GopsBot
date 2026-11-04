@@ -5,6 +5,7 @@ from pathlib import Path
 
 from .agents import HEURISTICS
 from .arena import evaluate_run
+from .contracts import write_fixtures
 from .export import export_release
 from .league_eval import parse_agent_spec, run_league
 from .ppo import resolve_device, train
@@ -63,6 +64,8 @@ def build_parser() -> argparse.ArgumentParser:
     bench_parser.add_argument("--reference-games", type=int, default=1024, help="Games for the reference environment")
     bench_parser.add_argument("--deck-size", type=int, default=13)
 
+    commands.add_parser("write-fixtures", help="Regenerate the cross-runtime fixtures in contracts/fixtures")
+
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
@@ -109,6 +112,8 @@ def main() -> None:
         )
     elif args.command == "league":
         result = _run_league_command(args)
+    elif args.command == "write-fixtures":
+        result = write_fixtures()
     elif args.command == "bench-env":
         rates = benchmark(args.games, args.deck_size, reference_games=args.reference_games)
         result = (

@@ -14,6 +14,7 @@ from typing import Callable, Protocol
 import numpy as np
 import torch
 
+from .environment import observation_version_for_size
 from .model import ActorCritic
 from .vector_env import BatchState
 
@@ -21,6 +22,8 @@ MAX_CARD = 13
 
 
 class Agent(Protocol):
+    """``observation_version`` (optional, default 1) selects the observation an agent is given."""
+
     name: str
 
     def choose_batch(
@@ -54,8 +57,8 @@ class PolicyAgent:
         name: str | None = None,
     ):
         payload = torch.load(checkpoint, map_location=device, weights_only=False)
-        config = payload["config"]
-        self.model = ActorCritic(int(config["hidden_size"])).to(device)
+        self.model = ActorCritic.from_config(payload["config"]).to(device)
+        self.observation_version = self.model.observation_version
         self.model.load_state_dict(payload["model_state"])
         self.model.eval()
         self.device = device
@@ -92,6 +95,7 @@ class OnnxPolicyAgent:
         import onnxruntime as ort
 
         self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.observation_version = observation_version_for_size(int(self.session.get_inputs()[0].shape[1]))
         self.temperature = temperature
         self.name = name or model_path.stem
         self.random = np.random.default_rng(seed)

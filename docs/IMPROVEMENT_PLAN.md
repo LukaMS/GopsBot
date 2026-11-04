@@ -77,7 +77,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - keep about 50% current-self.
   ✅ `opponents.py` (`OpponentPool`, `PFSPTracker`). Each rollout mixes 50% self, 17.5% heuristics and 32.5% PFSP snapshots. After 51k games the learner is as strong as plain self-play head to head, but beats `match-prize` 0.68 against 0.56. A/B of the six-heuristic pool deferred to 1.6.
 - [x] **1.4 [S]** Schedules: linear LR decay, entropy coefficient annealed 0.02 → 0.002, and GAE (γ = 1, λ = 0.95) instead of the raw final-reward baseline. ✅ GAE and entropy annealing are on by default; both help. **LR decay is implemented but off by default** (`final_learning_rate: null`): decaying to 0 cost about 100 Elo in the 51k-game A/B. Revisit with a late decay in 1.6.
-- [ ] **1.5 [M]** Observation v2 (version-bumped in Python **and** TS, plus a fixture test): add score difference, remaining prize total, pot ÷ remaining prize total, and "points needed to clinch." Try a ReLU/LayerNorm MLP at 256×3. Shared fixture: `contracts/fixtures/observation-v2.json`.
+- [x] **1.5 [M]** Observation v2 (version-bumped in Python **and** TS, plus a fixture test): add score difference, remaining prize total, pot ÷ remaining prize total, and "points needed to clinch." Try a ReLU/LayerNorm MLP at 256×3. Shared fixture: `contracts/fixtures/observation-v2.json`. ✅ v2 = 60 features (score difference, points in play, pot share, clinch need). It's on in Python and TS, with the fixture at `contracts/fixtures/observation-v2.json`. The web reads each model's `observationVersion`, so the v1 models keep working. New runs default to v2 (0.54 head to head vs v1). `relu-layernorm` is available, but the 256×3 net was inconclusive at 51k games, so tanh 128×2 stays the default.
 - [ ] **1.6 [L]** Scale up: roughly 2k–5k updates × 1,024 games (millions of games). Log to `metrics.jsonl` and run the eval harness every N updates. *Done when:* the new policy scores ≥ 0.75 vs match-prize, ≥ 0.95 vs random, and beats old Expert ≥ 0.85.
 - [ ] **1.7 [M]** Update the release gates in `arena.py`/`export.py`: use head-to-head Elo between tiers (≥ 150 between adjacent tiers), the best-response probe for Expert, and a minimum score vs `noisy-match`. Drop the hand-picked `tier_updates`.
 
@@ -149,14 +149,14 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
 ## 5. Execution order
-**Done:** 0.1, 0.2, 1.1–1.4, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
+**Done:** 0.1, 0.2, 1.1–1.5, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
 
 **Remaining, in order.** `/next` takes the first unchecked item in this list.
 1. ~~**1.1** Vectorized environment~~ ✅
 2. ~~**1.2** Configurable reward~~ ✅
 3. ~~**1.3** Opponent league (PFSP + heuristic opponents)~~ ✅
 4. ~~**1.4** LR/entropy schedules + GAE~~ ✅
-5. **1.5** Observation v2 (Python **and** TS, with a shared fixture)
+5. ~~**1.5** Observation v2 (Python **and** TS, with a shared fixture)~~ ✅
 6. **0.4** Exact solver for small decks. Use it to sanity-check the pipeline before the long run.
 7. **1.6** Long training run. It runs in the background, so do UI work from Phases 4 and 5 meanwhile.
 8. **0.3** Best-response probe

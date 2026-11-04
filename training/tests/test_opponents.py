@@ -48,7 +48,7 @@ def _pool(tmp_path: Path, **overrides) -> OpponentPool:
 def _snapshot(tmp_path: Path, name: str) -> Path:
     path = tmp_path / name
     model = ActorCritic(16)
-    save_checkpoint(path, model, torch.optim.Adam(model.parameters()), 1, PPOConfig(hidden_size=16), {})
+    save_checkpoint(path, model, torch.optim.Adam(model.parameters()), 1, PPOConfig(hidden_size=16, observation_version=1), {})
     return path
 
 

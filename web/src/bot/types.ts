@@ -7,6 +7,7 @@ export interface ModelEntry {
   readonly sha256: string
   readonly modelVersion: string
   readonly trainingRun: string
+  /** Which observation encoding the model reads (see game/observation.ts). */
   readonly observationVersion: number
   readonly metrics: {
     readonly arenaElo: number
@@ -18,7 +19,8 @@ export interface ModelEntry {
 export interface ModelManifest {
   readonly schemaVersion: 1
   readonly generatedAt: string
-  readonly observationSize: 56
+  /** Features per observation: 56 for v1, 60 for v2. */
+  readonly observationSize: number
   readonly actionSize: 13
   readonly models: readonly ModelEntry[]
 }

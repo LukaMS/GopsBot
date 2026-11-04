@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .environment import MAX_RANK, OBSERVATION_SIZE, GOPSEnvironment
+from .environment import MAX_RANK, OBSERVATION_SIZES, GOPSEnvironment, observation_size
 
 _CARDS = np.arange(1, MAX_RANK + 1)
 
@@ -139,13 +139,16 @@ class VectorGOPSEnvironment:
         self._require_reset()
         return self.hands[self._rows, self._seats(players)].astype(np.float32)
 
-    def observe(self, players: int | np.ndarray) -> np.ndarray:
-        """Observation v1 for each game from ``players``' seat, shape (N, 56), matching ``GOPSEnvironment.observe``."""
+    def observe(self, players: int | np.ndarray, version: int = 1) -> np.ndarray:
+        """The observation for each game from ``players``' seat, matching ``GOPSEnvironment.observe``.
+
+        Shape (N, 56) for version 1 and (N, 60) for version 2.
+        """
         self._require_open()
         seats = self._seats(players)
         opponents = 1 - seats
         rows = self._rows
-        observation = np.zeros((self.num_envs, OBSERVATION_SIZE), dtype=np.float32)
+        observation = np.zeros((self.num_envs, observation_size(version)), dtype=np.float32)
         observation[:, 0:13] = self.hands[rows, seats]
         observation[:, 13:26] = self.hands[rows, opponents]
         observation[:, 26:39] = self.unrevealed_prizes
@@ -155,6 +158,14 @@ class VectorGOPSEnvironment:
         observation[:, 53] = self.scores[rows, seats] / denominator
         observation[:, 54] = self.scores[rows, opponents] / denominator
         observation[:, 55] = self.rounds_played / float(max(1, self.deck_size - 1))
+        if observation.shape[1] > OBSERVATION_SIZES[1]:
+            own = self.scores[rows, seats]
+            rival = self.scores[rows, opponents]
+            in_play = self.maximum_score - own - rival
+            observation[:, 56] = (own - rival) / denominator
+            observation[:, 57] = in_play / denominator
+            observation[:, 58] = (self.carried_pot + self.current_prize) / in_play
+            observation[:, 59] = np.maximum(0, (rival + in_play - own) // 2 + 1) / denominator
         return observation
 
     def step(self, bids_player_zero: np.ndarray, bids_player_one: np.ndarray) -> BatchState:

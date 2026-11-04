@@ -7,7 +7,7 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "generatedAt": { "type": "string", "format": "date-time" },
-    "observationSize": { "const": 56 },
+    "observationSize": { "enum": [56, 60] },
     "actionSize": { "const": 13 },
     "models": {
       "type": "array",
@@ -20,7 +20,7 @@
           "difficulty": { "enum": ["beginner", "casual", "skilled", "expert"] },
           "file": { "type": "string", "pattern": "\\.onnx$" },
           "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "observationVersion": { "const": 1 }
+          "observationVersion": { "enum": [1, 2] }
         }
       }
     }

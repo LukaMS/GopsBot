@@ -51,7 +51,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     if (!session) throw new Error('The bot model has not loaded.')
     if (message.legalRanks.length === 0) throw new Error('The bot has no legal bid.')
     const started = performance.now()
-    const observation = new ort.Tensor('float32', new Float32Array(message.observation), [1, 56])
+    const observation = new ort.Tensor('float32', new Float32Array(message.observation), [1, message.observation.length])
     const output = await session.run({ observation })
     const logits = output.logits?.data
     if (!(logits instanceof Float32Array) || logits.length !== 13) {

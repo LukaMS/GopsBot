@@ -34,6 +34,7 @@ class ModelOpponent:
         self.model = model
         self.device = device
         self.name = name
+        self.observation_version = model.observation_version
 
     def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del state, players
@@ -127,7 +128,7 @@ class OpponentPool:
     def _snapshot_model(self, path: Path) -> ActorCritic:
         if path not in self._loaded:
             payload = torch.load(path, map_location=self.device, weights_only=False)
-            model = ActorCritic(self.hidden_size).to(self.device)
+            model = ActorCritic.from_config(payload["config"]).to(self.device)
             model.load_state_dict(payload["model_state"])
             self._loaded[path] = model.eval()
         return self._loaded[path]

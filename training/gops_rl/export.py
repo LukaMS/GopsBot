@@ -10,7 +10,8 @@ import numpy as np
 import onnxruntime as ort
 import torch
 
-from .model import ActorCritic, OBSERVATION_SIZE
+from .environment import observation_size
+from .model import ActorCritic
 
 
 def _sha256(path: Path) -> str:
@@ -21,13 +22,13 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _export_checkpoint(checkpoint: Path, output: Path) -> tuple[float, int]:
+def _export_checkpoint(checkpoint: Path, output: Path) -> tuple[float, int, int]:
+    """Export one checkpoint to ONNX; returns (parity error, update, observation version)."""
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
-    hidden_size = int(payload["config"]["hidden_size"])
-    model = ActorCritic(hidden_size)
+    model = ActorCritic.from_config(payload["config"])
     model.load_state_dict(payload["model_state"])
     model.eval()
-    sample = torch.linspace(0, 1, OBSERVATION_SIZE, dtype=torch.float32).unsqueeze(0)
+    sample = torch.linspace(0, 1, model.observation_size, dtype=torch.float32).unsqueeze(0)
     torch.onnx.export(
         model,
         (sample,),
@@ -49,7 +50,7 @@ def _export_checkpoint(checkpoint: Path, output: Path) -> tuple[float, int]:
     if maximum_difference > 1e-5:
         output.unlink(missing_ok=True)
         raise RuntimeError(f"ONNX parity failed for {checkpoint.name}: {maximum_difference}")
-    return maximum_difference, int(payload["update"])
+    return maximum_difference, int(payload["update"]), model.observation_version
 
 
 def export_release(run_dir: Path, output_dir: Path, allow_uncalibrated: bool = False) -> Path:
@@ -67,7 +68,7 @@ def export_release(run_dir: Path, output_dir: Path, allow_uncalibrated: bool = F
         checkpoint = run_dir / "checkpoints" / report["checkpoint"]
         model_name = f"{difficulty}-v1.onnx"
         model_path = output_dir / model_name
-        parity_difference, update = _export_checkpoint(checkpoint, model_path)
+        parity_difference, update, version = _export_checkpoint(checkpoint, model_path)
         entries.append({
             "difficulty": difficulty,
             "label": difficulty.title(),
@@ -75,7 +76,7 @@ def export_release(run_dir: Path, output_dir: Path, allow_uncalibrated: bool = F
             "sha256": _sha256(model_path),
             "modelVersion": f"1.0.0-u{update}",
             "trainingRun": run_dir.name,
-            "observationVersion": 1,
+            "observationVersion": version,
             "metrics": {
                 "arenaElo": report["arenaElo"],
                 "baselineWinRate": report["baselineWinRate"],
@@ -83,10 +84,13 @@ def export_release(run_dir: Path, output_dir: Path, allow_uncalibrated: bool = F
                 "onnxMaxDifference": parity_difference,
             },
         })
+    versions = {entry["observationVersion"] for entry in entries}
+    if len(versions) != 1:
+        raise RuntimeError(f"All release tiers must share one observation version, got {sorted(versions)}")
     manifest = {
         "schemaVersion": 1,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
-        "observationSize": 56,
+        "observationSize": observation_size(versions.pop()),
         "actionSize": 13,
         "calibrated": evaluation["calibrated"],
         "models": entries,

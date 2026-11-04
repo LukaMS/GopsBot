@@ -1,6 +1,9 @@
 seed: 20261019
 deck_size: 13
 hidden_size: 128
+observation_version: 2
+architecture: tanh
+hidden_layers: 2
 updates: 160
 episodes_per_update: 128
 ppo_epochs: 4

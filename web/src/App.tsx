@@ -9,7 +9,7 @@ import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { rankFromKey } from './game/keys'
-import { encodeBotObservation, OBSERVATION_SIZE, OBSERVATION_VERSION } from './game/observation'
+import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
 import {
   clearMatchInProgress,
   clearPlayerData,
@@ -253,12 +253,12 @@ export function App() {
       const response = await fetch(manifestUrl)
       if (!response.ok) throw new Error('The model catalogue could not be downloaded.')
       const manifest = (await response.json()) as ModelManifest
-      if (manifest.schemaVersion !== 1 || manifest.observationSize !== OBSERVATION_SIZE || manifest.actionSize !== 13) {
+      if (manifest.schemaVersion !== 1 || manifest.actionSize !== 13) {
         throw new Error('The model catalogue uses an unsupported contract version.')
       }
       const entry = manifest.models.find((item) => item.difficulty === tier)
       if (!entry) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the model catalogue.`)
-      if (entry.observationVersion !== OBSERVATION_VERSION) {
+      if (!isObservationVersion(entry.observationVersion) || manifest.observationSize !== observationSize(entry.observationVersion)) {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
       await bot.initialize(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256)
@@ -282,11 +282,12 @@ export function App() {
     if (!match || selectedBid === null || thinking || revealing || !botRef.current) return
     const stateBeforeBid = match
     const token = matchTokenRef.current
+    const observationVersion = isObservationVersion(modelEntry?.observationVersion) ? modelEntry.observationVersion : 1
     setThinking(true)
     setError(null)
     try {
       const [choice] = await Promise.all([
-        botRef.current.choose(encodeBotObservation(stateBeforeBid), stateBeforeBid.remainingBotBids),
+        botRef.current.choose(encodeBotObservation(stateBeforeBid, observationVersion), stateBeforeBid.remainingBotBids),
         delay(thinkingPause(difficulty)),
       ])
       if (matchTokenRef.current !== token) return

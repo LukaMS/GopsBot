@@ -12,7 +12,8 @@ import numpy as np
 import torch
 import yaml
 
-from .model import ActorCritic
+from .environment import observation_size
+from .model import ARCHITECTURES, ActorCritic
 from .opponents import ModelOpponent, OpponentGroup, OpponentPool, PFSPTracker
 from .vector_env import REWARD_KINDS, VectorGOPSEnvironment, deal_seeds
 
@@ -22,6 +23,12 @@ class PPOConfig:
     seed: int = 20261019
     deck_size: int = 13
     hidden_size: int = 128
+    # Network and input: observation_version 1 (56 features) or 2 (60); architecture "tanh"
+    # (the v1 net) or "relu-layernorm"; hidden_layers of hidden_size units each. v2 edged out v1
+    # (0.54 head to head) in the plan 1.5 A/B; relu-layernorm 256x3 was inconclusive at 51k games.
+    observation_version: int = 2
+    architecture: str = "tanh"
+    hidden_layers: int = 2
     updates: int = 80
     episodes_per_update: int = 128
     ppo_epochs: int = 4
@@ -60,6 +67,9 @@ class PPOConfig:
             raise ValueError("self_play_fraction and heuristic_fraction must be between 0 and 1")
         if self.self_play_fraction + self.heuristic_fraction > 1 + 1e-9:
             raise ValueError("self_play_fraction + heuristic_fraction must not exceed 1")
+        observation_size(self.observation_version)
+        if self.architecture not in ARCHITECTURES:
+            raise ValueError(f"architecture must be one of {', '.join(ARCHITECTURES)}")
         if not (0 <= self.gamma <= 1 and 0 <= self.gae_lambda <= 1):
             raise ValueError("gamma and gae_lambda must be between 0 and 1")
 
@@ -142,6 +152,7 @@ def collect_rollout(
         environment.reset(deal_seeds(random_generator, group.games))
         environments.append(environment)
     pairs = list(zip(environments, learner_seats, strict=True))
+    learner_version = model.observation_version
     offsets = np.cumsum([0] + [group.games for group in groups])
 
     observations_by_step: list[torch.Tensor] = []
@@ -153,7 +164,9 @@ def collect_rollout(
     model.eval()
     for _ in range(config.deck_size):
         # One learner forward pass over every group; each opponent then answers its own games.
-        observation_tensor = torch.as_tensor(np.concatenate([env.observe(seats) for env, seats in pairs]), device=device)
+        observation_tensor = torch.as_tensor(
+            np.concatenate([env.observe(seats, learner_version) for env, seats in pairs]), device=device
+        )
         mask_tensor = torch.as_tensor(np.concatenate([env.legal_mask(seats) for env, seats in pairs]), device=device)
         with torch.no_grad():
             distribution, values = model.distribution(observation_tensor, mask_tensor)
@@ -165,7 +178,7 @@ def collect_rollout(
             opponent_seats = 1 - seats
             opponent_bids = np.asarray(
                 group.agent.choose_batch(
-                    environment.observe(opponent_seats),
+                    environment.observe(opponent_seats, int(getattr(group.agent, "observation_version", 1))),
                     environment.legal_mask(opponent_seats),
                     environment.view(),
                     opponent_seats,
@@ -189,7 +202,7 @@ def collect_rollout(
         step_values, torch.as_tensor(rewards, dtype=torch.float32), config.gamma, config.gae_lambda
     )
     return Rollout(
-        observations=torch.stack(observations_by_step).reshape(-1, 56),
+        observations=torch.stack(observations_by_step).reshape(-1, model.observation_size),
         legal_masks=torch.stack(masks_by_step).reshape(-1, 13),
         actions=torch.stack(actions_by_step).reshape(-1),
         old_log_probabilities=torch.stack(log_probabilities_by_step).reshape(-1),
@@ -322,7 +335,9 @@ def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resu
     checkpoints_dir = run_dir / "checkpoints"
     checkpoints_dir.mkdir(exist_ok=True)
 
-    model = ActorCritic(config.hidden_size).to(device)
+    model = ActorCritic(
+        config.hidden_size, observation_size(config.observation_version), config.architecture, config.hidden_layers
+    ).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
     starting_update = 0
     if resume:

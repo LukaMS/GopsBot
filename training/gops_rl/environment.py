@@ -6,7 +6,34 @@ from typing import Literal
 import numpy as np
 
 MAX_RANK = 13
-OBSERVATION_SIZE = 56
+# Observation versions. v1 (56 features) is what the shipped v1 models use; v2 (60) appends
+# score difference, points in play, pot share and points needed to clinch. Keep in sync with
+# web/src/game/observation.ts and contracts/fixtures/observation-v2.json.
+OBSERVATION_SIZES = {1: 56, 2: 60}
+LATEST_OBSERVATION_VERSION = 2
+OBSERVATION_SIZE = OBSERVATION_SIZES[1]
+
+
+def observation_size(version: int) -> int:
+    if version not in OBSERVATION_SIZES:
+        raise ValueError(f"Unknown observation version {version}; supported: {sorted(OBSERVATION_SIZES)}")
+    return OBSERVATION_SIZES[version]
+
+
+def observation_version_for_size(size: int) -> int:
+    for version, known in OBSERVATION_SIZES.items():
+        if known == size:
+            return version
+    raise ValueError(f"No observation version has {size} features")
+
+
+def clinch_need(own: int, opponent: int, in_play: int) -> int:
+    """Fewest further points that guarantee ``own`` finishes strictly ahead (0 once clinched).
+
+    With x more points the opponent can still reach at most ``opponent + in_play - x``, so we need
+    ``own + x > opponent + in_play - x``. A value above ``in_play`` means clinching is impossible.
+    """
+    return max(0, (opponent + in_play - own) // 2 + 1)
 Player = Literal[0, 1]
 
 
@@ -96,7 +123,7 @@ class GOPSEnvironment:
         result[np.asarray(state.remaining_bids[player], dtype=np.int64) - 1] = 1.0
         return result
 
-    def observe(self, player: Player) -> np.ndarray:
+    def observe(self, player: Player, version: int = 1) -> np.ndarray:
         state = self._require_state()
         if state.complete or state.current_prize is None:
             raise RuntimeError("Cannot observe a completed game")
@@ -112,6 +139,19 @@ class GOPSEnvironment:
         current[state.current_prize - 1] = 1.0
         denominator = float(self.maximum_score)
         round_denominator = float(max(1, self.deck_size - 1))
+        extra = np.zeros(0, dtype=np.float32)
+        if observation_size(version) > OBSERVATION_SIZES[1]:
+            own, rival = state.scores[player], state.scores[opponent]
+            in_play = self.maximum_score - own - rival
+            extra = np.asarray(
+                [
+                    (own - rival) / denominator,
+                    in_play / denominator,
+                    (state.carried_pot + state.current_prize) / in_play,
+                    clinch_need(own, rival, in_play) / denominator,
+                ],
+                dtype=np.float32,
+            )
         return np.concatenate(
             (
                 mask(state.remaining_bids[player]),
@@ -127,6 +167,7 @@ class GOPSEnvironment:
                     ],
                     dtype=np.float32,
                 ),
+                extra,
             ),
             dtype=np.float32,
         )

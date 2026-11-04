@@ -37,14 +37,19 @@ class ArenaResult:
         return (self.wins + 0.5 * self.draws) / total if total else 0.5
 
 
+def observation_version(agent: Agent) -> int:
+    return int(getattr(agent, "observation_version", 1))
+
+
 def play_matchup(agent_zero: Agent, agent_one: Agent, games: int, seed: int, deck_size: int = 13) -> ArenaResult:
     environment = VectorGOPSEnvironment(deck_size)
     state = environment.reset(deal_seeds(np.random.default_rng(seed), games))
     players_zero = np.zeros(games, dtype=np.int64)
     players_one = np.ones(games, dtype=np.int64)
+    version_zero, version_one = observation_version(agent_zero), observation_version(agent_one)
     for _ in range(deck_size):
-        bids_zero = agent_zero.choose_batch(environment.observe(0), environment.legal_mask(0), state, players_zero)
-        bids_one = agent_one.choose_batch(environment.observe(1), environment.legal_mask(1), state, players_one)
+        bids_zero = agent_zero.choose_batch(environment.observe(0, version_zero), environment.legal_mask(0), state, players_zero)
+        bids_one = agent_one.choose_batch(environment.observe(1, version_one), environment.legal_mask(1), state, players_one)
         state = environment.step(bids_zero, bids_one)
 
     differences = environment.scores[:, 0] - environment.scores[:, 1]

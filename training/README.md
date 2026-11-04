@@ -20,6 +20,21 @@ Training schedules and advantages:
 
 The schedules depend only on the update number, so `--resume` continues them exactly. `metrics.jsonl` logs `learningRate` and `entropyCoefficient` for every update.
 
+## Observations and networks
+
+The observation is versioned, and each model reads one version. The shipped v1 models use v1, and new runs pick theirs with `observation_version` in the config.
+
+- **v1 (56 features):** both hands, the unrevealed prizes, the current prize, the carried pot, both scores, and the round.
+- **v2 (60 features):** v1 plus four features, where P is the points in play (91 − both scores):
+  - score difference;
+  - P / 91;
+  - pot ÷ P, the share of what's left that this round decides;
+  - points needed to clinch.
+
+`contracts/fixtures/observation-v2.json` holds both encodings for every round of the seed-42 match. The Python tests (`test_observation_contract.py`) and the web tests (`observation.test.ts`) must reproduce it exactly. After an intentional change, regenerate it with `python -m training.gops_rl write-fixtures` and bump the version on both sides.
+
+The network is set by `architecture`: `tanh` (the v1 net) or `relu-layernorm` (Linear → LayerNorm → ReLU blocks). Its size is set by `hidden_layers` × `hidden_size`. Checkpoints store all three, so evaluation and export rebuild the right network. Older checkpoints without them load as v1, tanh, 2 layers. In the league, every agent gets observations in its own version; ONNX models report theirs through their input width.
+
 ## Local workflow
 
 From the repository root:
