@@ -6,7 +6,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 - **Done:** 0.1, 0.2, 3.1–3.10 (all of Phase 3).
 - **Next:** **1.1**, the vectorized environment. See §5 of the plan for the full order.
-- **Branch:** `main`. There's no git remote yet, so nothing is deployed.
+- **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
 
@@ -20,8 +20,15 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Log
 
-### 0.1 Baseline commit (`7b39b1a`)
-Renamed `master` → `main` before the first commit; CI deploys from `main`.
+### 0.1 Baseline commit
+- This folder started as an unconnected copy of the GitHub repo's "Init Commit" with no `.git` history, so it was committed fresh on `main`.
+- On 2026-11-04 it was reconnected to `origin`:
+  - my commits were rebuilt on top of `853548a Init Commit`;
+  - GitHub's `main` was merged in;
+  - the result was pushed as a normal (non-force) push.
+- Commit hashes in the log below are from before that rebuild; `git log` has the current ones.
+- **Kept from GitHub's `main`:** the 45 s model-load timeout (`bot/client.ts`), the e2e load-error message, the `mobile-chromium` Playwright project, the CI runner pin `ubuntu-24.04`, and the concurrency group `pages-v2`.
+- **Replaced by task 3.2:** its own reveal rework (showdown and bot card flip).
 
 ### 0.2 League evaluation (`e1aad12`)
 - `training/gops_rl/agents.py` holds all agents. The heuristics are `random`, `match-prize`, `match-prize+1`, `noisy-match`, `pot-aware`, `hoarder` and `aggressor`, alongside `PolicyAgent` (checkpoints, temperature) and `OnnxPolicyAgent` (shipped web models).
@@ -55,12 +62,14 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - Stopping the task does **not** kill Vite's node child. Free the port with PowerShell: find the owner of port 4173 via `Get-NetTCPConnection`, check its command line contains `vite`, then `Stop-Process` it.
   - The first page load after a config change re-optimizes deps and reloads, so fetch `/src/main.tsx` once and wait a few seconds before driving the page.
 - **Playwright:**
-  - Only Chromium is installed; the `mobile` (WebKit) project can't run locally, and CI runs Chromium only.
+  - Only Chromium is installed. Run `--project=chromium --project=mobile-chromium`; `mobile-chromium` is an iPhone 13 viewport on Chromium.
+  - The `mobile` project (WebKit) can't run locally. CI runs `chromium` and `mobile-chromium`.
   - For screenshots, write a `.cjs` script in the scratchpad and run it with `NODE_PATH=web/node_modules node script.cjs`.
   - Settings radios and switches are visually hidden inputs under their labels, so tests must click the label text.
   - Don't assert on wall-clock timing; it's flaky under parallel workers.
 - **Verification checklist before each commit:**
-  - `npm run lint`, `npm test`, `npm run build` and `npx playwright test --project=chromium` in `web/`;
+  - `npm run lint`, `npm test`, `npm run build` and `npx playwright test --project=chromium --project=mobile-chromium` in `web/`;
   - `.venv/Scripts/python -m pytest training/tests -q` from the repo root;
   - screenshots at 1366×860 and 390×844 for any UI change.
 - Commit after every task, end the message with the `Co-Authored-By` trailer, tick the checkbox in the plan, and add an entry here.
+- **Pushing deploys the public site.** Commit locally as you go, and push to `origin main` only when the user asks. CI runs the checks, then deploys.

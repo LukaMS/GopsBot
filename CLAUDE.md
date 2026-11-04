@@ -11,6 +11,7 @@ A browser game for GOPS (Game of Pure Strategy, 13 cards) against bots trained w
 - **Plan:** [`docs/IMPROVEMENT_PLAN.md`](docs/IMPROVEMENT_PLAN.md). Tasks have IDs like `1.1` with checkboxes; §5 gives the execution order.
 - **Progress log and working notes:** [`docs/PROGRESS.md`](docs/PROGRESS.md). Read it before starting a task.
 - **`/next`** continues with the next unchecked task in §5. `/next 4.1` runs a specific task.
+- **Deployment:** `origin` is https://github.com/LukaMS/GopsBot. Every push to `main` runs the CI workflow, which deploys GitHub Pages at https://lukams.github.io/GopsBot/. Push only when the user asks.
 
 ## Commands
 
@@ -18,7 +19,7 @@ Run web commands from `web/`, and Python commands from the repo root with the ve
 
 ```bash
 npm run lint && npm test && npm run build        # web checks
-npx playwright test --project=chromium           # e2e (builds and serves on :4173)
+npx playwright test --project=chromium --project=mobile-chromium   # e2e, desktop + phone (builds, serves on :4173)
 .venv/Scripts/python -m pytest training/tests -q # training tests
 .venv/Scripts/python -m training.gops_rl league --games 3000 --output training/reports/<name>
 ```

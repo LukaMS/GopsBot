@@ -11,12 +11,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.ref }}
+  # Keep deployments serialized per branch. The version suffix can be bumped
+  # if GitHub ever leaves an orphaned concurrency record behind.
+  group: pages-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -49,12 +51,12 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run browser smoke test
         working-directory: web
-        run: npm run test:e2e -- --project=chromium
+        run: npm run test:e2e -- --project=chromium --project=mobile-chromium
 
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: quality
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pages: write
@@ -83,4 +85,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-

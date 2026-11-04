@@ -32,7 +32,7 @@ Requested task: `$ARGUMENTS`. If this is empty, pick the next task automatically
 
 Run everything relevant and fix what fails:
 
-- **Web:** `npm run lint`, `npm test` and `npm run build` in `web/`, plus `npx playwright test --project=chromium` when UI or flows changed.
+- **Web:** `npm run lint`, `npm test` and `npm run build` in `web/`, plus `npx playwright test --project=chromium --project=mobile-chromium` when UI or flows changed.
 - **Training:** `.venv/Scripts/python -m pytest training/tests -q`.
 - **UI changes:** screenshots at 1366×860 and 390×844. Look at them, and stop any dev server you started; the port-4173 cleanup is in the working notes.
 
@@ -41,6 +41,7 @@ Run everything relevant and fix what fails:
 1. Tick the task's checkbox in `docs/IMPROVEMENT_PLAN.md`, and add a short ✅ note if the result differs from the plan.
 2. Update **Status** in `docs/PROGRESS.md` (done / next), and add a log entry: what changed, key files, findings or numbers, gotchas.
 3. Commit with a message naming the task ID, ending with the Co-Authored-By trailer from the system instructions.
+4. **Don't push** unless the user asks. A push to `main` redeploys the public site.
 
 ## 6. Report
 

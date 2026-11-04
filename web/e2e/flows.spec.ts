@@ -6,7 +6,7 @@ async function enterBeginnerTable(page: Page) {
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Beginner Still learning/i }).click()
   await page.getByRole('button', { name: 'Play Beginner' }).click()
-  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 20000 })
+  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
 }
 
 async function waitForNextRound(page: Page, round: number) {

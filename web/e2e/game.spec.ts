@@ -9,7 +9,14 @@ test('a player can enter the table and complete a full match', async ({ page }) 
   await expect(page.getByRole('heading', { name: /nothing left to chance/i })).toBeVisible()
   await page.getByRole('button', { name: /Beginner Still learning/i }).click()
   await page.getByRole('button', { name: 'Play Beginner' }).click()
-  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 20000 })
+  // A cold CI runner can take a while to compile the WASM runtime; surface a load error if one appears.
+  try {
+    await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
+  } catch (cause) {
+    const modelError = await page.getByRole('alert').textContent().catch(() => null)
+    if (modelError) throw new Error(`The bot failed to load: ${modelError}`)
+    throw cause
+  }
 
   // The table shows public information to the human as well: the bot's hand and every prize.
   const botHand = page.getByRole('img', { name: /^Bot's remaining cards:/ })
