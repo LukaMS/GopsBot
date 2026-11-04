@@ -52,6 +52,10 @@ test('settings change the table immediately and persist', async ({ page }) => {
   await dialog.getByText('1 · 11 · 12 · 13').click()
   await dialog.getByText('Fast', { exact: true }).click()
   await dialog.getByText('Counting aids').click()
+  // Sounds are off until the player opts in.
+  await expect(dialog.getByRole('switch', { name: /Sound effects/ })).not.toBeChecked()
+  await dialog.getByText('Sound effects').click()
+  await expect(dialog.getByRole('switch', { name: /Sound effects/ })).toBeChecked()
   await expect(dialog.getByRole('radio', { name: '1 · 11 · 12 · 13' })).toBeChecked()
   await expect(dialog.getByRole('radio', { name: 'Fast' })).toBeChecked()
   await expect(dialog.getByRole('switch', { name: /Counting aids/ })).not.toBeChecked()
@@ -79,6 +83,7 @@ test('settings change the table immediately and persist', async ({ page }) => {
   await page.getByRole('button', { name: 'Open settings' }).click()
   await expect(page.getByRole('radio', { name: 'Fast' })).toBeChecked()
   await expect(page.getByRole('switch', { name: /Counting aids/ })).not.toBeChecked()
+  await expect(page.getByRole('switch', { name: /Sound effects/ })).toBeChecked()
 })
 
 test('resumes after a reload and confirms before forfeiting', async ({ page }) => {

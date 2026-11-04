@@ -4,6 +4,7 @@ import type { ModelEntry, ModelManifest } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { usePrefersReducedMotion, useTicker } from './components/motion'
+import { playSound, type SoundName } from './components/sound'
 import { PlayingCard } from './components/PlayingCard'
 import { SettingsDialog } from './components/SettingsDialog'
 import { BotHand, PrizeStrip } from './components/TableInfo'
@@ -43,6 +44,11 @@ interface Reveal {
 
 const FLIP_MS = 750
 const SETTLE_MS = 1050
+// When each sound lands, in seconds at normal speed, matched to styles.css: the bids turn face up
+// at 70% of their 0.62 s flip, the pot sweep starts after 0.4 s, and the carry pulse after 0.2 s.
+const FLIP_SOUND_S = 0.43
+const SWEEP_SOUND_S = 0.4
+const CARRY_SOUND_S = 0.2
 
 /** Reveal timing and CSS animation durations are both scaled by the player's speed setting. */
 const REVEAL_SCALE: Record<RevealSpeed, number> = { relaxed: 1.4, normal: 1, fast: 0.5 }
@@ -135,6 +141,11 @@ export function App() {
   const settings = playerData.settings
   const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
   const withLabels = (node: ReactNode) => <CardLabelContext value={settings.cardLabels}>{node}</CardLabelContext>
+
+  /** Play a table sound if the player turned sounds on; delays follow the animations they accompany. */
+  function sound(name: SoundName, delaySeconds = 0) {
+    if (playerData.settings.soundEffects) playSound(name, reducedMotion ? 0 : delaySeconds)
+  }
 
   function updateSettings(changes: Partial<Settings>) {
     setPlayerData(saveSettings(changes))
@@ -277,6 +288,7 @@ export function App() {
       setLastInferenceMs(null)
       setLoadState('ready')
       setScreen('game')
+      sound('deal')
     } catch (caught) {
       bot.terminate()
       if (botRef.current === bot) botRef.current = null
@@ -309,13 +321,18 @@ export function App() {
       setMatch(next)
       setSelectedBid(null)
       setThinking(false)
+      const scale = REVEAL_SCALE[playerData.settings.revealSpeed]
       setReveal({ result, stage: 'flip' })
-      await revealBeat(FLIP_MS * REVEAL_SCALE[playerData.settings.revealSpeed])
+      sound('flip', FLIP_SOUND_S * scale)
+      await revealBeat(FLIP_MS * scale)
       if (matchTokenRef.current !== token) return
       setReveal({ result, stage: 'settle' })
-      await revealBeat(SETTLE_MS * REVEAL_SCALE[playerData.settings.revealSpeed])
+      if (result.winner === 'tie') sound('carry', CARRY_SOUND_S * scale)
+      else sound(result.winner === 'human' ? 'win' : 'lose', SWEEP_SOUND_S * scale)
+      await revealBeat(SETTLE_MS * scale)
       if (matchTokenRef.current !== token) return
       setReveal(null)
+      if (next.phase !== 'complete') sound('deal')
       if (next.phase === 'complete') setScreen('results')
     } catch (caught) {
       if (matchTokenRef.current !== token) return

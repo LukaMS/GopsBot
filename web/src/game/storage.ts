@@ -28,6 +28,8 @@ export interface Settings {
   readonly cardLabels: CardLabelStyle
   /** Show the bot-hand tracker, prize strip and points-in-play counter. Off means tracking cards yourself. */
   readonly countingAids: boolean
+  /** Quiet table sounds (deal, flip, win, carry). Off by default. */
+  readonly soundEffects: boolean
 }
 
 export interface PlayerData {
@@ -38,7 +40,7 @@ export interface PlayerData {
   readonly matches: readonly MatchSummary[]
 }
 
-export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true }
+export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false }
 
 const defaults: PlayerData = {
   schemaVersion: SCHEMA_VERSION,
@@ -59,6 +61,7 @@ function parseSettings(value: unknown): Settings {
     revealSpeed: raw.revealSpeed === 'relaxed' || raw.revealSpeed === 'fast' || raw.revealSpeed === 'normal' ? raw.revealSpeed : DEFAULT_SETTINGS.revealSpeed,
     cardLabels: raw.cardLabels === 'numbers' || raw.cardLabels === 'faces' ? raw.cardLabels : DEFAULT_SETTINGS.cardLabels,
     countingAids: typeof raw.countingAids === 'boolean' ? raw.countingAids : DEFAULT_SETTINGS.countingAids,
+    soundEffects: typeof raw.soundEffects === 'boolean' ? raw.soundEffects : DEFAULT_SETTINGS.soundEffects,
   }
 }
 

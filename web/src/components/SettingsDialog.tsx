@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react'
 import type { RevealSpeed, Settings } from '../game/storage'
 import type { CardLabelStyle } from '../game/engine'
+import { playSound } from './sound'
 import { useDialog } from './useDialog'
 
 interface SettingsDialogProps {
@@ -104,7 +105,16 @@ export function SettingsDialog({ settings, onChange, onClose }: SettingsDialogPr
           checked={settings.countingAids}
           onToggle={(countingAids) => onChange({ countingAids })}
         />
-        <p className="settings-note">Saved on this device. Sound options arrive with sound effects.</p>
+        <Toggle
+          label="Sound effects"
+          hint="Quiet sounds for the deal, the flip, and who takes the pot."
+          checked={settings.soundEffects}
+          onToggle={(soundEffects) => {
+            onChange({ soundEffects })
+            if (soundEffects) playSound('win')
+          }}
+        />
+        <p className="settings-note">Saved on this device.</p>
         <div className="settings-actions">
           <button className="primary-button" type="button" onClick={onClose}>Done</button>
         </div>

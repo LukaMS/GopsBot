@@ -31,9 +31,9 @@ describe('local player data', () => {
 
   it('fills in missing settings and rejects unknown values', () => {
     localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, settings: { tapToPlay: false, revealSpeed: 'warp', cardLabels: 'numbers' }, matches: [] }))
-    expect(loadPlayerData().settings).toEqual({ tapToPlay: false, revealSpeed: 'normal', cardLabels: 'numbers', countingAids: true })
-    saveSettings({ revealSpeed: 'fast', countingAids: false })
-    expect(loadPlayerData().settings).toMatchObject({ tapToPlay: false, revealSpeed: 'fast', countingAids: false })
+    expect(loadPlayerData().settings).toEqual({ tapToPlay: false, revealSpeed: 'normal', cardLabels: 'numbers', countingAids: true, soundEffects: false })
+    saveSettings({ revealSpeed: 'fast', countingAids: false, soundEffects: true })
+    expect(loadPlayerData().settings).toMatchObject({ tapToPlay: false, revealSpeed: 'fast', countingAids: false, soundEffects: true })
   })
 
   it('recovers safely from corrupt browser data', () => {

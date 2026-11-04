@@ -117,7 +117,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 ### Phase 4 — Styling polish
 - [ ] **4.1 [M]** Give each tier a persona: name, small avatar or crest, accent colour, and a one-line style ("Mirrors the prize", "Hoards Kings", "Plays the equilibrium"). Use it on the cards, in-game header and results. This reinforces the difference the new engines create.
 - [x] **4.2 [M]** Motion pass: card flip, pot sweep, carry-stack growth, and a score ticker. All behind `prefers-reduced-motion`. ✅ Done while the 1.6 run trains: bids and prizes arrive face down and turn over, carried prizes fan out behind the current one and sweep away with the pot, and scores count up with a floating +N. With reduced motion everything lands at its end state at once.
-- [ ] **4.3 [S]** Optional subtle sound effects (deal, flip, win, carry), muted by default.
+- [x] **4.3 [S]** Optional subtle sound effects (deal, flip, win, carry), muted by default. ✅ Synthesized with Web Audio (no audio files), plus a low note when the bot takes the pot; a "Sound effects" switch in Settings, off by default.
 - [ ] **4.4 [S]** Compress `og.png` (< 300 KB), use an absolute `og:image` URL, and add favicon/apple-touch icons.
 - [ ] **4.5 [S]** Contrast audit of the felt and amber palette (WCAG AA). Make sure Won/Lost/Carry never relies on colour alone.
 

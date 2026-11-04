@@ -4,7 +4,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2.
+- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3.
 - **In progress:** **1.6**. The 13-card value-iteration run (`training/configs/value-deck13.yaml`, run dir `training/runs/value-deck13/`) runs in the background. When it stops, `summary.json` records why. Then run the league on `best.pt` against the v1 baseline, write the report, and tick 1.6 (see the 1.6 log entry). While it runs, do the UI tasks from Phases 4 and 5.
 - See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -334,6 +334,31 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Gotcha:** writing `'\2666'` through a Python patch script produced an octal escape ("¶6"). Put literal glyphs (♦) in CSS.
 - **Screenshots** at 1366×860 and 390×844 (including reduced motion). The script installs Playwright's fake clock, then `pauseAt`, so the reveal beats wait. It pauses only the CSS animations under the element being shown (`document.getAnimations()` + `currentTime`) and finishes the rest. Note that `clock.install()` alone keeps time flowing.
 - **Tests:** `src/test/motion.test.tsx` (5: snap without animation, count after the delay, snap when cut short, media-query tracking, no `matchMedia`) and the `carriedPrizes` test. 34 unit tests and 8 e2e pass.
+
+### 4.3 Sound effects (done while the 1.6 run trains)
+- **`components/sound.ts`:** `playSound(name, delaySeconds)` synthesizes everything with the Web Audio API, so there are no audio files to download or license.
+  - `deal`: a band-passed noise swish.
+  - `flip`: a high-passed snap plus a faint click.
+  - `win`: a rising E5→B5 chime.
+  - `lose`: one low D4. This one isn't in the plan, but a sound only when you win felt one-sided.
+  - `carry`: two triangle "chip" clinks.
+  - A master gain of 0.3 keeps them quiet.
+  - The `AudioContext` is created lazily on the first sound, which always follows a tap or key press (autoplay rules), and is resumed if suspended. Without Web Audio, or on any audio error, it's a no-op.
+- **Setting:** `soundEffects` is in `Settings`, **off by default**. Missing or invalid values fall back to off, so `gops.player-data.v1` stays compatible.
+  - The Settings dialog has a "Sound effects" switch, which replaces the old "Sound options arrive…" note. Turning it on plays the win chime as a preview, which also unlocks audio on iOS-style autoplay policies.
+- **Timing** (`App.tsx`, constants next to `FLIP_MS`/`SETTLE_MS`), scaled by the reveal speed and scheduled on the audio clock:
+  - the flip at 0.43 s, when the bids turn face up (70% of the 0.62 s flip);
+  - at the settle: `win`/`lose` at 0.4 s, when the pot sweep starts, or `carry` at 0.2 s with the carry pulse;
+  - `deal` when the next prize arrives and when a match starts.
+  - With reduced motion all delays are 0, so each sound matches the instant change on screen.
+- **Verified in Chromium** by wrapping `createOscillator`/`createBufferSource` in an init script and playing a round. With sound on, a won round starts flip (noise + tone, +0.43 s), then the win chime 750 ms later (+0.40 / +0.49 s), then the deal swish 1,050 ms after that. Muted rounds start nothing. No console errors.
+  - Screenshots of the Settings dialog at 1366×860 and 390×844: everything fits on the phone without scrolling.
+- **Tests:**
+  - `src/test/sound.test.ts` (3, with a fake `AudioContext`): no-op without Web Audio, one lazy context that gets resumed, every sound scheduled after its delay, a negative delay treated as now;
+  - the storage test now covers the `soundEffects` default and round trip;
+  - the e2e settings flow checks the switch starts off and persists after a reload.
+  - 37 unit tests and 8 e2e pass.
+- **Not verified:** how the sounds actually *sound* (headless, no speakers here) and real iOS Safari. A quick listen on a phone is worth doing.
 
 ## Working notes for future sessions
 
