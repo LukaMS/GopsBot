@@ -5,7 +5,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 ## Status (2026-11-04)
 
 - **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3).
-- **Next:** **1.6**, the long run, now training the 1.8 *value network* for depth-1 search at 13 cards. Vectorize `search.py`'s child construction first. See §5 of the plan for the full order.
+- **In progress:** **1.6**. The 13-card value-iteration run (`training/configs/value-deck13.yaml`, run dir `training/runs/value-deck13/`) runs in the background. When it stops, `summary.json` records why. Then run the league on `best.pt` against the v1 baseline, write the report, and tick 1.6 (see the 1.6 log entry). While it runs, do the UI tasks from Phases 4 and 5.
+- See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -279,6 +280,41 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - `ValueSearchAgent.payoff_matrices` builds child positions in a Python loop, up to 13·13·12 = 2,028 per position at 13 cards, so vectorize it first.
   - An exact best response against search bots is only practical up to 5 cards (8 s); at 6 cards, use the score against the solver.
   - The browser needs the TS side of 2.1: a pure-TS MLP (2.4), the child construction, and regret matching or an LP.
+
+### 1.6 Long run, slice 1: 13-card search, stop limits, pilots (run in progress)
+- **The user chose** (2026-11-04) to keep the done-when (≥ 0.75 vs match-prize, ≥ 0.95 vs random, ≥ 0.85 vs old Expert), with a stop limit in case it's never reached.
+- **Vectorized `ValueSearchAgent.payoff_matrices`:**
+  - Every game in a batch shares the round, so the children are a dense (game, own bid, rival bid, reveal) grid. They're built with numpy broadcasting in chunks of `children_per_chunk` (65,536) child positions.
+  - It now returns `(cards (N, k), matrices (N, k, k))`.
+  - The results are identical to the old loop (max difference 0 on 5- and 13-card random positions), and 5× faster at 13 cards. Round 1 for 500 games (1M children) takes 0.84 s, split about evenly between `observe`/`from_positions` and the MLP.
+  - The scalar LP needs about 0.33 ms per 13×13 game, so it doesn't need batching.
+- **`train-value` additions:**
+  - Config fields `evaluation_opponents` (agent spec → target score rate), `evaluation_games`, `evaluation_seed` and `exploitability_max_deck`.
+  - Stop limits `max_hours` and `patience`, alongside `iterations`.
+  - Each evaluation saves a checkpoint (now with the optimizer state); `best.pt` keeps the best worst-target margin, and `summary.json` records the stop reason.
+  - `--resume <checkpoint>`.
+- **Pilots** (13 cards, 30 iterations × 500 games, evaluated over 250 deals per seat), scores vs random / match-prize / old Expert at iteration 30:
+
+  | Pilot | Setting | Random | Match-prize | Old Expert | Per iteration |
+  |---|---|---|---|---|---|
+  | A | 128×2 | 0.82 | 0.57 | 0.55 | 17 s |
+  | B | 256×3 | 0.84 | 0.53 | 0.58 | 45 s |
+  | C | 128×2, exploration 0.1 | 0.80 | 0.56 | 0.57 | |
+  | D | 128×2, 2,000 games | 0.82 | 0.56 | 0.57 | |
+
+  - D was stopped at iteration 15, so its row is from iteration 15.
+  - All four level off around the same numbers after about 15–20 iterations; values back up one round per iteration.
+- **The match-prize target is probably out of reach for equilibrium play.** The *exact* equilibrium on 3 / 4 / 5 / 6 / 7 cards scores:
+  - 0.59 / 0.65 / 0.63 / 0.61 / 0.58 vs match-prize, with no upward trend as the deck grows;
+  - about 0.76 vs random and 0.59–0.67 vs noisy-match.
+
+  An equilibrium bot doesn't try to exploit fixed strategies; `match-prize+1` beats match-prize 0.99 by doing exactly that. The stop limits exist for this reason. For comparison, short PPO runs beat old Expert 0.63–0.72 (1.2), so exploitation (personas in 2.3, or search against an opponent model) is the likely way to the targets.
+- **The run:** `value-deck13.yaml`, 256×3 tanh, 2,000 games per iteration, buffer of 4 iterations, about 90 s per iteration. It evaluates every 10 iterations over 1,000 deals per seat against random, match-prize, old Expert and noisy-match. It stops at the first of: all targets met, 300 iterations, 8 h, or 6 evaluations without improving the worst target margin.
+- **Tests:** three more in `test_search.py` (targets-met stop, time limit plus resume, chunking invariance). 92 Python tests pass.
+- **Remaining for 1.6:**
+  - wait for the run to stop;
+  - run `league --games 3000` with `search:training/runs/value-deck13/best.pt` against the v1 release and the heuristics, and write `training/reports/league-value-deck13/`;
+  - compare against `league-release-v1`, record the numbers here, and tick 1.6 with a note on which targets were met.
 
 ## Working notes for future sessions
 

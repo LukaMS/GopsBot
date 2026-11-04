@@ -52,8 +52,15 @@ class ValueSearchAgent:
             values = [self.model(observation[start : start + 65536])[1] for start in range(0, observation.shape[0], 65536)]
         return torch.cat(values).double().cpu().numpy()
 
-    def payoff_matrices(self, observations: np.ndarray, state: BatchState, players) -> list[tuple[np.ndarray, np.ndarray]]:
-        """For each game: own legal cards, and the predicted value of every (own bid, rival bid) pair."""
+    # Child positions evaluated per network call (about 16 MB of v2 observations).
+    children_per_chunk = 1 << 16
+
+    def payoff_matrices(self, observations: np.ndarray, state: BatchState, players) -> tuple[np.ndarray, np.ndarray]:
+        """Own hands (N, k) as 1-based cards, and the predicted value of every (own bid, rival bid) pair (N, k, k).
+
+        All games share the round, so every game has k cards per hand and k - 1 face-down prizes,
+        and the children form a dense (game, own bid, rival bid, next prize) grid.
+        """
         count = observations.shape[0]
         rows = np.arange(count)
         seats = np.broadcast_to(np.asarray(players, dtype=np.int64), (count,))
@@ -64,66 +71,63 @@ class ValueSearchAgent:
         own_score, rival_score = scores[rows, seats], scores[rows, 1 - seats]
         pot = np.asarray(state.current_prize) + np.asarray(state.carried_pot)
         deck_size, round_number = state.deck_size, state.round_number
-        last_round = round_number == deck_size
+        cards = deck_size - round_number + 1
+        own_cards = np.nonzero(own)[1].reshape(count, cards)
+        rival_cards = np.nonzero(rival)[1].reshape(count, cards)
+        outcome = np.sign(own_cards[:, :, None] - rival_cards[:, None, :])  # +1 when the own bid wins
+        if cards == 1:
+            maximum = deck_size * (deck_size + 1) // 2
+            margin = (own_score - rival_score)[:, None, None] + outcome * pot[:, None, None]
+            return own_cards + 1, np.asarray(shape_reward(margin, maximum, self.reward), dtype=np.float64)
 
-        # One child row per (game, own bid, rival bid, next prize); the last round needs no values.
-        layout, child_hands, child_unrevealed, child_prize, child_carried, child_scores = [], [], [], [], [], []
-        for game in range(count):
-            own_cards = np.nonzero(own[game])[0] + 1
-            rival_cards = np.nonzero(rival[game])[0] + 1
-            reveals = np.nonzero(face_down[game])[0] + 1
-            layout.append((own_cards, rival_cards, reveals))
-            if last_round:
-                continue
-            for bid in own_cards:
-                for rival_bid in rival_cards:
-                    gained = pot[game] if bid > rival_bid else 0
-                    lost = pot[game] if bid < rival_bid else 0
-                    carry = pot[game] if bid == rival_bid else 0
-                    hands = np.stack([own[game], rival[game]])
-                    hands[0, bid - 1] = False
-                    hands[1, rival_bid - 1] = False
-                    for revealed in reveals:
-                        unrevealed = face_down[game].copy()
-                        unrevealed[revealed - 1] = False
-                        child_hands.append(hands)
-                        child_unrevealed.append(unrevealed)
-                        child_prize.append(revealed)
-                        child_carried.append(carry)
-                        child_scores.append((own_score[game] + gained, rival_score[game] + lost))
-        values = (
-            self._values(
+        reveals = np.nonzero(face_down)[1].reshape(count, cards - 1)
+        matrices = np.empty((count, cards, cards), dtype=np.float64)
+        chunk = max(1, self.children_per_chunk // (cards * cards * (cards - 1)))
+        for start in range(0, count, chunk):
+            part = slice(start, min(count, start + chunk))
+            n = part.stop - part.start
+            games = np.arange(n)[:, None]
+            # Hands after each own bid (n, k, 13), after each rival bid, and prizes after each reveal (n, k - 1, 13).
+            own_after = np.repeat(own[part, None, :], cards, axis=1)
+            own_after[games, np.arange(cards), own_cards[part]] = False
+            rival_after = np.repeat(rival[part, None, :], cards, axis=1)
+            rival_after[games, np.arange(cards), rival_cards[part]] = False
+            unrevealed_after = np.repeat(face_down[part, None, :], cards - 1, axis=1)
+            unrevealed_after[games, np.arange(cards - 1), reveals[part]] = False
+
+            shape = (n, cards, cards, cards - 1)
+            hands = np.empty(shape + (2, 13), dtype=bool)
+            hands[..., 0, :] = own_after[:, :, None, None, :]
+            hands[..., 1, :] = rival_after[:, None, :, None, :]
+            result = outcome[part, :, :, None]
+            stake = pot[part, None, None, None]
+            child_scores = np.stack(
+                [
+                    np.broadcast_to(own_score[part, None, None, None] + np.where(result > 0, stake, 0), shape),
+                    np.broadcast_to(rival_score[part, None, None, None] + np.where(result < 0, stake, 0), shape),
+                ],
+                axis=-1,
+            )
+            values = self._values(
                 deck_size,
                 round_number + 1,
-                np.asarray(child_hands),
-                np.asarray(child_unrevealed),
-                np.asarray(child_prize),
-                np.asarray(child_carried),
-                np.asarray(child_scores),
+                hands.reshape(-1, 2, 13),
+                np.broadcast_to(unrevealed_after[:, None, None, :, :], shape + (13,)).reshape(-1, 13),
+                np.broadcast_to(reveals[part, None, None, :] + 1, shape).reshape(-1),
+                np.broadcast_to(np.where(result == 0, stake, 0), shape).reshape(-1),
+                child_scores.reshape(-1, 2),
             )
-            if child_hands
-            else np.zeros(0)
-        )
-        maximum = deck_size * (deck_size + 1) // 2
-        result, cursor = [], 0
-        for game, (own_cards, rival_cards, reveals) in enumerate(layout):
-            if last_round:
-                margin = own_score[game] - rival_score[game] + np.sign(own_cards[:, None] - rival_cards[None, :]) * pot[game]
-                matrix = np.asarray(shape_reward(margin, maximum, self.reward), dtype=np.float64)
-            else:
-                size = len(own_cards) * len(rival_cards) * len(reveals)
-                matrix = values[cursor : cursor + size].reshape(len(own_cards), len(rival_cards), len(reveals)).mean(axis=2)
-                cursor += size
-            result.append((own_cards, matrix))
-        return result
+            matrices[part] = values.reshape(shape).mean(axis=3)
+        return own_cards + 1, matrices
 
     def solve(self, observations, legal_masks, state, players) -> tuple[np.ndarray, np.ndarray]:
         """Equilibrium bid distributions (N, 13) and the matrix-game values (N,) at each position."""
         probabilities = np.zeros(legal_masks.shape, dtype=np.float64)
         values = np.zeros(legal_masks.shape[0], dtype=np.float64)
-        for game, (cards, matrix) in enumerate(self.payoff_matrices(observations, state, players)):
-            values[game], strategy, _ = solve_matrix_game(matrix)
-            probabilities[game, cards - 1] = strategy
+        cards, matrices = self.payoff_matrices(observations, state, players)
+        for game in range(matrices.shape[0]):
+            values[game], strategy, _ = solve_matrix_game(matrices[game])
+            probabilities[game, cards[game] - 1] = strategy
         return probabilities, values
 
     def action_probabilities(self, observations, legal_masks, state, players) -> np.ndarray:

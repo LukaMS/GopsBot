@@ -1,0 +1,33 @@
+# The 13-card value network for depth-1 search (plan 1.6, following 1.8).
+# python -m training.gops_rl train-value --config training/configs/value-deck13.yaml --run-dir training/runs/value-deck13
+# Resume after an interruption with --resume training/runs/value-deck13/checkpoints/checkpoint-XXXX.pt
+#
+# Pilots (30 iterations x 500 games) levelled off at about 0.82 vs random, 0.56 vs match-prize and
+# 0.57 vs the old Expert for 128x2 and 256x3 alike; 256x3 was slightly ahead vs Expert. On 3-7
+# cards the *exact* equilibrium scores only 0.58-0.65 vs match-prize, so the targets below (the
+# plan's 1.6 done-when) may be out of reach for equilibrium play. The stop limits end the run anyway.
+seed: 1306
+deck_size: 13
+hidden_size: 256
+hidden_layers: 3
+observation_version: 2
+architecture: tanh
+reward: win_loss
+iterations: 300
+games_per_iteration: 2000
+exploration: 0.2
+buffer_iterations: 4
+epochs: 10
+minibatch_size: 1024
+learning_rate: 0.001
+evaluation_interval: 10
+evaluation_games: 1000
+evaluation_opponents:
+  random: 0.95
+  match-prize: 0.75
+  "expert=onnx:web/public/models/expert-v1.onnx": 0.85
+  noisy-match: 0.0
+# Stop at whichever comes first: all targets met, 300 iterations, 8 hours, or 6 evaluations
+# (60 iterations) without improving the worst target margin.
+max_hours: 8
+patience: 6

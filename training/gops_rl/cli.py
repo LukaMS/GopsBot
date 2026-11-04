@@ -74,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     value_parser.add_argument("--config", type=Path, default=Path("training/configs/value-deck5.yaml"))
     value_parser.add_argument("--run-dir", type=Path, default=Path("training/runs/value-latest"))
     value_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
+    value_parser.add_argument("--resume", type=Path, help="Continue from a checkpoint saved by train-value")
 
     solve_parser = commands.add_parser("solve", help="Solve a small deck exactly and print the equilibrium opening")
     solve_parser.add_argument("--deck-size", type=int, default=5)
@@ -163,7 +164,7 @@ def main() -> None:
     elif args.command == "league":
         result = _run_league_command(args)
     elif args.command == "train-value":
-        result = train_values(args.config, args.run_dir, resolve_device(args.device), progress=lambda line: print(line, flush=True))
+        result = train_values(args.config, args.run_dir, resolve_device(args.device), progress=lambda line: print(line, flush=True), resume=args.resume)
     elif args.command == "solve":
         started = time.perf_counter()
         solver = ExactSolver(args.deck_size, args.reward)

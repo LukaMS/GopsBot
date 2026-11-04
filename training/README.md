@@ -64,6 +64,18 @@ PPO self-play doesn't converge to the equilibrium. On 5 cards its policy ends up
 - On 5 cards it reaches 0.076 exploitability in 30 iterations (about 2 minutes) and plays even with the exact solver.
 - Use `search:<checkpoint>` as an agent spec in `league` and `exploitability`.
 
+The 13-card run (plan 1.6) is `training/configs/value-deck13.yaml`:
+
+```powershell
+.venv\Scripts\python -m training.gops_rl train-value --config training/configs/value-deck13.yaml --run-dir training/runs/value-deck13
+# after an interruption:
+.venv\Scripts\python -m training.gops_rl train-value --config training/configs/value-deck13.yaml --run-dir training/runs/value-deck13 --resume training/runs/value-deck13/checkpoints/checkpoint-0100.pt
+```
+
+- **Evaluation:** every `evaluation_interval` iterations the search bot plays each entry of `evaluation_opponents` (agent spec → target score rate, where 0 means report only) for `evaluation_games` deals per seat. On decks of up to `exploitability_max_deck` cards it also gets the exact exploitability. Each evaluation saves a checkpoint, and `best.pt` keeps the best worst-target margin.
+- **Stopping:** the run ends at the first of: every target met, `iterations`, `max_hours`, or `patience` evaluations in a row without improvement. `summary.json` records why it stopped.
+- **Speed:** at 13 cards the search evaluates up to 13 × 13 × 12 = 2,028 child positions per decision. They're built as one dense array per round (`ValueSearchAgent.children_per_chunk` sets the batch). A 256×3 network takes about 1–2 minutes per 2,000-game iteration on CPU.
+
 ## Local workflow
 
 From the repository root:

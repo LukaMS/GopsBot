@@ -74,3 +74,52 @@ def test_search_agent_spec(tmp_path: Path):
     torch.save({"model_state": ActorCritic(16, 60).state_dict(), "update": 1, "config": config, "metrics": {}}, path)
     [agent] = parse_agent_spec(f"bot=search:{path}", torch.device("cpu"))
     assert isinstance(agent, ValueSearchAgent) and agent.name == "bot" and agent.reward == "win_loss"
+
+
+def _small_config(tmp_path: Path, **overrides) -> Path:
+    values = {**ValueIterationConfig().__dict__}
+    values.update(deck_size=3, hidden_size=16, iterations=4, games_per_iteration=32, epochs=1, evaluation_interval=1, evaluation_games=20)
+    values.update(overrides)
+    config = tmp_path / "value.yaml"
+    config.write_text(yaml.safe_dump(values), encoding="utf-8")
+    return config
+
+
+def test_value_iteration_stops_when_targets_are_met(tmp_path: Path):
+    config = _small_config(tmp_path, evaluation_opponents={"random": 0.01, "match-prize": 0.0})
+    run_dir = train_values(config, tmp_path / "run", torch.device("cpu"), progress=lambda line: None)
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary == {**summary, "stopReason": "targets met", "iterations": 1}
+    [metrics] = [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert set(metrics["scores"]) == {"random", "match-prize"}
+    assert metrics["targetMargin"] == pytest.approx(metrics["scores"]["random"] - 0.01)
+    assert (run_dir / "best.pt").exists()
+
+
+def test_value_iteration_time_limit_and_resume(tmp_path: Path):
+    config = _small_config(tmp_path, evaluation_interval=0, max_hours=1e-9, evaluation_opponents={"random": 1.0})
+    run_dir = train_values(config, tmp_path / "run", torch.device("cpu"), progress=lambda line: None)
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["stopReason"].startswith("time limit") and summary["iterations"] == 1
+    resumed = train_values(_small_config(tmp_path), tmp_path / "run", torch.device("cpu"), progress=lambda line: None, resume=run_dir / "checkpoints/checkpoint-0001.pt")
+    iterations = [json.loads(line)["iteration"] for line in (resumed / "metrics.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert iterations == [1, 2, 3, 4]
+    assert json.loads((resumed / "summary.json").read_text(encoding="utf-8"))["stopReason"] == "iteration limit"
+
+
+def test_payoff_matrices_do_not_depend_on_chunking():
+    from training.gops_rl.model import ActorCritic
+    from training.gops_rl.vector_env import VectorGOPSEnvironment, deal_seeds
+
+    torch.manual_seed(0)
+    agent = ValueSearchAgent(ActorCritic(16, 60), "win_loss", torch.device("cpu"), observation_version=2)
+    environment = VectorGOPSEnvironment(6)
+    state = environment.reset(deal_seeds(np.random.default_rng(3), 40))
+    state = environment.step(np.full(40, 2), np.full(40, 2))
+    observation, players = environment.observe(1, 2), np.ones(40, dtype=np.int64)
+    cards, whole = agent.payoff_matrices(observation, state, players)
+    agent.children_per_chunk = 7
+    same_cards, chunked = agent.payoff_matrices(observation, state, players)
+    assert cards.shape == (40, 5) and whole.shape == (40, 5, 5)
+    np.testing.assert_array_equal(cards, same_cards)
+    np.testing.assert_allclose(whole, chunked, atol=1e-6)
