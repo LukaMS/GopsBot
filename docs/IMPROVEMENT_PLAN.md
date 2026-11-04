@@ -81,6 +81,8 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [ ] **1.6 [L]** Scale up: roughly 2k–5k updates × 1,024 games (millions of games). Log to `metrics.jsonl` and run the eval harness every N updates. *Done when:* the new policy scores ≥ 0.75 vs match-prize, ≥ 0.95 vs random, and beats old Expert ≥ 0.85.
 - [ ] **1.7 [M]** Update the release gates in `arena.py`/`export.py`: use head-to-head Elo between tiers (≥ 150 between adjacent tiers), the best-response probe for Expert, and a minimum score vs `noisy-match`. Drop the hand-picked `tier_updates`.
 
+- [x] **1.8 [M]** *(added after 0.4)* Make training converge toward the equilibrium. *Done when:* 5-card exploitability < 0.2 with no loss of strength against the exact solver (PPO: 0.44). ✅ Policy-side fixes all failed: entropy, a uniform or moving KL magnet, checkpoint averaging and more diverse opponents stayed at 0.65–0.99. What works is **equilibrium value iteration plus depth-1 matrix-game search** (`value_iteration.py`, `search.py`, `train-value`). On 5 cards it reaches exploitability **0.076** after 30 iterations (2 min) and scores **0.502** against the exact solver (PPO 0.44) and 0.533 head to head against PPO. 6 cards (30 iterations, 6.7 s each): the search bot scores 0.499 against the 6-card exact solver (random scores 0.222) and 0.576 against match-prize. An exact best response against search bots isn't practical at 6 cards yet. This is the Python side of 2.1.
+
 ### Phase 2 — Search and difficulty redesign
 - [ ] **2.1 [L]** **Depth-1 search for strong play.** At each decision:
   - for all 13×13 (my bid, opponent bid) pairs, compute immediate pot change plus V(next state), batched as 169 forward passes;
@@ -149,7 +151,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
 ## 5. Execution order
-**Done:** 0.1, 0.2, 0.4, 1.1–1.5, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
+**Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
 
 **Remaining, in order.** `/next` takes the first unchecked item in this list.
 1. ~~**1.1** Vectorized environment~~ ✅
@@ -158,13 +160,14 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 4. ~~**1.4** LR/entropy schedules + GAE~~ ✅
 5. ~~**1.5** Observation v2 (Python **and** TS, with a shared fixture)~~ ✅
 6. ~~**0.4** Exact solver for small decks. Use it to sanity-check the pipeline before the long run.~~ ✅ PPO self-play doesn't converge to the equilibrium (see 0.4)
-7. **1.6** Long training run. It runs in the background, so do UI work from Phases 4 and 5 meanwhile. ⚠ **Decision pending:** 0.4 found that PPO self-play becomes almost fully exploitable on 5 cards. Decide whether to add a convergence fix (for example a KL regularizer toward a magnet policy, or average-policy distillation) before spending compute here.
-8. **0.3** Best-response probe
-9. **1.7** New release gates
-10. **2.4** Pure-TS MLP (drop onnxruntime-web)
-11. **2.2** Exact endgame solver
-12. **2.1** Depth-1 search
-13. **2.3** Persona tiers + calibration, together with **4.1** personas
-14. **2.5** Cache/preload bot per tier
-15. **4.2 → 4.5**, then **5.1 → 5.3**
-16. **Phase 6**: ask which features to build first.
+7. ~~**1.8** Converge toward the equilibrium (added after 0.4)~~ ✅ value iteration + depth-1 search
+8. **1.6** Long training run. It runs in the background, so do UI work from Phases 4 and 5 meanwhile. **Changed by 1.8:** train the *value network* with `train-value` at 13 cards, and keep PPO only as a baseline. First, vectorize the child-position construction in `search.py` (it's a Python loop, fine for 5–6 cards but too slow for 13), and switch the 13×13 LP to a batched solver if needed. Gate on the league and on the 0.3 probe.
+9. **0.3** Best-response probe
+10. **1.7** New release gates
+11. **2.4** Pure-TS MLP (drop onnxruntime-web)
+12. **2.2** Exact endgame solver
+13. **2.1** Depth-1 search (the Python version exists since 1.8; this is the TS/browser side)
+14. **2.3** Persona tiers + calibration, together with **4.1** personas
+15. **2.5** Cache/preload bot per tier
+16. **4.2 → 4.5**, then **5.1 → 5.3**
+17. **Phase 6**: ask which features to build first.

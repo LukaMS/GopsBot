@@ -50,6 +50,20 @@ The network is set by `architecture`: `tanh` (the v1 net) or `relu-layernorm` (L
 
 Agents expose exact bid distributions through `action_probabilities`: policies, `random` and `noisy-match` compute them, and deterministic heuristics become one-hot rows. `training/configs/deck5.yaml` is the 5-card sanity run.
 
+## Value iteration and depth-1 search
+
+PPO self-play doesn't converge to the equilibrium. On 5 cards its policy ends up almost deterministic and 0.999 exploitable (plan 0.4/1.8). The alternative is a value network trained toward equilibrium values, with the bot playing by solving a matrix game at every decision:
+
+```powershell
+.venv\Scripts\python -m training.gops_rl train-value --config training/configs/value-deck5.yaml --run-dir training/runs/value-deck5
+.venv\Scripts\python -m training.gops_rl exploitability --deck-size 5 --agent "search:training/runs/value-deck5/checkpoints/checkpoint-0030.pt"
+```
+
+- `ValueSearchAgent` (`search.py`) scores each (own bid, rival bid) pair by averaging V over the next prize reveal (the last round is exact), solves the matrix game, and samples from the equilibrium mix.
+- `train-value` (`value_iteration.py`) alternates search self-play with a frozen copy of the network (plus `exploration` random bids) and fitting V to the solved matrix-game values. That is Shapley value iteration with a network.
+- On 5 cards it reaches 0.076 exploitability in 30 iterations (about 2 minutes) and plays even with the exact solver.
+- Use `search:<checkpoint>` as an agent spec in `league` and `exploitability`.
+
 ## Local workflow
 
 From the repository root:

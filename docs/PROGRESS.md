@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 3.1–3.10 (all of Phase 3).
-- **Next:** **1.6**, the long run. **Decision pending first:** 0.4 showed that PPO self-play doesn't converge to the equilibrium on 5 cards. Decide whether to add a convergence fix before spending compute on 1.6. See §5 of the plan for the full order.
+- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3).
+- **Next:** **1.6**, the long run, now training the 1.8 *value network* for depth-1 search at 13 cards. Vectorize `search.py`'s child construction first. See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -243,6 +243,42 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
     - exact search at play time. 2.2 can reuse `ExactSolver(13)`: its bitmask API already takes arbitrary 13-card endgames.
 
     A natural done-when check: 5-card exploitability < 0.2 with no loss of strength against the solver.
+
+### 1.8 Converging toward the equilibrium: value iteration plus depth-1 search
+- **Added after 0.4** (the user chose "fix before 1.6"). *Done when:* 5-card exploitability < 0.2 with no loss against the exact solver.
+- **Policy-side attempts all failed** (5 cards, 400 updates × 256 games, exploitability at update 400):
+  - **Magnet KL** (`magnet_coefficient` / `magnet_interval` in `PPOConfig`; exact per-state KL to a magnet, kept as an opt-in):
+    - uniform magnet: α 0.05 → 0.99, α 0.2 → 0.65 (the same as entropy 0.2);
+    - moving magnet (replaced every 50 or 25 updates): 0.96 and 0.999.
+  - **Checkpoint averaging:** the per-state average of all checkpoints is still 0.96 exploitable (0.61 for the entropy-0.2 run), so the policy isn't circling the equilibrium.
+  - **Coverage:** 30–60% of games against random bidders, or all 7 heuristics at 50%, gave 0.85–0.99.
+  - **Diagnosis:** the PPO policy is near-pure *at the opening*, which every game visits.
+    - Prize 2 → bid 1 (97%); the equilibrium mixes 1/2/3 at 10/62/28%. Prize 5 → bid 5 (100%); the equilibrium is 1/3/5 at 17/33/50%.
+    - Hybrids that play PPO in a single round and the equilibrium elsewhere are already 0.39–0.55 exploitable.
+    - This is policy-gradient self-play spiralling out to near-pure strategies.
+- **What works: a value function plus matrix-game search.** Nothing in GOPS is hidden, so V(position) is enough.
+  - **Search over exact values** is exactly unexploitable. Adding Gaussian noise to them gives 0.014 / 0.037 / 0.092 / 0.155 at sd 0.02 / 0.05 / 0.1 / 0.2. Search tolerates noise, but not bias.
+  - **Search over the PPO critic** (a biased estimate under PPO's own play) gives 0.68, or 0.51 for the entropy-0.2 run.
+- **`training/gops_rl/search.py`:**
+  - `ValueSearchAgent` (from a model or with `from_checkpoint`). For each (own, rival) bid pair it averages V over the next reveal; in the last round it uses the exact reward. It solves the matrix with `solve_matrix_game` and samples.
+  - `solve()` returns the distributions and the game values. `sample_bids` handles exploration.
+  - Agent spec `search:<ckpt>` works in `league` and `exploitability`.
+- **`training/gops_rl/value_iteration.py`** (`train-value`, `training/configs/value-deck5.yaml`), Shapley value iteration with a net:
+  - Each iteration plays 1,000 search self-play games with a frozen copy of the net, both seats, with 20% random bids.
+  - Each position's target is the value of its solved matrix game.
+  - It fits the value head of an `ActorCritic` (64×2 tanh, obs v2, `win_loss`) on the last 3 iterations, for 20 epochs.
+  - Checkpoints carry `kind: value-iteration`.
+- **Results on 5 cards** (`training/reports/exploitability-deck5-value-search/`):
+  - Exploitability is 0.49 / 0.18 / 0.13 / 0.11 / 0.094 / **0.076** at iterations 5 / 10 / 15 / 20 / 25 / 30, at about 4.4 s per iteration.
+  - The search bot scores **0.502** against the exact solver (PPO 0.44) and **0.533** head to head against PPO.
+  - Against random, match-prize, noisy-match and pot-aware it scores 0.76 / 0.66 / 0.63 / 0.61, close to the exact equilibrium's 0.76 / 0.63 / 0.63 / 0.56. PPO, which trained on those heuristics, exploits them harder (0.79 / 0.66 / 0.70 / 0.83).
+  - **For 2.3:** an equilibrium bot is safe but doesn't punish weak play. Persona tiers could add exploitation on top, for example by blending in a PPO policy.
+- **6 cards:** 6 cards (30 iterations, 6.7 s each): the search bot scores 0.499 against the 6-card exact solver (random scores 0.222) and 0.576 against match-prize. An exact best response against search bots isn't practical at 6 cards yet.
+- **Tests:** `test_magnet.py` (4 tests) and `test_search.py` (5 tests: exact values give 0 exploitability under two rewards, sampling and exploration, a value-iteration smoke run, the agent spec). 89 Python tests pass.
+- **Before 13 cards (1.6):**
+  - `ValueSearchAgent.payoff_matrices` builds child positions in a Python loop, up to 13·13·12 = 2,028 per position at 13 cards, so vectorize it first.
+  - An exact best response against search bots is only practical up to 5 cards (8 s); at 6 cards, use the score against the solver.
+  - The browser needs the TS side of 2.1: a pure-TS MLP (2.4), the child construction, and regret matching or an LP.
 
 ## Working notes for future sessions
 

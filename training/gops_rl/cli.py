@@ -12,6 +12,7 @@ from .export import export_release
 from .league_eval import parse_agent_spec, run_league
 from .ppo import resolve_device, train
 from .solver import ExactSolver, ExactSolverAgent, describe_solution, exploitability_report, render_exploitability_markdown
+from .value_iteration import train_values
 from .vector_env import REWARD_KINDS, benchmark
 
 
@@ -38,7 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Play every pair of agents on identical deals from both seats and fit Elo ratings. "
             "Agent specs look like [label=]kind[:path][@temperature], where kind is a heuristic "
-            f"({', '.join(HEURISTICS)}), ckpt:<file.pt>, onnx:<file.onnx>, or release:<models dir>."
+            f"({', '.join(HEURISTICS)}), ckpt:<file.pt>, onnx:<file.onnx>, search:<file.pt>, or release:<models dir>."
         ),
     )
     league_parser.add_argument("--agent", dest="agents", action="append", default=[], metavar="SPEC", help="Add an agent (repeatable)")
@@ -68,6 +69,11 @@ def build_parser() -> argparse.ArgumentParser:
     bench_parser.add_argument("--deck-size", type=int, default=13)
 
     commands.add_parser("write-fixtures", help="Regenerate the cross-runtime fixtures in contracts/fixtures")
+
+    value_parser = commands.add_parser("train-value", help="Train a value network for depth-1 search by equilibrium value iteration")
+    value_parser.add_argument("--config", type=Path, default=Path("training/configs/value-deck5.yaml"))
+    value_parser.add_argument("--run-dir", type=Path, default=Path("training/runs/value-latest"))
+    value_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
 
     solve_parser = commands.add_parser("solve", help="Solve a small deck exactly and print the equilibrium opening")
     solve_parser.add_argument("--deck-size", type=int, default=5)
@@ -156,6 +162,8 @@ def main() -> None:
         )
     elif args.command == "league":
         result = _run_league_command(args)
+    elif args.command == "train-value":
+        result = train_values(args.config, args.run_dir, resolve_device(args.device), progress=lambda line: print(line, flush=True))
     elif args.command == "solve":
         started = time.perf_counter()
         solver = ExactSolver(args.deck_size, args.reward)

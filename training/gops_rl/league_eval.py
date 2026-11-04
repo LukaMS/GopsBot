@@ -52,7 +52,8 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
     """Build agents from ``[label=]kind[:argument][@temperature]``.
 
     Kinds: any heuristic name (``random``, ``match-prize``, ...), ``ckpt:<path.pt>``,
-    ``onnx:<path.onnx>``, or ``release:<models dir>`` (expands to every tier in the manifest).
+    ``onnx:<path.onnx>``, ``search:<path.pt>`` (depth-1 matrix-game search over the checkpoint's
+    value head), or ``release:<models dir>`` (expands to every tier in the manifest).
     """
     label: str | None = None
     body = spec.strip()
@@ -86,6 +87,10 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
     if kind == "onnx":
         name = label or (path.stem if temperature == 1.0 else f"{path.stem}@{temperature:g}")
         return [OnnxPolicyAgent(path, seed, temperature, name)]
+    if kind == "search":
+        from .search import ValueSearchAgent  # local import: search imports solver, which imports this package's agents
+
+        return [ValueSearchAgent.from_checkpoint(path, device, seed, label or f"search:{path.stem}")]
     if kind == "release":
         agents = release_agents(path, seed, temperature)
         if temperature != 1.0:

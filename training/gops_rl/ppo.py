@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import random
 import subprocess
@@ -59,6 +60,15 @@ class PPOConfig:
     heuristic_opponents: tuple[str, ...] = ("match-prize", "noisy-match", "pot-aware")
     snapshots_per_update: int = 4
     pfsp_exponent: float = 2.0
+    # Magnet regularization (magnetic mirror descent / R-NaD style). The loss adds
+    # magnet_coefficient * KL(policy || magnet), computed exactly over the legal bids at every
+    # sampled position. magnet_interval 0 keeps a fixed uniform magnet (which converges towards an
+    # entropy-regularized equilibrium); K > 0 replaces the magnet with the current policy every K
+    # updates, so the fixed point moves step by step towards the real equilibrium. 0 disables it.
+    # Plan 1.8 found neither variant fixes PPO's exploitability on 5 cards (a uniform magnet acts like
+    # the entropy bonus; moving magnets drift back to near-pure play), so it is off by default.
+    magnet_coefficient: float = 0.0
+    magnet_interval: int = 0
 
     def __post_init__(self) -> None:
         if self.reward not in REWARD_KINDS:
@@ -72,6 +82,8 @@ class PPOConfig:
             raise ValueError(f"architecture must be one of {', '.join(ARCHITECTURES)}")
         if not (0 <= self.gamma <= 1 and 0 <= self.gae_lambda <= 1):
             raise ValueError("gamma and gae_lambda must be between 0 and 1")
+        if self.magnet_coefficient < 0 or self.magnet_interval < 0:
+            raise ValueError("magnet_coefficient and magnet_interval must not be negative")
 
     @classmethod
     def from_yaml(cls, path: Path) -> "PPOConfig":
@@ -255,7 +267,10 @@ def ppo_update(
     config: PPOConfig,
     device: torch.device,
     entropy_coefficient: float | None = None,
+    magnet: ActorCritic | None = None,
 ) -> dict[str, Any]:
+    """One PPO update. With ``config.magnet_coefficient`` > 0 the loss also pulls the policy towards
+    ``magnet`` (a uniform distribution over the legal bids when ``magnet`` is None)."""
     model.train()
     if entropy_coefficient is None:
         entropy_coefficient = config.entropy_coefficient
@@ -263,6 +278,9 @@ def ppo_update(
     advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
     sample_count = rollout.actions.shape[0]
     latest: dict[str, Any] = {}
+    magnet_log_probabilities = None
+    if config.magnet_coefficient > 0:
+        magnet_log_probabilities = _magnet_log_probabilities(magnet, rollout, device)
 
     for _ in range(config.ppo_epochs):
         permutation = torch.randperm(sample_count)
@@ -284,6 +302,12 @@ def ppo_update(
             value_loss = torch.nn.functional.mse_loss(values, batch_returns)
             entropy = distribution.entropy().mean()
             loss = policy_loss + config.value_coefficient * value_loss - entropy_coefficient * entropy
+            magnet_kl = torch.zeros((), device=device)
+            if magnet_log_probabilities is not None:
+                # Illegal bids have probability 0 under both, so their (finite) log-ratio adds nothing.
+                log_ratio = distribution.logits - magnet_log_probabilities[indices].to(device)
+                magnet_kl = (distribution.probs * log_ratio).sum(dim=1).mean()
+                loss = loss + config.magnet_coefficient * magnet_kl
 
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -295,6 +319,7 @@ def ppo_update(
                 "valueLoss": float(value_loss.detach().cpu()),
                 "entropy": float(entropy.detach().cpu()),
                 "entropyCoefficient": entropy_coefficient,
+                "magnetKL": float(magnet_kl.detach().cpu()),
                 "learningRate": float(optimizer.param_groups[0]["lr"]),
                 "meanReturn": float(rollout.returns.mean()),
                 "scoreRate": rollout.score_rate,
@@ -306,6 +331,22 @@ def ppo_update(
     return latest
 
 
+def _magnet_log_probabilities(magnet: ActorCritic | None, rollout: Rollout, device: torch.device) -> torch.Tensor:
+    """Normalized magnet log-probabilities for every sample (illegal bids get a large negative value)."""
+    masks = rollout.legal_masks
+    if magnet is None:
+        legal = masks > 0
+        uniform = -torch.log(legal.sum(dim=1, keepdim=True).float())
+        return torch.where(legal, uniform.expand_as(masks), torch.full_like(masks, -1e9))
+    magnet.eval()
+    with torch.no_grad():
+        parts = []
+        for start in range(0, masks.shape[0], 8192):
+            distribution, _ = magnet.distribution(rollout.observations[start : start + 8192].to(device), masks[start : start + 8192].to(device))
+            parts.append(distribution.logits.cpu())
+    return torch.cat(parts)
+
+
 def save_checkpoint(
     path: Path,
     model: ActorCritic,
@@ -313,17 +354,18 @@ def save_checkpoint(
     update: int,
     config: PPOConfig,
     metrics: dict[str, Any],
+    magnet: ActorCritic | None = None,
 ) -> None:
-    torch.save(
-        {
-            "model_state": model.state_dict(),
-            "optimizer_state": optimizer.state_dict(),
-            "update": update,
-            "config": asdict(config),
-            "metrics": metrics,
-        },
-        path,
-    )
+    payload = {
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+        "update": update,
+        "config": asdict(config),
+        "metrics": metrics,
+    }
+    if magnet is not None:
+        payload["magnet_state"] = magnet.state_dict()
+    torch.save(payload, path)
 
 
 def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resume: Path | None = None) -> Path:
@@ -345,6 +387,11 @@ def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resu
         model.load_state_dict(payload["model_state"])
         optimizer.load_state_dict(payload["optimizer_state"])
         starting_update = int(payload["update"])
+    magnet: ActorCritic | None = None
+    if config.magnet_coefficient > 0 and config.magnet_interval > 0:
+        magnet = copy.deepcopy(model)
+        if resume and "magnet_state" in payload:
+            magnet.load_state_dict(payload["magnet_state"])
 
     metadata: dict[str, Any] = {
         "createdAt": datetime.now(timezone.utc).isoformat(),
@@ -380,15 +427,17 @@ def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resu
         entropy_coefficient = linear_schedule(
             config.entropy_coefficient, config.final_entropy_coefficient, update, config.updates
         )
-        metrics = ppo_update(model, optimizer, rollout, config, device, entropy_coefficient)
+        metrics = ppo_update(model, optimizer, rollout, config, device, entropy_coefficient, magnet)
         metrics["update"] = update
+        if magnet is not None and update % config.magnet_interval == 0:
+            magnet.load_state_dict(model.state_dict())
         with metrics_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(metrics) + "\n")
 
         should_snapshot = update % config.snapshot_interval == 0 or update in config.tier_updates or update == config.updates
         if should_snapshot:
             checkpoint = checkpoints_dir / f"checkpoint-{update:04d}.pt"
-            save_checkpoint(checkpoint, model, optimizer, update, config, metrics)
+            save_checkpoint(checkpoint, model, optimizer, update, config, metrics, magnet)
             pool.add_snapshot(checkpoint)
 
         if update == 1 or update % 5 == 0 or update == config.updates:
