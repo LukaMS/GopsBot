@@ -152,7 +152,11 @@ export function applyBidPair(state: MatchState, humanBid: number, botBid: number
   }
 }
 
-export function rankLabel(rank: Rank): string {
+export type CardLabelStyle = 'faces' | 'numbers'
+
+/** A card's printed label: A, 2-10, J, Q, K, or its plain point value in the numbers style. */
+export function rankLabel(rank: Rank, style: CardLabelStyle = 'faces'): string {
+  if (style === 'numbers') return String(rank)
   if (rank === 1) return 'A'
   if (rank === 11) return 'J'
   if (rank === 12) return 'Q'

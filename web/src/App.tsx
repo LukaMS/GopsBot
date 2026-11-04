@@ -1,8 +1,10 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BotClient } from './bot/client'
 import type { ModelEntry, ModelManifest } from './bot/types'
+import { CardLabelContext } from './components/cardLabels'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { PlayingCard } from './components/PlayingCard'
+import { SettingsDialog } from './components/SettingsDialog'
 import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
@@ -18,8 +20,11 @@ import {
   recordMatch,
   saveMatchInProgress,
   savePreference,
+  saveSettings,
   type PlayerData,
+  type RevealSpeed,
   type SavedMatch,
+  type Settings,
 } from './game/storage'
 import { matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
 
@@ -37,6 +42,9 @@ interface Reveal {
 
 const FLIP_MS = 750
 const SETTLE_MS = 1050
+
+/** Reveal timing and CSS animation durations are both scaled by the player's speed setting. */
+const REVEAL_SCALE: Record<RevealSpeed, number> = { relaxed: 1.4, normal: 1, fast: 0.5 }
 
 /** Which confirmation is open on the home screen. */
 type Confirm = 'forfeit' | 'replace' | 'reset' | null
@@ -76,6 +84,15 @@ function difficultyLabel(difficulty: Difficulty): string {
   return DIFFICULTIES.find((item) => item.id === difficulty)?.label ?? difficulty
 }
 
+function SettingsIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <g stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><path d="M2 4h12M2 8h12M2 12h12" /></g>
+      <g fill="var(--felt-deep)" stroke="currentColor" strokeWidth="1.4"><circle cx="5" cy="4" r="1.7" /><circle cx="11" cy="8" r="1.7" /><circle cx="7" cy="12" r="1.7" /></g>
+    </svg>
+  )
+}
+
 function AppMark() {
   return <span className="app-mark" aria-hidden="true"><span>G</span></span>
 }
@@ -100,6 +117,7 @@ export function App() {
   const ledgerCloseRef = useRef<HTMLButtonElement | null>(null)
   const [resumable, setResumable] = useState<SavedMatch | null>(() => loadMatchInProgress())
   const [confirm, setConfirm] = useState<Confirm>(null)
+  const [showSettings, setShowSettings] = useState(false)
   /** Which home-screen action the current load (and any load error) belongs to. */
   const [loadTarget, setLoadTarget] = useState<'new' | 'resume'>('new')
   const botRef = useRef<BotClient | null>(null)
@@ -107,6 +125,13 @@ export function App() {
   const matchTokenRef = useRef(0)
   const skipWaitRef = useRef<(() => void) | null>(null)
   const revealing = reveal !== null
+  const settings = playerData.settings
+  const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
+  const withLabels = (node: ReactNode) => <CardLabelContext value={settings.cardLabels}>{node}</CardLabelContext>
+
+  function updateSettings(changes: Partial<Settings>) {
+    setPlayerData(saveSettings(changes))
+  }
 
   useEffect(() => () => botRef.current?.terminate(), [])
 
@@ -117,7 +142,7 @@ export function App() {
   }, [screen, match, difficulty, modelEntry])
 
   const onGameKey = useEffectEvent((event: KeyboardEvent) => {
-    if (screen !== 'game' || !match || match.phase === 'complete' || showTutorial || ledgerOpen) return
+    if (screen !== 'game' || !match || match.phase === 'complete' || showTutorial || ledgerOpen || showSettings) return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const target = event.target instanceof HTMLElement ? event.target : null
     if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
@@ -134,8 +159,12 @@ export function App() {
       return
     }
     if (event.key === 'Enter') {
-      // A focused button handles Enter itself (a focused card selects or plays).
-      if (target?.tagName === 'BUTTON' || selectedBid === null) return
+      if (selectedBid === null) return
+      // Enter plays the selected card unless focus is on some other control the player chose,
+      // such as the rules button or a different card (which Enter then selects instead).
+      const focusedCard = target?.closest<HTMLElement>('.human-hand [data-rank]')
+      const onSelectedCard = focusedCard !== null && focusedCard !== undefined && Number(focusedCard.dataset.rank) === selectedBid
+      if (target?.tagName === 'BUTTON' && !onSelectedCard) return
       event.preventDefault()
       void playSelectedBid()
       return
@@ -144,6 +173,8 @@ export function App() {
     if (rank !== null && match.remainingHumanBids.includes(rank)) {
       event.preventDefault()
       setSelectedBid(rank)
+      // Focus follows the chosen card, so Enter and Tab continue from it.
+      document.querySelector<HTMLElement>(`.human-hand [data-rank="${rank}"]`)?.focus({ preventScroll: true })
     }
   })
 
@@ -271,10 +302,10 @@ export function App() {
       setSelectedBid(null)
       setThinking(false)
       setReveal({ result, stage: 'flip' })
-      await revealBeat(FLIP_MS)
+      await revealBeat(FLIP_MS * REVEAL_SCALE[playerData.settings.revealSpeed])
       if (matchTokenRef.current !== token) return
       setReveal({ result, stage: 'settle' })
-      await revealBeat(SETTLE_MS)
+      await revealBeat(SETTLE_MS * REVEAL_SCALE[playerData.settings.revealSpeed])
       if (matchTokenRef.current !== token) return
       setReveal(null)
       if (next.phase === 'complete') setScreen('results')
@@ -299,7 +330,7 @@ export function App() {
   }
 
   function onCardClick(rank: Rank) {
-    if (selectedBid === rank && playerData.settings.tapToPlay) void playSelectedBid()
+    if (selectedBid === rank && settings.tapToPlay) void playSelectedBid()
     else setSelectedBid(rank)
   }
 
@@ -346,8 +377,8 @@ export function App() {
     // On phones the hand wraps into two balanced rows once it holds more than seven cards.
     const handCount = match.remainingHumanBids.length
     const handRow = handCount > 7 ? Math.ceil(handCount / 2) : Math.max(1, handCount)
-    return (
-      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)}>
+    return withLabels(
+      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} style={{ '--motion-scale': REVEAL_SCALE[settings.revealSpeed] } as React.CSSProperties}>
         <header className="game-topbar">
           <button className="brand-button" type="button" onClick={returnHome} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
           <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
@@ -364,13 +395,18 @@ export function App() {
             >
               <span aria-hidden="true">Ledger</span><b aria-hidden="true">{shownHistory.length}</b>
             </button>
+            <button className="icon-button" type="button" onClick={() => setShowSettings(true)} aria-label="Open settings"><SettingsIcon /></button>
             <button className="icon-button" type="button" onClick={() => setShowTutorial(true)} aria-label="Open rules">?</button>
           </div>
         </header>
 
         <section className="score-ribbon" aria-label="Score">
           <div><span>You</span><strong>{shownScores.humanScore}</strong></div>
-          <p className={`table-status ${outlook}`}>{outlook === 'open' ? `${left} pts still in play` : OUTLOOK_COPY[outlook]}</p>
+          {settings.countingAids ? (
+            <p className={`table-status ${outlook}`}>{outlook === 'open' ? `${left} pts still in play` : OUTLOOK_COPY[outlook]}</p>
+          ) : (
+            <p className="table-status">{shownCarry > 0 ? `${shownCarry} pts carried` : 'The table is clear'}</p>
+          )}
           <div className="bot-score"><strong>{shownScores.botScore}</strong><span>Bot</span></div>
         </section>
 
@@ -389,11 +425,11 @@ export function App() {
                   <li key={round.round}>
                     <span className="ledger-round">{round.round.toString().padStart(2, '0')}</span>
                     <span className="ledger-prize" title={round.potValue > round.prize ? `Pot worth ${round.potValue} with the carry` : undefined}>
-                      <i aria-hidden="true">♦</i>{rankLabel(round.prize)}
+                      <i aria-hidden="true">♦</i>{label(round.prize)}
                       {round.potValue > round.prize && <small>+{round.potValue - round.prize}</small>}
                     </span>
                     <b className={round.winner}>{round.winner === 'tie' ? 'Carry' : round.winner === 'human' ? 'Won' : 'Lost'}</b>
-                    <span className="ledger-bids">You {rankLabel(round.humanBid)} · Bot {rankLabel(round.botBid)}</span>
+                    <span className="ledger-bids">You {label(round.humanBid)} · Bot {label(round.botBid)}</span>
                     <strong>{round.winner === 'tie' ? `${round.carriedAfter} carried` : `${round.awarded} ${round.awarded === 1 ? 'pt' : 'pts'}`}</strong>
                   </li>
                 ))}
@@ -408,7 +444,7 @@ export function App() {
           >
             <div className="bot-zone">
               <div className="player-label"><span className="status-dot" />SELF-PLAY BOT<span className="zone-count">{match.remainingBotBids.length} left</span></div>
-              <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} />
+              {settings.countingAids && <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} />}
             </div>
 
             <div className="prize-zone">
@@ -434,22 +470,22 @@ export function App() {
               </div>
               <div className="bid-reveal" aria-live="polite">
                 {thinking && <span className="thinking"><i /><i /><i /> Bot is considering the table</span>}
-                {flipping && result && <span>You {rankLabel(result.humanBid)} · Bot {rankLabel(result.botBid)}</span>}
+                {flipping && result && <span>You {label(result.humanBid)} · Bot {label(result.botBid)}</span>}
                 {settling && result && (
                   <span className={`round-call ${result.winner}`}>
-                    {result.winner === 'tie' ? `Tied at ${rankLabel(result.humanBid)} — ${result.potValue} pts carry forward` : result.winner === 'human' ? `You take ${result.awarded}` : `Bot takes ${result.awarded}`}
+                    {result.winner === 'tie' ? `Tied at ${label(result.humanBid)} — ${result.potValue} pts carry forward` : result.winner === 'human' ? `You take ${result.awarded}` : `Bot takes ${result.awarded}`}
                   </span>
                 )}
                 {!thinking && !revealing && <span>Choose one card. Both bids reveal together.</span>}
                 {revealing && <span className="skip-hint">Tap the table to skip</span>}
               </div>
-              <PrizeStrip statuses={statuses} />
+              {settings.countingAids && <PrizeStrip statuses={statuses} />}
             </div>
 
             <div className="human-zone">
               <div className="hand-heading">
                 <div><span className="status-dot human" />YOUR HAND</div>
-                <span>{selectedBid ? `${rankLabel(selectedBid)} selected${playerData.settings.tapToPlay ? ' · tap again to play' : ''}` : 'Select a bid'}</span>
+                <span>{selectedBid ? `${label(selectedBid)} selected${settings.tapToPlay ? ' · tap again to play' : ''}` : 'Select a bid'}</span>
               </div>
               <div className="human-hand" style={{ '--hand-row': handRow } as React.CSSProperties}>
                 {match.remainingHumanBids.map((rank) => (
@@ -465,7 +501,7 @@ export function App() {
                 ))}
               </div>
               <button className="bid-button" type="button" disabled={selectedBid === null || thinking || revealing} onClick={playSelectedBid}>
-                {thinking ? 'Bid locked…' : selectedBid ? `Play ${rankLabel(selectedBid)}` : 'Choose a card'}
+                {thinking ? 'Bid locked…' : selectedBid ? `Play ${label(selectedBid)}` : 'Choose a card'}
                 <span aria-hidden="true">↗</span>
               </button>
               <p className="key-hint" aria-hidden="true"><kbd>A</kbd>–<kbd>K</kbd> choose · <kbd>T</kbd> ten · <kbd>Enter</kbd> play · <kbd>Space</kbd> skip reveal</p>
@@ -474,6 +510,7 @@ export function App() {
           </section>
         </div>
         {showTutorial && <Tutorial onClose={closeTutorial} />}
+        {showSettings && <SettingsDialog settings={settings} onChange={updateSettings} onClose={() => setShowSettings(false)} />}
       </main>
     )
   }
@@ -481,7 +518,7 @@ export function App() {
   if (screen === 'results' && match) {
     const won = match.winner === 'human'
     const draw = match.winner === 'draw'
-    return (
+    return withLabels(
       <main className="results-page">
         <div className="results-card">
           <AppMark />
@@ -504,12 +541,13 @@ export function App() {
     )
   }
 
-  return (
+  return withLabels(
     <main className="home-page">
       <nav className="home-nav">
         <a className="brand" href="#top" aria-label="GOPS home"><AppMark /><span>GOPS</span></a>
         <div>
           <button type="button" onClick={() => setShowTutorial(true)}>How to play</button>
+          <button type="button" onClick={() => setShowSettings(true)}>Settings</button>
           <a href="#statistics">Your record</a>
         </div>
       </nav>
@@ -600,6 +638,7 @@ export function App() {
         <span>13 cards · 91 points · 0 hidden advantages</span>
       </footer>
       {showTutorial && <Tutorial onClose={closeTutorial} />}
+      {showSettings && <SettingsDialog settings={settings} onChange={updateSettings} onClose={() => setShowSettings(false)} />}
       {confirm === 'replace' && resumable && (
         <ConfirmDialog
           title="Start a new match?"

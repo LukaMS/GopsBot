@@ -39,6 +39,44 @@ test('plays from the keyboard and by tapping the selected card again', async ({ 
   await waitForNextRound(page, 3)
 })
 
+test('settings change the table immediately and persist', async ({ page }) => {
+  await enterBeginnerTable(page)
+  await page.getByRole('button', { name: 'Open settings' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await expect(dialog).toBeVisible()
+  // Click the visible labels, as a player would; the inputs underneath carry the state.
+  await dialog.getByText('1 · 11 · 12 · 13').click()
+  await dialog.getByText('Fast', { exact: true }).click()
+  await dialog.getByText('Counting aids').click()
+  await expect(dialog.getByRole('radio', { name: '1 · 11 · 12 · 13' })).toBeChecked()
+  await expect(dialog.getByRole('radio', { name: 'Fast' })).toBeChecked()
+  await expect(dialog.getByRole('switch', { name: /Counting aids/ })).not.toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Open settings' })).toBeFocused()
+
+  // Numbers instead of faces, and no counting aids on the table.
+  await expect(page.getByRole('button', { name: /^Bid 13 of spades/ })).toBeVisible()
+  await expect(page.getByRole('img', { name: /^Bot's remaining cards:/ })).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Prize cards' })).toHaveCount(0)
+  await expect(page.getByText('The table is clear')).toBeVisible()
+
+  // Fast mode halves both the reveal beats and the card animations.
+  await expect(page.locator('main.game-shell')).toHaveAttribute('style', /--motion-scale: 0\.5/)
+  // Focus is on the settings button after the dialog closed; K then Enter must still play the card.
+  await page.keyboard.press('k')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.bid-slot.human .card-corner')).toHaveText('13')
+  await waitForNextRound(page, 2)
+
+  await page.reload()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.getByRole('button', { name: /^Bid 12 of spades/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Open settings' }).click()
+  await expect(page.getByRole('radio', { name: 'Fast' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: /Counting aids/ })).not.toBeChecked()
+})
+
 test('resumes after a reload and confirms before forfeiting', async ({ page }) => {
   await enterBeginnerTable(page)
   for (const [index, key] of ['3', '9'].entries()) {

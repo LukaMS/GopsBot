@@ -1,4 +1,5 @@
-import { rankLabel, type Rank } from '../game/engine'
+import type { Rank } from '../game/engine'
+import { useRankLabel } from './cardLabels'
 
 export type Suit = 'diamond' | 'spade' | 'club'
 
@@ -20,6 +21,7 @@ interface PlayingCardProps {
 
 export function PlayingCard({ rank, suit, selected = false, disabled = false, onClick, compact = false, className = '' }: PlayingCardProps) {
   const { symbol, name } = SUITS[suit]
+  const rankLabel = useRankLabel()
   const label = `${rankLabel(rank)} of ${name}`
   const classes = ['playing-card', suit, selected && 'selected', compact && 'compact', className].filter(Boolean).join(' ')
   const content = (
@@ -38,6 +40,7 @@ export function PlayingCard({ rank, suit, selected = false, disabled = false, on
         aria-pressed={selected}
         disabled={disabled}
         onClick={onClick}
+        data-rank={rank}
       >
         {content}
       </button>

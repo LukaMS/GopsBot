@@ -1,4 +1,5 @@
-import { RANKS, rankLabel, type Rank } from '../game/engine'
+import { RANKS, type Rank } from '../game/engine'
+import { useRankLabel } from './cardLabels'
 import type { PrizeStatus } from '../game/table'
 
 interface BotHandProps {
@@ -9,6 +10,7 @@ interface BotHandProps {
 
 /** The bot's thirteen bids in fixed rank order: played cards are public, so they fade to outlines. */
 export function BotHand({ remaining, justPlayed = null }: BotHandProps) {
+  const rankLabel = useRankLabel()
   const held = new Set(remaining)
   const summary = remaining.length ? remaining.map(rankLabel).join(', ') : 'none'
   return (
@@ -41,6 +43,7 @@ interface PrizeStripProps {
 
 /** All thirteen prizes in rank order, coloured by who took them. */
 export function PrizeStrip({ statuses }: PrizeStripProps) {
+  const rankLabel = useRankLabel()
   const upcoming = RANKS.filter((rank) => statuses.get(rank) === 'upcoming')
   const upcomingPoints = upcoming.reduce((sum, rank) => sum + rank, 0)
   return (

@@ -109,7 +109,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [x] **3.7 [M]** Persist the in-progress match to localStorage and offer "Resume match" on load. Confirm before leaving mid-match. Count abandoned matches as forfeits in stats (or track them separately). ✅ Auto-saved every round (seed + bids, replayed through the engine); leaving pauses, starting a new match asks first, forfeits count as losses.
 - [x] **3.8 [S]** Tutorial modal: Escape to close, focus trap, restore focus. Replace `window.confirm` with a styled dialog.
 - [x] **3.9 [S]** Add a small randomized "thinking" delay (250–700 ms, scaled by tier) so the bot doesn't feel instant or mechanical.
-- [ ] **3.10 [M]** Settings panel: animation speed, sound on/off, card labels (A/J/Q/K vs 1/11/12/13), tap-to-play, show helpers.
+- [x] **3.10 [M]** Settings panel: animation speed, sound on/off, card labels (A/J/Q/K vs 1/11/12/13), tap-to-play, show helpers. ✅ Reveal speed (relaxed/normal/fast, scales timers and CSS), card labels, tap-again, counting aids. **Sound toggle deferred to 4.3** (no sound exists yet).
 
 ### Phase 4 — Styling polish
 - [ ] **4.1 [M]** Give each tier a persona: name, small avatar or crest, accent colour, and a one-line style ("Mirrors the prize", "Hoards Kings", "Plays the equilibrium"). Use it on the cards, in-game header and results. This reinforces the difference the new engines create.

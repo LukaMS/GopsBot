@@ -1,4 +1,4 @@
-import { applyBidPair, startMatch, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
+import { applyBidPair, startMatch, type CardLabelStyle, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
 
 const STORAGE_KEY = 'gops.player-data.v1'
 const MATCH_KEY = 'gops.match-in-progress.v1'
@@ -17,9 +17,17 @@ export interface MatchSummary {
   readonly forfeit?: boolean
 }
 
+export type RevealSpeed = 'relaxed' | 'normal' | 'fast'
+
 export interface Settings {
   /** Tapping the already-selected card plays it. */
   readonly tapToPlay: boolean
+  /** How long each round's reveal lingers. */
+  readonly revealSpeed: RevealSpeed
+  /** Print cards as A, J, Q, K or as their point values 1-13. */
+  readonly cardLabels: CardLabelStyle
+  /** Show the bot-hand tracker, prize strip and points-in-play counter. Off means tracking cards yourself. */
+  readonly countingAids: boolean
 }
 
 export interface PlayerData {
@@ -30,13 +38,13 @@ export interface PlayerData {
   readonly matches: readonly MatchSummary[]
 }
 
-const defaultSettings: Settings = { tapToPlay: true }
+export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true }
 
 const defaults: PlayerData = {
   schemaVersion: SCHEMA_VERSION,
   preferredDifficulty: 'casual',
   tutorialSeen: false,
-  settings: defaultSettings,
+  settings: DEFAULT_SETTINGS,
   matches: [],
 }
 
@@ -46,7 +54,12 @@ function isDifficulty(value: unknown): value is Difficulty {
 
 function parseSettings(value: unknown): Settings {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Settings>
-  return { tapToPlay: typeof raw.tapToPlay === 'boolean' ? raw.tapToPlay : defaultSettings.tapToPlay }
+  return {
+    tapToPlay: typeof raw.tapToPlay === 'boolean' ? raw.tapToPlay : DEFAULT_SETTINGS.tapToPlay,
+    revealSpeed: raw.revealSpeed === 'relaxed' || raw.revealSpeed === 'fast' || raw.revealSpeed === 'normal' ? raw.revealSpeed : DEFAULT_SETTINGS.revealSpeed,
+    cardLabels: raw.cardLabels === 'numbers' || raw.cardLabels === 'faces' ? raw.cardLabels : DEFAULT_SETTINGS.cardLabels,
+    countingAids: typeof raw.countingAids === 'boolean' ? raw.countingAids : DEFAULT_SETTINGS.countingAids,
+  }
 }
 
 export function loadPlayerData(): PlayerData {
