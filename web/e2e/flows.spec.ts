@@ -119,3 +119,16 @@ test('resumes after a reload and confirms before forfeiting', async ({ page }) =
   await expect(banner).toBeHidden()
   await expect(page.locator('.record-grid')).toContainText('Losses1incl. 1 forfeit')
 })
+
+test('serves the icons and a small share image at an absolute URL', async ({ page, request }) => {
+  await page.goto('/')
+  const image = await page.locator('meta[property="og:image"]').getAttribute('content')
+  expect(image).toMatch(/^https:\/\/lukams\.github\.io\/GopsBot\//)
+  const share = await request.get(`/${image!.split('/').pop()}`)
+  expect(share.ok()).toBe(true)
+  expect((await share.body()).length).toBeLessThan(300 * 1024)
+
+  const icons = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll((links) => links.map((link) => (link as HTMLLinkElement).href))
+  expect(icons).toHaveLength(3)
+  for (const icon of icons) expect((await request.get(icon)).ok(), icon).toBe(true)
+})

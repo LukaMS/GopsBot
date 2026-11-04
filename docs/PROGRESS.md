@@ -4,7 +4,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3.
+- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4.
 - **In progress:** **1.6**. The 13-card value-iteration run (`training/configs/value-deck13.yaml`, run dir `training/runs/value-deck13/`) runs in the background. When it stops, `summary.json` records why. Then run the league on `best.pt` against the v1 baseline, write the report, and tick 1.6 (see the 1.6 log entry). While it runs, do the UI tasks from Phases 4 and 5.
 - See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -359,6 +359,20 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - the e2e settings flow checks the switch starts off and persists after a reload.
   - 37 unit tests and 8 e2e pass.
 - **Not verified:** how the sounds actually *sound* (headless, no speakers here) and real iOS Safari. A quick listen on a phone is worth doing.
+
+### 4.4 Share image and icons (done while the 1.6 run trains)
+- **Share image:** `web/public/og.png` (2.4 MB, 1730×909) is replaced by `og.jpg` (157 KB, 1200×630, quality 0.9). It's cropped by 1 px of height to reach exactly 1200:630, so the picture isn't squeezed.
+  - Nothing else referenced `og.png`.
+  - No image library is installed, so Chromium did the work: a canvas `drawImage` with high-quality smoothing, then `toDataURL('image/jpeg', q)`. Playwright is already a dev dependency, so nothing new was added.
+- **`index.html`:** `og:image` is now the absolute `https://lukams.github.io/GopsBot/og.jpg`, with `og:url`, `og:image:width`/`height` and `og:image:alt` added. The URL is hard-coded, so it needs updating if the site ever moves.
+- **Icons:** a paper card with a `--red` diamond on `--felt`.
+  - `favicon.svg` is the source, with `favicon-32.png` as the fallback.
+  - `apple-touch-icon.png` is 180×180 and full-bleed, because iOS rounds the corners itself and shows transparency as black.
+  - Vite adds the base path to the `href`s: a `BASE_PATH=/GopsBot/` build produced `/GopsBot/favicon.svg` and so on.
+- **Tests:** a new e2e test checks that `og:image` is absolute, the image is under 300 KB, and all three icons are served. 37 unit tests and 10 e2e pass (5 tests, on desktop and phone).
+- **Checked by eye:** the share image, and the icons at 16 and 32 px on light and dark tab strips and at 180 px with rounded corners.
+- **Gotcha:** in Git Bash, `BASE_PATH=/GopsBot/ npx vite build` turns the value into `/Program Files/Git/GopsBot/`. Set `MSYS_NO_PATHCONV=1` for that command. CI runs on Linux and isn't affected.
+- **Not verified:** a real scraper reading the live page, since that needs a push. After the next deploy, check the link in a preview tool such as opengraph.xyz. Also not checked: the icon on a real iOS home screen.
 
 ## Working notes for future sessions
 
