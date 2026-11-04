@@ -45,6 +45,27 @@ def deal_seeds(random: np.random.Generator, games: int) -> np.ndarray:
     return np.asarray([int(random.integers(0, 2**32, dtype=np.uint64)) for _ in range(games)], dtype=np.uint64)
 
 
+REWARD_KINDS = ("win_loss", "margin", "mixed")
+MIXED_MARGIN_WEIGHT = 0.1
+
+
+def shape_reward(margin: np.ndarray, maximum_score: int, kind: str = "margin") -> np.ndarray:
+    """Turn final score margins into rewards.
+
+    - ``margin``: margin / maximum score, in [-1, 1] (the original reward);
+    - ``win_loss``: +1 win, 0 draw, -1 loss, which is how players judge a bot;
+    - ``mixed``: win_loss + 0.1 * margin, so a sure win still prefers a bigger margin.
+    """
+    if kind not in REWARD_KINDS:
+        raise ValueError(f"Unknown reward kind '{kind}'; expected one of {', '.join(REWARD_KINDS)}")
+    margin = np.asarray(margin)
+    normalized = margin / float(maximum_score)
+    if kind == "margin":
+        return normalized
+    outcome = np.sign(margin).astype(np.float64)
+    return outcome if kind == "win_loss" else outcome + MIXED_MARGIN_WEIGHT * normalized
+
+
 @dataclass(frozen=True)
 class BatchState:
     """Read-only per-game state that heuristic agents bid from. Arrays have one row per game."""
@@ -166,14 +187,14 @@ class VectorGOPSEnvironment:
             self.unrevealed_prizes[rows, self.current_prize - 1] = False
         return self.view()
 
-    def reward(self, players: int | np.ndarray) -> np.ndarray:
-        """Final score margin from ``players``' seat divided by the maximum score; zero before the game ends."""
+    def reward(self, players: int | np.ndarray, kind: str = "margin") -> np.ndarray:
+        """Final reward from ``players``' seat (see ``shape_reward``); zero before the game ends."""
         self._require_reset()
         if not self.complete:
             return np.zeros(self.num_envs, dtype=np.float64)
         seats = self._seats(players)
         margin = self.scores[self._rows, seats] - self.scores[self._rows, 1 - seats]
-        return margin / float(self.maximum_score)
+        return shape_reward(margin, self.maximum_score, kind)
 
     def _require_reset(self) -> None:
         if not self._ready:

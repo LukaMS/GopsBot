@@ -70,7 +70,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 ### Phase 1 — Training pipeline upgrades
 - [x] **1.1 [M]** Vectorize the environment (NumPy batched state arrays instead of per-game frozen dataclasses). Keep `GOPSEnvironment` as the reference and add a parity test on random games plus the seed-42 fixture. *Done when:* games/sec is up ≥ 20× over the current env. ✅ `VectorGOPSEnvironment` is 60–95× faster (≈ 1.5k → 100–150k games/s). The arena, league and PPO rollouts use it, and the heuristics are vectorized. The full release league takes 7 s instead of 278 s. PPO rollouts are now bound by the network at ≈ 14k games/s (12× faster).
-- [ ] **1.2 [S]** Make the reward configurable: `win_loss` (+1/0/−1), `margin` (current), or `win_loss + 0.1·margin`. Default to the mix.
+- [x] **1.2 [S]** Make the reward configurable: `win_loss` (+1/0/−1), `margin` (current), or `win_loss + 0.1·margin`. Default to the mix. ✅ `reward:` in the config (`mixed` is the default). `metrics.jsonl` now logs `scoreRate`/`meanMargin`. After 51k games all three rewards are within 12 Elo of each other, and all beat v1 Expert.
 - [ ] **1.3 [M]** Opponent league:
   - prioritized fictitious self-play (sample historical snapshots in proportion to how often they beat the learner);
   - about 15–20% of games against heuristic bots (match-prize, noisy-match, pot-aware) so the bot learns to punish human-like play;
@@ -148,11 +148,11 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
 ## 5. Execution order
-**Done:** 0.1, 0.2, 1.1, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
+**Done:** 0.1, 0.2, 1.1, 1.2, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
 
 **Remaining, in order.** `/next` takes the first unchecked item in this list.
 1. ~~**1.1** Vectorized environment~~ ✅
-2. **1.2** Configurable reward
+2. ~~**1.2** Configurable reward~~ ✅
 3. **1.3** Opponent league (PFSP + heuristic opponents)
 4. **1.4** LR/entropy schedules + GAE
 5. **1.5** Observation v2 (Python **and** TS, with a shared fixture)

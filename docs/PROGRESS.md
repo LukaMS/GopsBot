@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 1.1, 3.1–3.10 (all of Phase 3).
-- **Next:** **1.2**, the configurable reward. See §5 of the plan for the full order.
+- **Done:** 0.1, 0.2, 1.1, 1.2, 3.1–3.10 (all of Phase 3).
+- **Next:** **1.3**, the opponent league (PFSP plus heuristic opponents). See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -15,6 +15,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - Beginner is indistinguishable from random (+1 Elo, 0.51 head-to-head).
   - Lowering the sampling temperature doesn't help.
   - Any new model must beat this report.
+- **Even short training now beats v1.** 200 updates × 256 games (51k games, about 50 s on CPU) give policies at about +410 Elo. They beat v1 Expert 0.63–0.72 and edge out `match-prize` (0.51–0.57). See the 1.2 entry.
 - **Targets for the retrained policy (1.6):** ≥ 0.75 vs `match-prize`, ≥ 0.95 vs `random`, ≥ 0.85 vs old Expert.
 - **Env speed:** the reference env runs about 1.5k games/s on this CPU. `VectorGOPSEnvironment` (1.1) runs 100–150k games/s (`python -m training.gops_rl bench-env`).
   - The full 11-agent, 3,000-game release league now takes **7 s** (it was 278 s).
@@ -74,6 +75,21 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - The first rollout step's observations equal the old rollout's for the same RNG seed.
 - **Speed:** 60–95× for the env alone. The release league takes 7 s instead of 278 s. Rollouts run at 1.2k → 14k games/s.
 - **For 1.6:** speeding up rollouts further means trimming torch overhead (`Categorical` construction, thread count), not env work.
+
+### 1.2 Configurable reward
+- **`vector_env.shape_reward(margin, maximum, kind)`** and `VectorGOPSEnvironment.reward(players, kind="margin")` support three kinds:
+  - `margin`: margin ÷ maximum score, the old reward and still the env default;
+  - `win_loss`: +1/0/−1;
+  - `mixed`: `win_loss` + 0.1·`margin`.
+- **`PPOConfig.reward`** defaults to `mixed` and is validated in `__post_init__`. It's set explicitly in `ppo.yaml` and `smoke.yaml`, and stored in `run.json` and in each checkpoint's config.
+- **Reward-independent metrics:** `metrics.jsonl` now logs `scoreRate` (the learner's win = 1, draw = ½ rate in the rollout) and `meanMargin`, and the console prints `score=`. `meanReturn` depends on the reward kind, so compare runs on these instead.
+- **Tests:** `training/tests/test_rewards.py` covers each kind, both seats, config validation, and rollout returns. The smoke test checks that `run.json` and `metrics.jsonl` record the reward and score rate.
+- **Reward A/B** (one seed each, v1 hyperparameters otherwise, 2,000-game league):
+  - **40 updates × 256 games (10k):** `margin` learns fastest (+327) against `mixed` (+231) and `win_loss` (+226). The win/loss signal is sparser early on.
+  - **200 updates × 256 games (51k):** `margin` +419, `mixed` +416, `win_loss` +407 (CIs about ±8). `mixed` vs `margin` is 0.49 head to head.
+  - Against v1 Expert: `margin` 0.63, `mixed` 0.71, `win_loss` 0.72. Against `match-prize`: 0.53, 0.57 and 0.51.
+  - **Takeaway:** keep `mixed`. `margin` gets a head start, but the gap disappears within about 50k games. The win/loss-weighted rewards win more often against Expert at a similar margin.
+  - **For 1.6:** to settle the reward, run a two-seed A/B at full scale. These runs used a single seed.
 
 ## Working notes for future sessions
 

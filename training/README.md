@@ -1,6 +1,6 @@
 # Training and releasing policies
 
-The trainer uses a shared actor-critic policy, masked discrete-action PPO, and an opponent league containing the current policy plus archived snapshots. The learning agent is randomly assigned a seat for every game. Rewards are the final normalized score difference, with no hand-written strategic shaping.
+The trainer uses a shared actor-critic policy, masked discrete-action PPO, and an opponent league containing the current policy plus archived snapshots. The learning agent is randomly assigned a seat for every game. The only reward comes at the end of the game, with no hand-written strategic shaping. Choose it with `reward` in the config: `win_loss` (+1/0/−1), `margin` (score difference ÷ maximum score), or `mixed` (`win_loss` + 0.1·`margin`, the default). `metrics.jsonl` logs the learner's `scoreRate` and `meanMargin` for every update, so runs with different rewards stay comparable.
 
 ## Local workflow
 

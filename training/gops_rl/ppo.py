@@ -14,7 +14,7 @@ import torch
 import yaml
 
 from .model import ActorCritic
-from .vector_env import VectorGOPSEnvironment, deal_seeds
+from .vector_env import REWARD_KINDS, VectorGOPSEnvironment, deal_seeds
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,12 @@ class PPOConfig:
     historical_opponent_probability: float = 0.20
     snapshot_interval: int = 5
     tier_updates: tuple[int, ...] = (5, 15, 35, 80)
+    # Final reward: "win_loss" (+1/0/-1), "margin" (score margin / maximum score) or "mixed" (win_loss + 0.1 * margin).
+    reward: str = "mixed"
+
+    def __post_init__(self) -> None:
+        if self.reward not in REWARD_KINDS:
+            raise ValueError(f"reward must be one of {', '.join(REWARD_KINDS)}, got '{self.reward}'")
 
     @classmethod
     def from_yaml(cls, path: Path) -> "PPOConfig":
@@ -51,6 +57,9 @@ class Rollout:
     old_log_probabilities: torch.Tensor
     returns: torch.Tensor
     old_values: torch.Tensor
+    # Reward-independent progress signals: learner score rate (win = 1, draw = 0.5) and mean point margin.
+    score_rate: float = 0.5
+    mean_margin: float = 0.0
 
 
 def resolve_device(requested: str) -> torch.device:
@@ -132,8 +141,9 @@ def collect_rollout(
         log_probabilities_by_step.append(log_probabilities.cpu())
         values_by_step.append(values.cpu())
 
-    final_rewards = torch.as_tensor(environment.reward(learner_seats), dtype=torch.float32)
+    final_rewards = torch.as_tensor(environment.reward(learner_seats, config.reward), dtype=torch.float32)
     returns = final_rewards.unsqueeze(0).expand(config.deck_size, -1).reshape(-1)
+    margins = environment.reward(learner_seats, "margin") * environment.maximum_score
     return Rollout(
         observations=torch.stack(observations_by_step).reshape(-1, 56),
         legal_masks=torch.stack(masks_by_step).reshape(-1, 13),
@@ -141,6 +151,8 @@ def collect_rollout(
         old_log_probabilities=torch.stack(log_probabilities_by_step).reshape(-1),
         returns=returns,
         old_values=torch.stack(values_by_step).reshape(-1),
+        score_rate=float(np.mean((np.sign(margins) + 1) / 2)),
+        mean_margin=float(np.mean(margins)),
     )
 
 
@@ -188,6 +200,8 @@ def ppo_update(
                 "valueLoss": float(value_loss.detach().cpu()),
                 "entropy": float(entropy.detach().cpu()),
                 "meanReturn": float(rollout.returns.mean()),
+                "scoreRate": rollout.score_rate,
+                "meanMargin": rollout.mean_margin,
             }
     return latest
 
@@ -260,7 +274,7 @@ def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resu
 
         if update == 1 or update % 5 == 0 or update == config.updates:
             print(
-                f"update={update:04d} return={metrics['meanReturn']:+.3f} "
+                f"update={update:04d} return={metrics['meanReturn']:+.3f} score={metrics['scoreRate']:.3f} "
                 f"entropy={metrics['entropy']:.3f} loss={metrics['loss']:.3f}",
                 flush=True,
             )

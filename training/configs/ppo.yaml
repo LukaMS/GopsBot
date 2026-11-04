@@ -13,3 +13,4 @@ max_grad_norm: 0.5
 historical_opponent_probability: 0.20
 snapshot_interval: 5
 tier_updates: [5, 30, 40, 160]
+reward: mixed
