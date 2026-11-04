@@ -56,3 +56,10 @@ export function scoresBeforeLastRound(state: MatchState): { humanScore: number; 
   const previous = state.history.at(-2)
   return { humanScore: previous?.humanScore ?? 0, botScore: previous?.botScore ?? 0 }
 }
+
+/** The prizes in the carried pot: those of the trailing run of tied rounds, oldest first. */
+export function carriedPrizes(history: readonly RoundResult[]): Rank[] {
+  let start = history.length
+  while (start > 0 && history[start - 1].winner === 'tie') start -= 1
+  return history.slice(start).map((round) => round.prize)
+}

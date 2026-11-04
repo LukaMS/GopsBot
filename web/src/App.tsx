@@ -3,6 +3,7 @@ import { BotClient } from './bot/client'
 import type { ModelEntry, ModelManifest } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { usePrefersReducedMotion, useTicker } from './components/motion'
 import { PlayingCard } from './components/PlayingCard'
 import { SettingsDialog } from './components/SettingsDialog'
 import { BotHand, PrizeStrip } from './components/TableInfo'
@@ -26,7 +27,7 @@ import {
   type SavedMatch,
   type Settings,
 } from './game/storage'
-import { matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
+import { carriedPrizes, matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
 
 type Screen = 'home' | 'game' | 'results'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
@@ -93,6 +94,11 @@ function SettingsIcon() {
   )
 }
 
+/** A score that ticks up to its new value while the pot is swept to the winner. */
+function ScoreFigure({ value, animate, scale }: { readonly value: number; readonly animate: boolean; readonly scale: number }) {
+  return <strong>{useTicker(value, animate, 550 * scale, 400 * scale)}</strong>
+}
+
 function AppMark() {
   return <span className="app-mark" aria-hidden="true"><span>G</span></span>
 }
@@ -110,6 +116,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null)
   const [thinking, setThinking] = useState(false)
   const [reveal, setReveal] = useState<Reveal | null>(null)
+  const reducedMotion = usePrefersReducedMotion()
   const [lastInferenceMs, setLastInferenceMs] = useState<number | null>(null)
   /** Below 920 px the ledger is a bottom sheet; this tracks whether it is open. */
   const [ledgerOpen, setLedgerOpen] = useState(false)
@@ -374,12 +381,18 @@ export function App() {
     const left = pointsInPlay(shownScores.humanScore, shownScores.botScore)
     const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore)
     const outcome = result?.winner ?? null
+    // The pot's earlier tied prizes; during a reveal the round being revealed isn't carried yet.
+    const carryStack = carriedPrizes(result ? match.history.slice(0, -1) : match.history)
+    const motionScale = REVEAL_SCALE[settings.revealSpeed]
+    const tickScores = settling && !reducedMotion
+    const scoreDelta = (side: 'human' | 'bot') =>
+      settling && result?.winner === side ? <em key={`d-${result.round}`} className="score-delta" aria-hidden="true">+{result.awarded}</em> : null
     const bidClass = (side: 'human' | 'bot') => (settling && outcome ? (outcome === 'tie' ? 'tie' : outcome === side ? 'win' : 'lose') : '')
     // On phones the hand wraps into two balanced rows once it holds more than seven cards.
     const handCount = match.remainingHumanBids.length
     const handRow = handCount > 7 ? Math.ceil(handCount / 2) : Math.max(1, handCount)
     return withLabels(
-      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} style={{ '--motion-scale': REVEAL_SCALE[settings.revealSpeed] } as React.CSSProperties}>
+      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
         <header className="game-topbar">
           <button className="brand-button" type="button" onClick={returnHome} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
           <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
@@ -402,13 +415,13 @@ export function App() {
         </header>
 
         <section className="score-ribbon" aria-label="Score">
-          <div><span>You</span><strong>{shownScores.humanScore}</strong></div>
+          <div><span>You</span><ScoreFigure value={shownScores.humanScore} animate={tickScores} scale={motionScale} />{scoreDelta('human')}</div>
           {settings.countingAids ? (
             <p className={`table-status ${outlook}`}>{outlook === 'open' ? `${left} pts still in play` : OUTLOOK_COPY[outlook]}</p>
           ) : (
             <p className="table-status">{shownCarry > 0 ? `${shownCarry} pts carried` : 'The table is clear'}</p>
           )}
-          <div className="bot-score"><strong>{shownScores.botScore}</strong><span>Bot</span></div>
+          <div className="bot-score"><ScoreFigure value={shownScores.botScore} animate={tickScores} scale={motionScale} /><span>Bot</span>{scoreDelta('bot')}</div>
         </section>
 
         <div className="game-layout">
@@ -459,7 +472,16 @@ export function App() {
                 )}
                 <div className={`prize-card-wrap ${settling && outcome ? `sweep-${outcome}` : ''}`}>
                   <p className="eyebrow">{shownCarry ? `Pot worth ${shownCarry + shownPrize}` : 'Current prize'}</p>
-                  <PlayingCard key={`p-${shownRound}`} rank={shownPrize} suit="diamond" className="deal-in" />
+                  <div className="prize-stack">
+                    {carryStack.length > 0 && (
+                      <div className="carry-stack" aria-hidden="true">
+                        {carryStack.map((prize, index) => (
+                          <span key={prize} className="carry-card" style={{ '--stack': Math.min(carryStack.length - index, 4) } as React.CSSProperties}>{label(prize)}</span>
+                        ))}
+                      </div>
+                    )}
+                    <PlayingCard key={`p-${shownRound}`} rank={shownPrize} suit="diamond" className="deal-in" />
+                  </div>
                   {shownCarry > 0 && <span className="carry-badge">+{shownCarry} carried</span>}
                 </div>
                 {result && (

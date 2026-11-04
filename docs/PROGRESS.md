@@ -4,7 +4,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3).
+- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2.
 - **In progress:** **1.6**. The 13-card value-iteration run (`training/configs/value-deck13.yaml`, run dir `training/runs/value-deck13/`) runs in the background. When it stops, `summary.json` records why. Then run the league on `best.pt` against the v1 baseline, write the report, and tick 1.6 (see the 1.6 log entry). While it runs, do the UI tasks from Phases 4 and 5.
 - See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -315,6 +315,25 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - wait for the run to stop;
   - run `league --games 3000` with `search:training/runs/value-deck13/best.pt` against the v1 release and the heuristics, and write `training/reports/league-value-deck13/`;
   - compare against `league-release-v1`, record the numbers here, and tick 1.6 with a note on which targets were met.
+
+### 4.2 Motion pass (done while the 1.6 run trains)
+- **Card flip:** bid cards and each new prize now arrive *face down* and turn over.
+  - The back is a `::after` overlay (the tutorial's `.card-back` stripes). It hides at the half-turn (70% of the keyframes), when the card is edge-on: `rotateY(90deg)`, then `-90deg` back to 0. So no 3-D `preserve-3d` layering is needed.
+  - Bids take 0.62 s × reveal speed, inside the 750 ms flip beat; the prize takes 0.6 s.
+- **Carry stack:**
+  - `carriedPrizes(history)` in `table.ts` returns the prizes of the trailing tied rounds, which add up to `carriedPot` (unit test).
+  - They fan out behind the current prize as small cards showing their rank (`.carry-card`, rotated about the bottom edge, newest nearest, capped at 4 steps). A newly carried card slides out from under the prize (`stack-in`).
+  - During a reveal the round being revealed isn't in the stack yet.
+- **Pot sweep:** the sweep now moves `.prize-stack` (the prize plus the carried cards, which gather into it) toward the winner, instead of just the prize card.
+- **Score ticker:** `useTicker` in `components/motion.ts` counts from the settled score to the new one with a cubic ease-out (0.4 s delay, 0.55 s × reveal speed), and a `+N` floats up beside the winner's score.
+  - It only animates during the settle beat. When the beat ends or is skipped it snaps to the value, so e2e reads of `.score-ribbon strong` see final numbers.
+  - `usePrefersReducedMotion` follows the media query live.
+  - Scores use `tabular-nums` so the digits don't jitter.
+- **Reduced motion:** the global rule now also sets `animation-delay: 0s`. Otherwise a swept prize would wait 0.4 s and then vanish. The ticker is off, so everything lands at its end state at once (checked in a `reducedMotion: 'reduce'` screenshot).
+- **Phone:** bid slots sit above the carry stack (`z-index`), and the fan is tighter (`--fan: -5deg`). Carried-card ranks are 0.72 rem and the +N is 0.8 rem, both ≥ 0.7 rem.
+- **Gotcha:** writing `'\2666'` through a Python patch script produced an octal escape ("¶6"). Put literal glyphs (♦) in CSS.
+- **Screenshots** at 1366×860 and 390×844 (including reduced motion). The script installs Playwright's fake clock, then `pauseAt`, so the reveal beats wait. It pauses only the CSS animations under the element being shown (`document.getAnimations()` + `currentTime`) and finishes the rest. Note that `clock.install()` alone keeps time flowing.
+- **Tests:** `src/test/motion.test.tsx` (5: snap without animation, count after the delay, snap when cut short, media-query tracking, no `matchMedia`) and the `carriedPrizes` test. 34 unit tests and 8 e2e pass.
 
 ## Working notes for future sessions
 

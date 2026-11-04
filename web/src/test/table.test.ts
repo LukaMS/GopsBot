@@ -1,5 +1,5 @@
 import { applyBidPair, startMatch, type Rank } from '../game/engine'
-import { matchOutlook, pointsInPlay, prizeStatuses, scoresBeforeLastRound, TOTAL_POINTS } from '../game/table'
+import { carriedPrizes, matchOutlook, pointsInPlay, prizeStatuses, scoresBeforeLastRound, TOTAL_POINTS } from '../game/table'
 
 function play(seed: number, bids: ReadonlyArray<[Rank, Rank]>) {
   return bids.reduce((state, [human, bot]) => applyBidPair(state, human, bot), startMatch(seed))
@@ -30,6 +30,16 @@ describe('table information', () => {
     for (let rank = 1; rank <= 13; rank += 1) state = applyBidPair(state, rank, rank)
     const statuses = prizeStatuses(state.history, null, true)
     expect([...statuses.values()].every((status) => status === 'unclaimed')).toBe(true)
+  })
+
+  it('lists the prizes in the carried pot, oldest first', () => {
+    // seed 42 deals 3, 12, 1, ...
+    expect(carriedPrizes(startMatch(42).history)).toEqual([])
+    const twoTies = play(42, [[5, 5], [9, 9]])
+    expect(carriedPrizes(twoTies.history)).toEqual([3, 12])
+    expect(carriedPrizes(twoTies.history).reduce((sum, prize) => sum + prize, 0)).toBe(twoTies.carriedPot)
+    expect(carriedPrizes(play(42, [[5, 5], [9, 9], [2, 1]]).history)).toEqual([])
+    expect(carriedPrizes(play(42, [[5, 4], [9, 9]]).history)).toEqual([12])
   })
 
   it('counts every point not yet awarded as in play', () => {
