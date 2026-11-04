@@ -71,10 +71,11 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 ### Phase 1 — Training pipeline upgrades
 - [x] **1.1 [M]** Vectorize the environment (NumPy batched state arrays instead of per-game frozen dataclasses). Keep `GOPSEnvironment` as the reference and add a parity test on random games plus the seed-42 fixture. *Done when:* games/sec is up ≥ 20× over the current env. ✅ `VectorGOPSEnvironment` is 60–95× faster (≈ 1.5k → 100–150k games/s). The arena, league and PPO rollouts use it, and the heuristics are vectorized. The full release league takes 7 s instead of 278 s. PPO rollouts are now bound by the network at ≈ 14k games/s (12× faster).
 - [x] **1.2 [S]** Make the reward configurable: `win_loss` (+1/0/−1), `margin` (current), or `win_loss + 0.1·margin`. Default to the mix. ✅ `reward:` in the config (`mixed` is the default). `metrics.jsonl` now logs `scoreRate`/`meanMargin`. After 51k games all three rewards are within 12 Elo of each other, and all beat v1 Expert.
-- [ ] **1.3 [M]** Opponent league:
+- [x] **1.3 [M]** Opponent league:
   - prioritized fictitious self-play (sample historical snapshots in proportion to how often they beat the learner);
   - about 15–20% of games against heuristic bots (match-prize, noisy-match, pot-aware) so the bot learns to punish human-like play;
   - keep about 50% current-self.
+  ✅ `opponents.py` (`OpponentPool`, `PFSPTracker`). Each rollout mixes 50% self, 17.5% heuristics and 32.5% PFSP snapshots. After 51k games the learner is as strong as plain self-play head to head, but beats `match-prize` 0.68 against 0.56. A/B of the six-heuristic pool deferred to 1.6.
 - [ ] **1.4 [S]** Schedules: linear LR decay, entropy coefficient annealed 0.02 → 0.002, and GAE (γ = 1, λ = 0.95) instead of the raw final-reward baseline.
 - [ ] **1.5 [M]** Observation v2 (version-bumped in Python **and** TS, plus a fixture test): add score difference, remaining prize total, pot ÷ remaining prize total, and "points needed to clinch." Try a ReLU/LayerNorm MLP at 256×3. Shared fixture: `contracts/fixtures/observation-v2.json`.
 - [ ] **1.6 [L]** Scale up: roughly 2k–5k updates × 1,024 games (millions of games). Log to `metrics.jsonl` and run the eval harness every N updates. *Done when:* the new policy scores ≥ 0.75 vs match-prize, ≥ 0.95 vs random, and beats old Expert ≥ 0.85.
@@ -148,12 +149,12 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
 ## 5. Execution order
-**Done:** 0.1, 0.2, 1.1, 1.2, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
+**Done:** 0.1, 0.2, 1.1–1.3, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
 
 **Remaining, in order.** `/next` takes the first unchecked item in this list.
 1. ~~**1.1** Vectorized environment~~ ✅
 2. ~~**1.2** Configurable reward~~ ✅
-3. **1.3** Opponent league (PFSP + heuristic opponents)
+3. ~~**1.3** Opponent league (PFSP + heuristic opponents)~~ ✅
 4. **1.4** LR/entropy schedules + GAE
 5. **1.5** Observation v2 (Python **and** TS, with a shared fixture)
 6. **0.4** Exact solver for small decks. Use it to sanity-check the pipeline before the long run.

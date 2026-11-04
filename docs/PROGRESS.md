@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 1.1, 1.2, 3.1–3.10 (all of Phase 3).
-- **Next:** **1.3**, the opponent league (PFSP plus heuristic opponents). See §5 of the plan for the full order.
+- **Done:** 0.1, 0.2, 1.1–1.3, 3.1–3.10 (all of Phase 3).
+- **Next:** **1.4**, the schedules (LR decay, entropy annealing) and GAE. See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -90,6 +90,30 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - Against v1 Expert: `margin` 0.63, `mixed` 0.71, `win_loss` 0.72. Against `match-prize`: 0.53, 0.57 and 0.51.
   - **Takeaway:** keep `mixed`. `margin` gets a head start, but the gap disappears within about 50k games. The win/loss-weighted rewards win more often against Expert at a similar margin.
   - **For 1.6:** to settle the reward, run a two-seed A/B at full scale. These runs used a single seed.
+
+### 1.3 Opponent league
+- **New `training/gops_rl/opponents.py`:**
+  - `OpponentPool.plan()` splits each rollout into `OpponentGroup`s:
+    - `self` (`self_play_fraction`, 0.5);
+    - `heuristic:<name>` (`heuristic_fraction`, 0.175, split evenly over `heuristic_opponents` = `match-prize`, `noisy-match`, `pot-aware`);
+    - `snapshot:<file>`, the rest. These are `snapshots_per_update` (4) PFSP draws.
+  - Until the first snapshot exists, the snapshot share is played as self-play.
+  - `PFSPTracker` keeps an EMA (0.25) of the learner's score rate against each snapshot. A snapshot's sampling weight is `max((1 − x)^pfsp_exponent, 0.02)`, and unseen snapshots start at x = 0.5. The tracker persists to `<run>/pfsp.json`, so it carries over to `--resume`.
+  - Snapshot models are loaded once and cached.
+- **`ppo.collect_rollout(model, groups | model, …)`:**
+  - Each group gets its own `VectorGOPSEnvironment`. The learner does one forward pass over all groups per round, then each opponent answers its own games.
+  - `Rollout.opponent_results` records `{group: (learner score rate, games)}`. `metrics.jsonl` stores it under `opponents`, and the console prints the self and heuristic rates.
+- **Config:** `historical_opponent_probability` is gone. `from_yaml` raises a clear error if an old config still has it.
+- **Tests:** `training/tests/test_opponents.py` covers split counts, PFSP ordering, the weight floor and persistence, plan shares with and without snapshots, PFSP sampling following recorded results, per-opponent rollout results, and config validation.
+- **A/B** (200 updates × 256 games, mixed reward, 2,000-game league):
+  - **Variants:** the old 1.2 pool (80% self, 20% uniform snapshots) on seeds 1 and 2, run from a worktree of the 1.2 commit; the new league on seeds 1 and 2; and the new league without heuristics on seed 1.
+  - **Elo:** base +440/+422, league +432/+426, no heuristics +413. Head to head the learned bots are all 0.47–0.53, so there's no strength difference at this budget.
+  - **Against the training heuristics:** the league beats `match-prize` 0.69/0.67 (base 0.55/0.57), `match-prize+1` 0.66/0.65 (base 0.59/0.55), and `pot-aware` 0.93.
+  - **Against `hoarder`, which isn't in the pool:** the league is worse, 0.54/0.49 against base 0.76/0.60.
+  - **PFSP without heuristics loses to `match-prize` (0.39).** Training against heuristic opponents is what teaches the bot to punish human-like play.
+  - **All six non-random heuristics in the pool** (seeds 1 and 2): the best Elo, +443/+440, with no heuristic below 0.52 and `aggressor`/`hoarder` at 0.74–0.83. But it does worse against `match-prize` (0.59/0.54) and v1 Expert (0.63/0.61, against 0.71/0.66 for the league). I kept the plan's three-heuristic default.
+  - **For 1.6:** re-run the three-heuristic vs six-heuristic pool A/B at full scale.
+  - **Caveat:** Elo is partly circular here, because the league is mostly heuristics. The non-circular measures are the head-to-heads against the other learned bots and against v1 Expert.
 
 ## Working notes for future sessions
 

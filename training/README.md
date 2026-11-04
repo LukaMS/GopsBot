@@ -1,6 +1,16 @@
 # Training and releasing policies
 
-The trainer uses a shared actor-critic policy, masked discrete-action PPO, and an opponent league containing the current policy plus archived snapshots. The learning agent is randomly assigned a seat for every game. The only reward comes at the end of the game, with no hand-written strategic shaping. Choose it with `reward` in the config: `win_loss` (+1/0/−1), `margin` (score difference ÷ maximum score), or `mixed` (`win_loss` + 0.1·`margin`, the default). `metrics.jsonl` logs the learner's `scoreRate` and `meanMargin` for every update, so runs with different rewards stay comparable.
+The trainer uses a shared actor-critic policy and masked discrete-action PPO. The learning agent is randomly assigned a seat for every game.
+
+Each rollout splits its games across an opponent pool (`opponents.py`):
+
+- `self_play_fraction` (0.5) against the current policy;
+- `heuristic_fraction` (0.175) against `heuristic_opponents` (`match-prize`, `noisy-match`, `pot-aware`), so the learner is trained to punish human-like play;
+- the rest against archived snapshots chosen by prioritized fictitious self-play (PFSP). It makes `snapshots_per_update` draws, weighted by `(1 − learner score rate) ** pfsp_exponent`, with a floor so beaten snapshots still come back now and then. The learner's running score rate against each snapshot is saved to `pfsp.json` in the run directory, so it carries over to `--resume`.
+
+`metrics.jsonl` records the learner's score rate against every opponent group for each update.
+
+The only reward comes at the end of the game, with no hand-written strategic shaping. Choose it with `reward` in the config: `win_loss` (+1/0/−1), `margin` (score difference ÷ maximum score), or `mixed` (`win_loss` + 0.1·`margin`, the default). `metrics.jsonl` logs the learner's `scoreRate` and `meanMargin` for every update, so runs with different rewards stay comparable.
 
 ## Local workflow
 

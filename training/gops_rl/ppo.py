@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-import copy
 import json
 import random
 import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 import torch
 import yaml
 
 from .model import ActorCritic
+from .opponents import ModelOpponent, OpponentGroup, OpponentPool, PFSPTracker
 from .vector_env import REWARD_KINDS, VectorGOPSEnvironment, deal_seeds
 
 
@@ -31,21 +31,39 @@ class PPOConfig:
     value_coefficient: float = 0.5
     entropy_coefficient: float = 0.02
     max_grad_norm: float = 0.5
-    historical_opponent_probability: float = 0.20
     snapshot_interval: int = 5
     tier_updates: tuple[int, ...] = (5, 15, 35, 80)
     # Final reward: "win_loss" (+1/0/-1), "margin" (score margin / maximum score) or "mixed" (win_loss + 0.1 * margin).
     reward: str = "mixed"
+    # Opponent league. Each rollout plays self_play_fraction of its games against the current policy,
+    # heuristic_fraction against heuristic_opponents (split evenly), and the rest against archived
+    # snapshots chosen by PFSP (snapshots_per_update draws, weight (1 - learner score rate) ** pfsp_exponent).
+    # Until the first snapshot exists, the snapshot share is played as self-play.
+    self_play_fraction: float = 0.5
+    heuristic_fraction: float = 0.175
+    heuristic_opponents: tuple[str, ...] = ("match-prize", "noisy-match", "pot-aware")
+    snapshots_per_update: int = 4
+    pfsp_exponent: float = 2.0
 
     def __post_init__(self) -> None:
         if self.reward not in REWARD_KINDS:
             raise ValueError(f"reward must be one of {', '.join(REWARD_KINDS)}, got '{self.reward}'")
+        if not (0 <= self.self_play_fraction <= 1 and 0 <= self.heuristic_fraction <= 1):
+            raise ValueError("self_play_fraction and heuristic_fraction must be between 0 and 1")
+        if self.self_play_fraction + self.heuristic_fraction > 1 + 1e-9:
+            raise ValueError("self_play_fraction + heuristic_fraction must not exceed 1")
 
     @classmethod
     def from_yaml(cls, path: Path) -> "PPOConfig":
         with path.open("r", encoding="utf-8") as handle:
             values = yaml.safe_load(handle)
         values["tier_updates"] = tuple(values.get("tier_updates", cls.tier_updates))
+        values["heuristic_opponents"] = tuple(values.get("heuristic_opponents", cls.heuristic_opponents))
+        if "historical_opponent_probability" in values:
+            raise ValueError(
+                "historical_opponent_probability was replaced by the opponent league in plan 1.3: "
+                "use self_play_fraction, heuristic_fraction and snapshots_per_update"
+            )
         return cls(**values)
 
 
@@ -60,6 +78,8 @@ class Rollout:
     # Reward-independent progress signals: learner score rate (win = 1, draw = 0.5) and mean point margin.
     score_rate: float = 0.5
     mean_margin: float = 0.0
+    # Learner score rate and game count against each opponent group, keyed by group name.
+    opponent_results: dict[str, tuple[float, int]] = field(default_factory=dict)
 
 
 def resolve_device(requested: str) -> torch.device:
@@ -86,26 +106,31 @@ def _git_revision() -> str:
         return "uncommitted"
 
 
-def _load_opponent(path: Path, hidden_size: int, device: torch.device) -> ActorCritic:
-    payload = torch.load(path, map_location=device, weights_only=False)
-    opponent = ActorCritic(hidden_size).to(device)
-    opponent.load_state_dict(payload["model_state"])
-    opponent.eval()
-    return opponent
-
-
 def collect_rollout(
     model: ActorCritic,
-    opponent: ActorCritic,
+    opponents: ActorCritic | Sequence[OpponentGroup],
     config: PPOConfig,
     device: torch.device,
     random_generator: np.random.Generator,
 ) -> Rollout:
-    count = config.episodes_per_update
-    learner_seats = random_generator.integers(0, 2, size=count)
-    opponent_seats = 1 - learner_seats
-    environment = VectorGOPSEnvironment(config.deck_size)
-    environment.reset(deal_seeds(random_generator, count))
+    """Play one batch of games, each group against its own opponent, and record the learner's side.
+
+    ``opponents`` is a list of groups (see ``OpponentPool.plan``) or a single model that plays
+    every game.
+    """
+    if isinstance(opponents, ActorCritic):
+        opponents.eval()
+        opponents = [OpponentGroup("opponent", ModelOpponent(opponents, device, "opponent"), config.episodes_per_update)]
+    groups = list(opponents)
+    environments: list[VectorGOPSEnvironment] = []
+    learner_seats: list[np.ndarray] = []
+    for group in groups:
+        learner_seats.append(random_generator.integers(0, 2, size=group.games))
+        environment = VectorGOPSEnvironment(config.deck_size)
+        environment.reset(deal_seeds(random_generator, group.games))
+        environments.append(environment)
+    pairs = list(zip(environments, learner_seats, strict=True))
+    offsets = np.cumsum([0] + [group.games for group in groups])
 
     observations_by_step: list[torch.Tensor] = []
     masks_by_step: list[torch.Tensor] = []
@@ -114,26 +139,29 @@ def collect_rollout(
     values_by_step: list[torch.Tensor] = []
 
     model.eval()
-    opponent.eval()
     for _ in range(config.deck_size):
-        observation_tensor = torch.as_tensor(environment.observe(learner_seats), device=device)
-        mask_tensor = torch.as_tensor(environment.legal_mask(learner_seats), device=device)
-        opponent_observation_tensor = torch.as_tensor(environment.observe(opponent_seats), device=device)
-        opponent_mask_tensor = torch.as_tensor(environment.legal_mask(opponent_seats), device=device)
+        # One learner forward pass over every group; each opponent then answers its own games.
+        observation_tensor = torch.as_tensor(np.concatenate([env.observe(seats) for env, seats in pairs]), device=device)
+        mask_tensor = torch.as_tensor(np.concatenate([env.legal_mask(seats) for env, seats in pairs]), device=device)
         with torch.no_grad():
             distribution, values = model.distribution(observation_tensor, mask_tensor)
             actions = distribution.sample()
             log_probabilities = distribution.log_prob(actions)
-            opponent_distribution, _ = opponent.distribution(opponent_observation_tensor, opponent_mask_tensor)
-            opponent_actions = opponent_distribution.sample()
-
         learner_bids = actions.cpu().numpy() + 1
-        opponent_bids = opponent_actions.cpu().numpy() + 1
-        learner_first = learner_seats == 0
-        environment.step(
-            np.where(learner_first, learner_bids, opponent_bids),
-            np.where(learner_first, opponent_bids, learner_bids),
-        )
+
+        for index, (group, (environment, seats)) in enumerate(zip(groups, pairs, strict=True)):
+            opponent_seats = 1 - seats
+            opponent_bids = np.asarray(
+                group.agent.choose_batch(
+                    environment.observe(opponent_seats),
+                    environment.legal_mask(opponent_seats),
+                    environment.view(),
+                    opponent_seats,
+                )
+            )
+            own_bids = learner_bids[offsets[index] : offsets[index + 1]]
+            learner_first = seats == 0
+            environment.step(np.where(learner_first, own_bids, opponent_bids), np.where(learner_first, opponent_bids, own_bids))
 
         observations_by_step.append(observation_tensor.cpu())
         masks_by_step.append(mask_tensor.cpu())
@@ -141,9 +169,10 @@ def collect_rollout(
         log_probabilities_by_step.append(log_probabilities.cpu())
         values_by_step.append(values.cpu())
 
-    final_rewards = torch.as_tensor(environment.reward(learner_seats, config.reward), dtype=torch.float32)
-    returns = final_rewards.unsqueeze(0).expand(config.deck_size, -1).reshape(-1)
-    margins = environment.reward(learner_seats, "margin") * environment.maximum_score
+    rewards = np.concatenate([env.reward(seats, config.reward) for env, seats in pairs])
+    margins = [env.reward(seats, "margin") * env.maximum_score for env, seats in pairs]
+    all_margins = np.concatenate(margins)
+    returns = torch.as_tensor(rewards, dtype=torch.float32).unsqueeze(0).expand(config.deck_size, -1).reshape(-1)
     return Rollout(
         observations=torch.stack(observations_by_step).reshape(-1, 56),
         legal_masks=torch.stack(masks_by_step).reshape(-1, 13),
@@ -151,9 +180,16 @@ def collect_rollout(
         old_log_probabilities=torch.stack(log_probabilities_by_step).reshape(-1),
         returns=returns,
         old_values=torch.stack(values_by_step).reshape(-1),
-        score_rate=float(np.mean((np.sign(margins) + 1) / 2)),
-        mean_margin=float(np.mean(margins)),
+        score_rate=_score_rate(all_margins),
+        mean_margin=float(np.mean(all_margins)),
+        opponent_results={
+            group.name: (_score_rate(group_margins), group.games) for group, group_margins in zip(groups, margins, strict=True)
+        },
     )
+
+
+def _score_rate(margins: np.ndarray) -> float:
+    return float(np.mean((np.sign(margins) + 1) / 2))
 
 
 def ppo_update(
@@ -162,12 +198,12 @@ def ppo_update(
     rollout: Rollout,
     config: PPOConfig,
     device: torch.device,
-) -> dict[str, float]:
+) -> dict[str, Any]:
     model.train()
     advantages = rollout.returns - rollout.old_values
     advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
     sample_count = rollout.actions.shape[0]
-    latest: dict[str, float] = {}
+    latest: dict[str, Any] = {}
 
     for _ in range(config.ppo_epochs):
         permutation = torch.randperm(sample_count)
@@ -202,6 +238,9 @@ def ppo_update(
                 "meanReturn": float(rollout.returns.mean()),
                 "scoreRate": rollout.score_rate,
                 "meanMargin": rollout.mean_margin,
+                "opponents": {
+                    name: {"scoreRate": rate, "games": games} for name, (rate, games) in rollout.opponent_results.items()
+                },
             }
     return latest
 
@@ -212,7 +251,7 @@ def save_checkpoint(
     optimizer: torch.optim.Optimizer,
     update: int,
     config: PPOConfig,
-    metrics: dict[str, float],
+    metrics: dict[str, Any],
 ) -> None:
     torch.save(
         {
@@ -254,13 +293,23 @@ def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resu
     }
     (run_dir / "run.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     metrics_path = run_dir / "metrics.jsonl"
-    league: list[Path] = sorted(checkpoints_dir.glob("checkpoint-*.pt"))
+    pool = OpponentPool(
+        hidden_size=config.hidden_size,
+        device=device,
+        self_play_fraction=config.self_play_fraction,
+        heuristic_fraction=config.heuristic_fraction,
+        heuristic_names=config.heuristic_opponents,
+        snapshots_per_update=config.snapshots_per_update,
+        tracker=PFSPTracker(exponent=config.pfsp_exponent, path=run_dir / "pfsp.json"),
+        seed=config.seed,
+    )
+    for snapshot in sorted(checkpoints_dir.glob("checkpoint-*.pt")):
+        pool.add_snapshot(snapshot)
 
     for update in range(starting_update + 1, config.updates + 1):
-        opponent = copy.deepcopy(model).eval()
-        if league and random_generator.random() < config.historical_opponent_probability:
-            opponent = _load_opponent(Path(random_generator.choice(league)), config.hidden_size, device)
-        rollout = collect_rollout(model, opponent, config, device, random_generator)
+        groups = pool.plan(model, config.episodes_per_update, random_generator)
+        rollout = collect_rollout(model, groups, config, device, random_generator)
+        pool.record(rollout.opponent_results)
         metrics = ppo_update(model, optimizer, rollout, config, device)
         metrics["update"] = update
         with metrics_path.open("a", encoding="utf-8") as handle:
@@ -270,12 +319,17 @@ def train(config_path: Path, run_dir: Path, requested_device: str = "auto", resu
         if should_snapshot:
             checkpoint = checkpoints_dir / f"checkpoint-{update:04d}.pt"
             save_checkpoint(checkpoint, model, optimizer, update, config, metrics)
-            league.append(checkpoint)
+            pool.add_snapshot(checkpoint)
 
         if update == 1 or update % 5 == 0 or update == config.updates:
             print(
                 f"update={update:04d} return={metrics['meanReturn']:+.3f} score={metrics['scoreRate']:.3f} "
-                f"entropy={metrics['entropy']:.3f} loss={metrics['loss']:.3f}",
+                f"entropy={metrics['entropy']:.3f} loss={metrics['loss']:.3f} "
+                + " ".join(
+                    f"{name.split(':')[-1]}={result['scoreRate']:.2f}"
+                    for name, result in metrics["opponents"].items()
+                    if not name.startswith("snapshot:")
+                ),
                 flush=True,
             )
 
