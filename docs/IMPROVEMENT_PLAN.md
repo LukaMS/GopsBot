@@ -103,7 +103,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [x] **3.1 [M]** **Equal information.** Show the bot's remaining cards face-up (dim the played ones) and a remaining-prizes strip (dim the revealed ones). Add a "points left in play" counter and a "clinched / can't win" indicator.
 - [x] **3.2 [M]** **Proper reveal sequence.** Keep the round's prize on screen, flip both bid cards together, slide the pot to the winner (or stack it on a tie), then deal the next prize. Make the duration configurable and respect reduced motion. ✅ Two beats (flip 750 ms, settle 1050 ms), tap the table to skip; duration setting moves to 3.10.
 - [x] **3.3 [S]** Add the prize to each ledger row (`R3 · ♦Q · You K vs Bot 9 · +12`).
-- [ ] **3.4 [M]** **Mobile layout.** Show the ledger as a collapsible bottom sheet or drawer below 920 px. Lay out the hand as an overlapped fan or two rows so all 13 cards are visible without scrolling. Raise the minimum text size to 0.7 rem.
+- [x] **3.4 [M]** **Mobile layout.** Show the ledger as a collapsible bottom sheet or drawer below 920 px. Lay out the hand as an overlapped fan or two rows so all 13 cards are visible without scrolling. Raise the minimum text size to 0.7 rem. ✅ Bottom-sheet ledger (toggle, Escape, focus return), balanced two-row hand on phones, 0.7 rem minimum on phones.
 - [ ] **3.5 [S]** Keyboard play: `A 2–9 0/T J Q K` select, `Enter` plays, `Esc` deselects. Add a hint line on desktop.
 - [ ] **3.6 [S]** Optional "tap selected card again to play" (setting).
 - [ ] **3.7 [M]** Persist the in-progress match to localStorage and offer "Resume match" on load. Confirm before leaving mid-match. Count abandoned matches as forfeits in stats (or track them separately).

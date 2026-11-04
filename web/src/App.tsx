@@ -59,6 +59,10 @@ export function App() {
   const [thinking, setThinking] = useState(false)
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [lastInferenceMs, setLastInferenceMs] = useState<number | null>(null)
+  /** Below 920 px the ledger is a bottom sheet; this tracks whether it is open. */
+  const [ledgerOpen, setLedgerOpen] = useState(false)
+  const ledgerToggleRef = useRef<HTMLButtonElement | null>(null)
+  const ledgerCloseRef = useRef<HTMLButtonElement | null>(null)
   const botRef = useRef<BotClient | null>(null)
   /** Bumped whenever a match starts or is abandoned, so stale reveal timers do nothing. */
   const matchTokenRef = useRef(0)
@@ -66,6 +70,23 @@ export function App() {
   const revealing = reveal !== null
 
   useEffect(() => () => botRef.current?.terminate(), [])
+
+  useEffect(() => {
+    if (!ledgerOpen) return
+    ledgerCloseRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setLedgerOpen(false)
+      ledgerToggleRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [ledgerOpen])
+
+  function closeLedger() {
+    setLedgerOpen(false)
+    ledgerToggleRef.current?.focus()
+  }
 
   /** Wait for a reveal beat; the player can cut it short by tapping the table. */
   function revealBeat(milliseconds: number): Promise<void> {
@@ -181,6 +202,7 @@ export function App() {
   function returnHome() {
     abandonReveal()
     setThinking(false)
+    setLedgerOpen(false)
     setScreen('home')
     setMatch(null)
     setSelectedBid(null)
@@ -211,13 +233,27 @@ export function App() {
     const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore)
     const outcome = result?.winner ?? null
     const bidClass = (side: 'human' | 'bot') => (settling && outcome ? (outcome === 'tie' ? 'tie' : outcome === side ? 'win' : 'lose') : '')
+    // On phones the hand wraps into two balanced rows once it holds more than seven cards.
+    const handCount = match.remainingHumanBids.length
+    const handRow = handCount > 7 ? Math.ceil(handCount / 2) : Math.max(1, handCount)
     return (
       <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)}>
         <header className="game-topbar">
           <button className="brand-button" type="button" onClick={returnHome} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
-          <div className="round-marker"><span>Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
+          <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
           <div className="game-actions">
             <span className={`difficulty-pill ${difficulty}`}>{difficultyLabel(difficulty)}</span>
+            <button
+              ref={ledgerToggleRef}
+              className="ledger-toggle"
+              type="button"
+              onClick={() => (ledgerOpen ? closeLedger() : setLedgerOpen(true))}
+              aria-expanded={ledgerOpen}
+              aria-controls="round-ledger"
+              aria-label={`Ledger, ${shownHistory.length} of 13 rounds played`}
+            >
+              <span aria-hidden="true">Ledger</span><b aria-hidden="true">{shownHistory.length}</b>
+            </button>
             <button className="icon-button" type="button" onClick={() => setShowTutorial(true)} aria-label="Open rules">?</button>
           </div>
         </header>
@@ -229,8 +265,12 @@ export function App() {
         </section>
 
         <div className="game-layout">
-          <aside className="history-panel" aria-label="Round history">
-            <div className="panel-heading"><span>Ledger</span><strong>{shownHistory.length}/13</strong></div>
+          {ledgerOpen && <div className="ledger-backdrop" onClick={closeLedger} aria-hidden="true" />}
+          <aside id="round-ledger" className={`history-panel ${ledgerOpen ? 'open' : ''}`} aria-label="Round history">
+            <div className="panel-heading">
+              <span>Ledger</span><strong>{shownHistory.length}/13</strong>
+              <button ref={ledgerCloseRef} className="ledger-close" type="button" onClick={closeLedger} aria-label="Close ledger">×</button>
+            </div>
             {shownHistory.length === 0 ? (
               <div className="empty-history"><span>♢</span><p>Your plays will appear here.</p></div>
             ) : (
@@ -262,8 +302,8 @@ export function App() {
             </div>
 
             <div className="prize-zone">
-              <div className="prize-deck" aria-hidden="true"><span>{match.remainingPrizes.length}</span></div>
               <div className="duel">
+                <div className="prize-deck" aria-hidden="true"><span>{match.remainingPrizes.length}</span></div>
                 {result && (
                   <div className={`bid-slot human ${bidClass('human')}`}>
                     <PlayingCard key={`h-${result.round}`} rank={result.humanBid} suit="spade" className="bid-flip" />
@@ -301,7 +341,7 @@ export function App() {
                 <div><span className="status-dot human" />YOUR HAND</div>
                 <span>{selectedBid ? `${rankLabel(selectedBid)} selected` : 'Select a bid'}</span>
               </div>
-              <div className="human-hand">
+              <div className="human-hand" style={{ '--hand-row': handRow } as React.CSSProperties}>
                 {match.remainingHumanBids.map((rank) => (
                   <PlayingCard
                     key={rank}
