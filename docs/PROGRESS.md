@@ -1,0 +1,66 @@
+# Progress log
+
+The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
+
+## Status (2026-11-04)
+
+- **Done:** 0.1, 0.2, 3.1–3.10 (all of Phase 3).
+- **Next:** **1.1**, the vectorized environment. See §5 of the plan for the full order.
+- **Branch:** `main`. There's no git remote yet, so nothing is deployed.
+
+## Key findings so far
+
+- **The v1 bots are weak.** `training/reports/league-release-v1/league.md` is the baseline:
+  - Expert ranks 4th of 11 (+390 Elo vs random = 0) and loses to the human-proxy heuristic `noisy-match` (0.47) and to `match-prize` (0.44).
+  - Beginner is indistinguishable from random (+1 Elo, 0.51 head-to-head).
+  - Lowering the sampling temperature doesn't help.
+  - Any new model must beat this report.
+- **Targets for the retrained policy (1.6):** ≥ 0.75 vs `match-prize`, ≥ 0.95 vs `random`, ≥ 0.85 vs old Expert.
+- **Env speed (baseline for 1.1):** the current Python env runs about **1,200 games/s** on this CPU. That's measured from the release league run: 55 pairs × 2 seats × 3,000 games = 330k games in 278 s. The 1.1 target is ≥ 20× that.
+
+## Log
+
+### 0.1 Baseline commit (`7b39b1a`)
+Renamed `master` → `main` before the first commit; CI deploys from `main`.
+
+### 0.2 League evaluation (`e1aad12`)
+- `training/gops_rl/agents.py` holds all agents. The heuristics are `random`, `match-prize`, `match-prize+1`, `noisy-match`, `pot-aware`, `hoarder` and `aggressor`, alongside `PolicyAgent` (checkpoints, temperature) and `OnnxPolicyAgent` (shipped web models).
+- `training/gops_rl/league_eval.py` and the CLI command `python -m training.gops_rl league`: round robin on paired deals with Bradley–Terry Elo and bootstrap CIs.
+- The deterministic heuristics form rock-paper-scissors cycles, so treat the head-to-head matrix as the ground truth.
+
+### 3.1–3.3 Table information, reveal, ledger (`15618b7`)
+- `web/src/game/table.ts` holds prize statuses, points in play, and clinch detection. Because the 91-point total is odd, whoever reaches 46 has clinched.
+- The reveal runs in two beats (flip, then settle). Tapping the table skips ahead.
+- **Pre-existing mobile bug fixed:** the `.table` grid column grew to fit the hand, so the table was off-centre on phones. Keep `grid-template-columns: minmax(0, 1fr)`.
+
+### 3.4 Mobile layout (`abc0d8a`)
+The ledger is a bottom sheet below 920 px. On phones the hand wraps into two balanced rows, driven by the `--hand-row` CSS variable, and the minimum phone text size is 0.7 rem.
+
+### 3.5–3.9 Keyboard, tap-again, resume, dialogs, thinking pause (`62ff7bf`)
+- Matches are saved every round as seed + bids (`gops.match-in-progress.v1`) and replayed through the engine on load.
+- Leaving a match pauses it. Starting a new match asks first, and forfeits count as losses.
+- `web/src/components/useDialog.ts` is the shared modal behaviour: focus in, Tab trap, Escape, focus restore.
+
+### 3.10 Settings (`3187f59`)
+- Settings are reveal speed, card labels, tap-again and counting aids, stored in `PlayerData.settings`.
+  - Older saves without a field fall back to defaults; schema stays v1.
+- The **sound toggle is deferred to 4.3**, when sound exists.
+- Fixed: Enter after closing a dialog reopened it, and modal close buttons were invisible.
+
+## Working notes for future sessions
+
+- **Shell quirk (Bash tool on this machine):** heredocs whose body contains `''` (an empty string literal) fail with "unexpected EOF". Write multi-line patch scripts to the session scratchpad with the Write tool, then run them with `.venv/Scripts/python <script>`.
+- **Dev server:**
+  - Start it with `npx vite --configLoader runner --host 127.0.0.1 --port 4173 --strictPort` from `web/`, as a background task.
+  - Stopping the task does **not** kill Vite's node child. Free the port with PowerShell: find the owner of port 4173 via `Get-NetTCPConnection`, check its command line contains `vite`, then `Stop-Process` it.
+  - The first page load after a config change re-optimizes deps and reloads, so fetch `/src/main.tsx` once and wait a few seconds before driving the page.
+- **Playwright:**
+  - Only Chromium is installed; the `mobile` (WebKit) project can't run locally, and CI runs Chromium only.
+  - For screenshots, write a `.cjs` script in the scratchpad and run it with `NODE_PATH=web/node_modules node script.cjs`.
+  - Settings radios and switches are visually hidden inputs under their labels, so tests must click the label text.
+  - Don't assert on wall-clock timing; it's flaky under parallel workers.
+- **Verification checklist before each commit:**
+  - `npm run lint`, `npm test`, `npm run build` and `npx playwright test --project=chromium` in `web/`;
+  - `.venv/Scripts/python -m pytest training/tests -q` from the repo root;
+  - screenshots at 1366×860 and 390×844 for any UI change.
+- Commit after every task, end the message with the `Co-Authored-By` trailer, tick the checkbox in the plan, and add an entry here.

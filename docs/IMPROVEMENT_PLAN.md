@@ -147,5 +147,23 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 3. **Drop ONNX in the browser (2.4):** ✅ Yes, move to a pure-TS MLP.
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
-## 5. Suggested execution order
-0.1 → 0.2 → 3.1/3.2/3.3 (quick UX wins while training runs) → 1.1 → 1.2–1.5 → 1.6 (long run) → 0.3/1.7 → 2.1/2.2/2.4 → 2.3 → 2.5 → rest of Phase 3 → Phases 4–6.
+## 5. Execution order
+**Done:** 0.1, 0.2, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
+
+**Remaining, in order.** `/next` takes the first unchecked item in this list.
+1. **1.1** Vectorized environment
+2. **1.2** Configurable reward
+3. **1.3** Opponent league (PFSP + heuristic opponents)
+4. **1.4** LR/entropy schedules + GAE
+5. **1.5** Observation v2 (Python **and** TS, with a shared fixture)
+6. **0.4** Exact solver for small decks. Use it to sanity-check the pipeline before the long run.
+7. **1.6** Long training run. It runs in the background, so do UI work from Phases 4 and 5 meanwhile.
+8. **0.3** Best-response probe
+9. **1.7** New release gates
+10. **2.4** Pure-TS MLP (drop onnxruntime-web)
+11. **2.2** Exact endgame solver
+12. **2.1** Depth-1 search
+13. **2.3** Persona tiers + calibration, together with **4.1** personas
+14. **2.5** Cache/preload bot per tier
+15. **4.2 → 4.5**, then **5.1 → 5.3**
+16. **Phase 6**: ask which features to build first.
