@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import time
 from pathlib import Path
 
 from .agents import HEURISTICS
@@ -9,7 +11,8 @@ from .contracts import write_fixtures
 from .export import export_release
 from .league_eval import parse_agent_spec, run_league
 from .ppo import resolve_device, train
-from .vector_env import benchmark
+from .solver import ExactSolver, ExactSolverAgent, describe_solution, exploitability_report, render_exploitability_markdown
+from .vector_env import REWARD_KINDS, benchmark
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -66,6 +69,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("write-fixtures", help="Regenerate the cross-runtime fixtures in contracts/fixtures")
 
+    solve_parser = commands.add_parser("solve", help="Solve a small deck exactly and print the equilibrium opening")
+    solve_parser.add_argument("--deck-size", type=int, default=5)
+    solve_parser.add_argument("--reward", choices=REWARD_KINDS, default="win_loss")
+
+    exploit_parser = commands.add_parser(
+        "exploitability",
+        help="Exact best-response exploitability of agents on a small deck",
+        description="Agent specs are the same as for league. Feasible up to about 6 cards.",
+    )
+    exploit_parser.add_argument("--agent", dest="agents", action="append", default=[], metavar="SPEC", help="Add an agent (repeatable)")
+    exploit_parser.add_argument("--checkpoints", type=Path, help="Add every checkpoint-*.pt in this directory")
+    exploit_parser.add_argument("--heuristics", nargs="*", default=None, metavar="NAME", help="Heuristics to include (default: all)")
+    exploit_parser.add_argument("--deck-size", type=int, default=5)
+    exploit_parser.add_argument("--reward", choices=REWARD_KINDS, default="win_loss")
+    exploit_parser.add_argument("--versus-games", type=int, default=1000, help="Games per seat against the exact solver (0 to skip)")
+    exploit_parser.add_argument("--seed", type=int, default=9182)
+    exploit_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
+    exploit_parser.add_argument("--output", type=Path, help="Write exploitability.json and exploitability.md here")
+
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
@@ -98,6 +120,28 @@ def _run_league_command(args: argparse.Namespace) -> Path:
     )
 
 
+def _run_exploitability_command(args: argparse.Namespace) -> str:
+    device = resolve_device(args.device)
+    agents = [ExactSolverAgent(ExactSolver(args.deck_size, args.reward), name="exact-solver")]
+    heuristics = list(HEURISTICS) if args.heuristics is None else args.heuristics
+    for name in heuristics:
+        agents += parse_agent_spec(name, device)
+    for spec in args.agents:
+        agents += parse_agent_spec(spec, device)
+    if args.checkpoints:
+        for checkpoint in sorted(args.checkpoints.glob("checkpoint-*.pt")):
+            agents += parse_agent_spec(f"ckpt:{checkpoint}", device)
+    report = exploitability_report(
+        agents, args.deck_size, args.reward, args.versus_games, args.seed, progress=lambda line: print(line, flush=True)
+    )
+    markdown = render_exploitability_markdown(report)
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
+        (args.output / "exploitability.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        (args.output / "exploitability.md").write_text(markdown, encoding="utf-8")
+    return markdown
+
+
 def main() -> None:
     args = build_parser().parse_args()
     if args.command == "train":
@@ -112,6 +156,13 @@ def main() -> None:
         )
     elif args.command == "league":
         result = _run_league_command(args)
+    elif args.command == "solve":
+        started = time.perf_counter()
+        solver = ExactSolver(args.deck_size, args.reward)
+        solver.game_value()
+        result = describe_solution(solver, time.perf_counter() - started)
+    elif args.command == "exploitability":
+        result = _run_exploitability_command(args)
     elif args.command == "write-fixtures":
         result = write_fixtures()
     elif args.command == "bench-env":

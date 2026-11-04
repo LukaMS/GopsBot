@@ -35,6 +35,21 @@ The observation is versioned, and each model reads one version. The shipped v1 m
 
 The network is set by `architecture`: `tanh` (the v1 net) or `relu-layernorm` (Linear → LayerNorm → ReLU blocks). Its size is set by `hidden_layers` × `hidden_size`. Checkpoints store all three, so evaluation and export rebuild the right network. Older checkpoints without them load as v1, tanh, 2 layers. In the league, every agent gets observations in its own version; ONNX models report theirs through their input width.
 
+## Exact solver (small decks)
+
+`gops_rl/solver.py` solves small decks exactly. Nothing in GOPS is hidden, so backward induction works: after each prize reveal the two bids form a matrix game over the values of the next positions, and each matrix game is solved as a linear program (a small built-in simplex, so no SciPy). The game is symmetric, so a fresh game is worth exactly 0 under every reward.
+
+```powershell
+# Value and equilibrium opening (5 cards: 0.2 s; 7 cards: 10-26 s)
+.venv\Scripts\python -m training.gops_rl solve --deck-size 5
+# Exact exploitability of heuristics and checkpoints trained on the same deck size (6 cards: ~40 s per agent)
+.venv\Scripts\python -m training.gops_rl exploitability --deck-size 5 --checkpoints training/runs/deck5-sanity/checkpoints
+```
+
+**Exploitability** is the expected reward of the exact best response to an agent, using the training rewards (`--reward win_loss|margin|mixed`). For `win_loss` it ranges from 0 (unexploitable) to 1 (the best response wins every game). The report also shows each agent's simulated score against the equilibrium player (`--versus-games`).
+
+Agents expose exact bid distributions through `action_probabilities`: policies, `random` and `noisy-match` compute them, and deterministic heuristics become one-hot rows. `training/configs/deck5.yaml` is the 5-card sanity run.
+
 ## Local workflow
 
 From the repository root:

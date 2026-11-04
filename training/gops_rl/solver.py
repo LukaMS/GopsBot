@@ -1,0 +1,497 @@
+"""Exact solutions of small-deck GOPS, and the exact exploitability of any policy.
+
+GOPS is zero-sum with simultaneous bids and a chance move (the prize reveal) each round, but
+nothing is hidden: both hands, the prizes left, the pot and the scores are public. So it can be
+solved by backward induction. After each reveal the two bids form a small matrix game whose
+entries are the values of the next positions, and each matrix game is solved as a linear
+program. That is cheap for small decks (up to about 6-7 cards).
+
+- ``ExactSolver`` computes equilibrium values and strategies. The game is symmetric, so a fresh
+  game is worth exactly 0 under every reward kind.
+- ``ExactSolverAgent`` plays the equilibrium strategy: an unexploitable baseline.
+- ``best_response`` computes exactly how well the best counter-strategy does against a fixed
+  policy. Because a fresh game is worth 0, that value *is* the policy's exploitability.
+
+Values use the training rewards (``vector_env.shape_reward``): ``win_loss`` is +1/0/-1, so a
+best-response value of 0.4 means the counter-strategy wins 40 points more often than it loses.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .agents import Agent, action_probabilities
+from .agents import reseed
+from .arena import observation_version, play_matchup
+from .environment import MAX_RANK
+from .vector_env import REWARD_KINDS, BatchState, VectorGOPSEnvironment, shape_reward
+
+_EPSILON = 1e-12
+_BITS = 1 << np.arange(MAX_RANK, dtype=np.int64)
+
+
+# --------------------------------------------------------------------------- matrix games
+
+
+def solve_matrix_game(payoff: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+    """Solve a zero-sum matrix game for the row player, who maximizes.
+
+    Returns ``(value, row_strategy, column_strategy)``. A pure saddle point is returned directly;
+    otherwise the column player's LP (max sum y subject to A y <= 1, y >= 0, with A the payoff
+    shifted to be positive) is solved by tableau simplex with Bland's rule, and the row
+    strategy is read from the duals.
+    """
+    matrix = np.asarray(payoff, dtype=np.float64)
+    if matrix.ndim != 2 or matrix.size == 0:
+        raise ValueError("The payoff must be a non-empty 2-D matrix")
+    rows, columns = matrix.shape
+    row_minima, column_maxima = matrix.min(axis=1), matrix.max(axis=0)
+    lower, upper = row_minima.max(), column_maxima.min()
+    if upper - lower <= 1e-12:
+        row_strategy, column_strategy = np.zeros(rows), np.zeros(columns)
+        row_strategy[row_minima.argmax()] = 1.0
+        column_strategy[column_maxima.argmin()] = 1.0
+        return float(lower), row_strategy, column_strategy
+
+    shift = 1.0 - matrix.min()
+    tableau = np.zeros((rows + 1, columns + rows + 1))
+    tableau[:rows, :columns] = matrix + shift
+    tableau[:rows, columns : columns + rows] = np.eye(rows)
+    tableau[:rows, -1] = 1.0
+    tableau[rows, :columns] = -1.0
+    basis = list(range(columns, columns + rows))
+    for _ in range(1000):
+        entering = next((index for index in range(columns + rows) if tableau[rows, index] < -_EPSILON), None)
+        if entering is None:
+            break
+        best_ratio, leaving = np.inf, -1
+        for row in range(rows):
+            if tableau[row, entering] > _EPSILON:
+                ratio = tableau[row, -1] / tableau[row, entering]
+                if ratio < best_ratio - _EPSILON or (abs(ratio - best_ratio) <= _EPSILON and basis[row] < basis[leaving]):
+                    best_ratio, leaving = ratio, row
+        pivot = tableau[leaving] / tableau[leaving, entering]
+        tableau -= np.outer(tableau[:, entering], pivot)
+        tableau[leaving] = pivot
+        basis[leaving] = entering
+    else:  # pragma: no cover - Bland's rule terminates
+        raise RuntimeError("Simplex did not converge")
+
+    total = tableau[rows, -1]
+    column_strategy = np.zeros(columns)
+    for row, variable in enumerate(basis):
+        if variable < columns:
+            column_strategy[variable] = tableau[row, -1]
+    row_strategy = np.maximum(tableau[rows, columns : columns + rows], 0.0)
+    column_strategy = np.maximum(column_strategy, 0.0)
+    return 1.0 / total - shift, row_strategy / row_strategy.sum(), column_strategy / column_strategy.sum()
+
+
+# --------------------------------------------------------------------------- equilibrium solver
+
+
+def _cards_of(mask: int) -> tuple[int, ...]:
+    return tuple(index + 1 for index in range(MAX_RANK) if mask >> index & 1)
+
+
+def _without(mask: int, card: int) -> int:
+    return mask & ~(1 << (card - 1))
+
+
+class ExactSolver:
+    """Memoized equilibrium values and strategies for one deck size and reward kind.
+
+    Positions are bitmasks (bit ``c - 1`` is card ``c``) from the point of view of the player
+    called ``own``; ``margin`` is own score minus opponent score. Two shortcuts keep the state
+    space small: bids only matter through comparisons, so both hands are relabelled by rank in
+    their union (``canonical``), and under the ``margin`` reward the current margin just adds to
+    the value, so it is left out of the memo key.
+    """
+
+    def __init__(self, deck_size: int, reward: str = "win_loss", canonical: bool = True):
+        if not 2 <= deck_size <= MAX_RANK:
+            raise ValueError("deck_size must be between 2 and 13")
+        if reward not in REWARD_KINDS:
+            raise ValueError(f"Unknown reward kind '{reward}'; expected one of {', '.join(REWARD_KINDS)}")
+        self.deck_size = deck_size
+        self.reward = reward
+        self.canonical = canonical
+        self.maximum_score = deck_size * (deck_size + 1) // 2
+        self.full = (1 << deck_size) - 1
+        margins = np.arange(-self.maximum_score, self.maximum_score + 1)
+        self._utility = dict(zip(margins.tolist(), shape_reward(margins, self.maximum_score, reward).tolist(), strict=True))
+        self._cards = [_cards_of(mask) for mask in range(self.full + 1)]
+        self._sums = [sum(cards) for cards in self._cards]
+        self._values: dict[tuple[int, int, int, int, int], float] = {}
+        self._games: dict[tuple[int, int, int, int, int], tuple[float, np.ndarray]] = {}
+        self._relabelled: dict[tuple[int, int], tuple[int, int]] = {}
+
+    @property
+    def positions(self) -> int:
+        """Positions (before a reveal) solved so far."""
+        return len(self._values)
+
+    @property
+    def matrix_games(self) -> int:
+        """Matrix games (after a reveal) solved so far."""
+        return len(self._games)
+
+    def utility(self, margin: int) -> float:
+        return self._utility[margin]
+
+    def game_value(self) -> float:
+        """The value of a fresh game; 0 by symmetry, which the tests check."""
+        return self.value(self.full, self.full, self.full, 0, 0)
+
+    def value(self, own: int, opponent: int, prizes: int, carried: int, margin: int) -> float:
+        """Equilibrium value for ``own`` before the next prize (drawn from ``prizes``) is revealed."""
+        if own == 0:
+            return self._utility[margin]
+        offset = 0.0
+        if self.reward == "margin":
+            offset, margin = margin / self.maximum_score, 0
+        elif self.reward == "win_loss" and abs(margin) > self._sums[prizes] + carried:
+            return self._utility[margin]
+        own, opponent = self._relabel(own, opponent)
+        key = (own, opponent, prizes, carried, margin)
+        cached = self._values.get(key)
+        if cached is None:
+            reveals = self._cards[prizes]
+            cached = sum(self._solve(own, opponent, _without(prizes, prize), carried + prize, margin)[0] for prize in reveals) / len(reveals)
+            self._values[key] = cached
+        return cached + offset
+
+    def strategy(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> tuple[float, dict[int, float]]:
+        """After a reveal: the equilibrium value and ``{card: probability}`` over ``own``'s cards.
+
+        ``prizes`` are the prizes still face down and ``pot`` is the carried pot plus the
+        revealed prize.
+        """
+        if own == 0 or opponent == 0 or own.bit_count() != opponent.bit_count():
+            raise ValueError("Both hands must hold the same, non-zero number of cards")
+        offset = 0.0
+        if self.reward == "margin":
+            offset, margin = margin / self.maximum_score, 0
+        value, probabilities = self._solve(*self._relabel(own, opponent), prizes, pot, margin)
+        return value + offset, dict(zip(self._cards[own], probabilities.tolist(), strict=True))
+
+    def opening(self) -> dict[int, dict[int, float]]:
+        """The equilibrium first bid for every possible first prize."""
+        return {prize: self.strategy(self.full, self.full, _without(self.full, prize), prize, 0)[1] for prize in range(1, self.deck_size + 1)}
+
+    def _relabel(self, own: int, opponent: int) -> tuple[int, int]:
+        if not self.canonical:
+            return own, opponent
+        key = (own, opponent)
+        cached = self._relabelled.get(key)
+        if cached is None:
+            relabelled_own = relabelled_opponent = 0
+            rank = 0
+            for index in range(MAX_RANK):
+                bit = 1 << index
+                if (own | opponent) & bit:
+                    if own & bit:
+                        relabelled_own |= 1 << rank
+                    if opponent & bit:
+                        relabelled_opponent |= 1 << rank
+                    rank += 1
+            cached = self._relabelled[key] = (relabelled_own, relabelled_opponent)
+        return cached
+
+    def _solve(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> tuple[float, np.ndarray]:
+        key = (own, opponent, prizes, pot, margin)
+        cached = self._games.get(key)
+        if cached is None:
+            own_cards, opponent_cards = self._cards[own], self._cards[opponent]
+            payoff = np.empty((len(own_cards), len(opponent_cards)))
+            for row, bid in enumerate(own_cards):
+                own_left = _without(own, bid)
+                for column, rival_bid in enumerate(opponent_cards):
+                    opponent_left = _without(opponent, rival_bid)
+                    if bid > rival_bid:
+                        payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin + pot)
+                    elif bid < rival_bid:
+                        payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin - pot)
+                    else:
+                        payoff[row, column] = self.value(own_left, opponent_left, prizes, pot, margin)
+            value, row_strategy, _ = solve_matrix_game(payoff)
+            cached = self._games[key] = (value, row_strategy)
+        return cached
+
+
+# --------------------------------------------------------------------------- agents
+
+
+def _decode(observations: np.ndarray, state: BatchState, players: np.ndarray) -> tuple[np.ndarray, ...]:
+    """Per game: own hand, opponent hand and face-down prizes as bitmasks, then prize, carry and scores."""
+    count = observations.shape[0]
+    rows = np.arange(count)
+    seats = np.broadcast_to(np.asarray(players, dtype=np.int64), (count,))
+    own = (observations[:, 0:13] > 0).astype(np.int64) @ _BITS
+    opponent = (observations[:, 13:26] > 0).astype(np.int64) @ _BITS
+    prizes = (observations[:, 26:39] > 0).astype(np.int64) @ _BITS
+    scores = np.asarray(state.scores)
+    return own, opponent, prizes, np.asarray(state.current_prize), np.asarray(state.carried_pot), scores[rows, seats], scores[rows, 1 - seats]
+
+
+class ExactSolverAgent:
+    """Plays the exact equilibrium strategy of a small deck (reads v1 observations)."""
+
+    observation_version = 1
+
+    def __init__(self, solver: ExactSolver, seed: int = 0, name: str | None = None):
+        self.solver = solver
+        self.name = name or f"exact-{solver.reward}"
+        self.random = np.random.default_rng(seed)
+
+    def reseed(self, seed: int) -> None:
+        self.random = np.random.default_rng(seed)
+
+    def action_probabilities(self, observations, legal_masks, state, players) -> np.ndarray:
+        if state.deck_size != self.solver.deck_size:
+            raise ValueError(f"This solver is for {self.solver.deck_size} cards, not {state.deck_size}")
+        own, opponent, prizes, prize, carried, own_score, rival_score = _decode(observations, state, players)
+        result = np.zeros(legal_masks.shape, dtype=np.float64)
+        for row in range(result.shape[0]):
+            _, distribution = self.solver.strategy(
+                int(own[row]), int(opponent[row]), int(prizes[row]), int(prize[row] + carried[row]), int(own_score[row] - rival_score[row])
+            )
+            for card, probability in distribution.items():
+                result[row, card - 1] = probability
+        return result
+
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
+        cumulative = np.cumsum(self.action_probabilities(observations, legal_masks, state, players), axis=1)
+        draws = self.random.random(cumulative.shape[0]) * cumulative[:, -1]
+        bids = (draws[:, None] < cumulative).argmax(axis=1) + 1
+        return np.where(legal_masks[np.arange(bids.shape[0]), bids - 1] > 0, bids, (legal_masks > 0).argmax(axis=1) + 1)
+
+
+# --------------------------------------------------------------------------- best response
+
+# A decision node, from the best responder's side: (own hand, opponent hand, face-down prizes,
+# revealed prize, carried pot, own score, opponent score).
+Node = tuple[int, int, int, int, int, int, int]
+
+
+@dataclass(frozen=True)
+class BestResponse:
+    """The exact best response to one policy. ``value`` is its expected reward, i.e. the policy's exploitability."""
+
+    agent: str
+    deck_size: int
+    reward: str
+    value: float
+    decision_nodes: int
+    seconds: float
+    bids: dict[Node, int] = field(repr=False, compare=False)
+
+    @property
+    def exploitability(self) -> float:
+        return self.value
+
+    @property
+    def score_rate(self) -> float | None:
+        """The best responder's win rate counting draws as half (``win_loss`` only)."""
+        return (1.0 + self.value) / 2.0 if self.reward == "win_loss" else None
+
+
+def _query(agent: Agent, deck_size: int, round_number: int, nodes: list[Node]) -> np.ndarray:
+    """The agent's bid probabilities at each node, with the agent in seat 1 and the best responder in seat 0."""
+    array = np.asarray(nodes, dtype=np.int64)
+    hands = np.stack([(array[:, 0:1] & _BITS) > 0, (array[:, 1:2] & _BITS) > 0], axis=1)
+    environment = VectorGOPSEnvironment.from_positions(
+        deck_size, round_number, hands, (array[:, 2:3] & _BITS) > 0, array[:, 3], array[:, 4], array[:, 5:7]
+    )
+    players = np.ones(len(nodes), dtype=np.int64)
+    probabilities = action_probabilities(
+        agent, environment.observe(1, observation_version(agent)), environment.legal_mask(1), environment.view(), players
+    )
+    legal = environment.legal_mask(1) > 0
+    if np.any(probabilities[~legal] > 1e-9) or not np.allclose(probabilities.sum(axis=1), 1.0, atol=1e-6):
+        raise ValueError(f"Agent '{agent.name}' returned probabilities that are not a distribution over its legal bids")
+    return probabilities
+
+
+def best_response(agent: Agent, deck_size: int, reward: str = "win_loss", batch_size: int = 1 << 16) -> BestResponse:
+    """Exactly solve for the best counter-strategy to ``agent`` and return its value.
+
+    Every position reachable by any pair of bids is enumerated round by round, the agent is
+    asked for its bid distribution at all of them in batches, and the best responder's values
+    are backed up from the last round. Feasible up to about 6 cards.
+    """
+    started = time.perf_counter()
+    solver = ExactSolver(deck_size, reward)
+    cards, sums, utility = solver._cards, solver._sums, solver.utility
+    full = solver.full
+
+    def decided(node: Node) -> bool:
+        return reward == "win_loss" and abs(node[5] - node[6]) > sums[node[2]] + node[3] + node[4]
+
+    levels: list[dict[Node, int]] = [{(full, full, _without(full, prize), prize, 0, 0, 0): prize - 1 for prize in range(1, deck_size + 1)}]
+    children: list[list[list[tuple]]] = []
+    for _ in range(deck_size - 1):
+        following: dict[Node, int] = {}
+        level_children = []
+        for node in levels[-1]:
+            own, opponent, prizes, prize, carried, own_score, rival_score = node
+            if decided(node):
+                level_children.append([])
+                continue
+            pot = carried + prize
+            node_children = []
+            for bid in cards[own]:
+                for rival_bid in cards[opponent]:
+                    if bid > rival_bid:
+                        after = (own_score + pot, rival_score, 0)
+                    elif bid < rival_bid:
+                        after = (own_score, rival_score + pot, 0)
+                    else:
+                        after = (own_score, rival_score, pot)
+                    reveals = []
+                    for revealed in cards[prizes]:
+                        child = (_without(own, bid), _without(opponent, rival_bid), _without(prizes, revealed), revealed, after[2], after[0], after[1])
+                        index = following.get(child)
+                        if index is None:
+                            index = following[child] = len(following)
+                        reveals.append(index)
+                    node_children.append(reveals)
+            level_children.append(node_children)
+        levels.append(following)
+        children.append(level_children)
+
+    next_values: np.ndarray | None = None
+    bids: dict[Node, int] = {}
+    for depth in range(deck_size - 1, -1, -1):
+        nodes = list(levels[depth])
+        probabilities = np.concatenate(
+            [_query(agent, deck_size, depth + 1, nodes[start : start + batch_size]) for start in range(0, len(nodes), batch_size)]
+        )
+        values = np.empty(len(nodes))
+        for index, node in enumerate(nodes):
+            own, opponent, prizes, prize, carried, own_score, rival_score = node
+            own_cards, rival_cards = cards[own], cards[opponent]
+            if decided(node):
+                values[index] = utility(own_score - rival_score)
+                bids[node] = own_cards[0]
+                continue
+            rival = probabilities[index, [card - 1 for card in rival_cards]]
+            pot = carried + prize
+            if depth == deck_size - 1:
+                bid, rival_bid = own_cards[0], rival_cards[0]
+                margin = own_score - rival_score + (pot if bid > rival_bid else -pot if bid < rival_bid else 0)
+                values[index], bids[node] = utility(margin), bid
+                continue
+            outcomes = np.asarray([next_values[reveals].mean() for reveals in children[depth][index]]).reshape(len(own_cards), len(rival_cards))
+            expected = outcomes @ rival
+            best = int(expected.argmax())
+            values[index], bids[node] = expected[best], own_cards[best]
+        next_values = values
+    assert next_values is not None
+    return BestResponse(
+        agent=agent.name,
+        deck_size=deck_size,
+        reward=reward,
+        value=float(next_values.mean()),
+        decision_nodes=sum(len(level) for level in levels),
+        seconds=time.perf_counter() - started,
+        bids=bids,
+    )
+
+
+class BestResponseAgent:
+    """Plays a computed best response (deterministic). Falls back to the lowest card off the table."""
+
+    observation_version = 1
+
+    def __init__(self, response: BestResponse, name: str | None = None):
+        self.response = response
+        self.name = name or f"best-response-to-{response.agent}"
+
+    def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
+        decoded = _decode(observations, state, players)
+        fallback = (legal_masks > 0).argmax(axis=1) + 1
+        return np.asarray(
+            [self.response.bids.get(tuple(int(column[row]) for column in decoded), int(fallback[row])) for row in range(observations.shape[0])],
+            dtype=np.int64,
+        )
+
+
+# --------------------------------------------------------------------------- reports
+
+
+def score_against(agent: Agent, opponent: Agent, deck_size: int, games: int, seed: int = 0) -> float:
+    """``agent``'s score rate (draws count half) against ``opponent`` over ``games`` deals from each seat."""
+    reseed(agent, seed)
+    reseed(opponent, seed + 1)
+    first = play_matchup(agent, opponent, games, seed, deck_size)
+    second = play_matchup(opponent, agent, games, seed, deck_size)
+    points = first.wins + second.losses + 0.5 * (first.draws + second.draws)
+    return points / (2 * games)
+
+
+def exploitability_report(
+    agents: list[Agent], deck_size: int, reward: str = "win_loss", versus_games: int = 0, seed: int = 0, progress=None
+) -> dict:
+    """Exact best-response values for several agents.
+
+    With ``versus_games`` > 0, each agent also plays the exact equilibrium agent (simulated,
+    both seats) to show how much it gives up against optimal play, not just how exploitable it is.
+    """
+    equilibrium = ExactSolverAgent(ExactSolver(deck_size, reward), name="exact-solver")
+    rows = []
+    for agent in agents:
+        response = best_response(agent, deck_size, reward)
+        row = {
+            "agent": response.agent,
+            "exploitability": response.value,
+            "bestResponseScoreRate": response.score_rate,
+            "scoreVsExactSolver": score_against(agent, equilibrium, deck_size, versus_games, seed) if versus_games > 0 else None,
+            "decisionNodes": response.decision_nodes,
+            "seconds": round(response.seconds, 2),
+        }
+        rows.append(row)
+        if progress:
+            versus = "" if row["scoreVsExactSolver"] is None else f", {row['scoreVsExactSolver']:.3f} vs exact solver"
+            progress(f"{response.agent}: exploitability {response.value:.4f}{versus} ({response.seconds:.1f}s)")
+    return {"deckSize": deck_size, "reward": reward, "gameValue": 0.0, "versusGamesPerSeat": versus_games, "agents": rows}
+
+
+def render_exploitability_markdown(report: dict) -> str:
+    lines = [
+        f"# Exact exploitability, {report['deckSize']}-card deck ({report['reward']} reward)",
+        "",
+        "Exploitability is the expected reward of the exact best response against each agent. "
+        "A fresh game is worth 0, so 0 means unexploitable.",
+        "",
+        "| Agent | Exploitability | Best-response score rate | Score vs exact solver | Decision nodes | Seconds |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+
+    def number(value) -> str:
+        return "n/a" if value is None else f"{value:.3f}"
+
+    for row in report["agents"]:
+        lines.append(
+            f"| {row['agent']} | {row['exploitability']:.4f} | {number(row['bestResponseScoreRate'])} | "
+            f"{number(row.get('scoreVsExactSolver'))} | {row['decisionNodes']:,} | {row['seconds']:.1f} |"
+        )
+    if report.get("versusGamesPerSeat"):
+        lines += ["", f"Score vs exact solver: {report['versusGamesPerSeat']:,} simulated games per seat, draws count half."]
+    return "\n".join(lines) + "\n"
+
+
+def describe_solution(solver: ExactSolver, seconds: float) -> str:
+    """A short text summary of a solve: value, size and the equilibrium opening."""
+    lines = [
+        f"{solver.deck_size}-card GOPS, {solver.reward} reward: game value {solver.game_value():+.6f} "
+        f"({solver.positions:,} positions, {solver.matrix_games:,} matrix games, {seconds:.1f}s)",
+        "Equilibrium first bid by first prize (probability of each card):",
+    ]
+    for prize, distribution in solver.opening().items():
+        bids = ", ".join(f"{card}: {probability:.3f}" for card, probability in distribution.items() if probability > 5e-4)
+        lines.append(f"  prize {prize:>2} -> {bids}")
+    return "\n".join(lines)

@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 1.1–1.5, 3.1–3.10 (all of Phase 3).
-- **Next:** **0.4**, the exact solver for small decks, to sanity-check the pipeline before the long run (1.6). See §5 of the plan for the full order.
+- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 3.1–3.10 (all of Phase 3).
+- **Next:** **1.6**, the long run. **Decision pending first:** 0.4 showed that PPO self-play doesn't converge to the equilibrium on 5 cards. Decide whether to add a convergence fix before spending compute on 1.6. See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -184,6 +184,65 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - **Decision:** default to v2. The bigger net is inconclusive at this budget and costs about 4× the compute per step.
   - **For 1.6:** A/B tanh 128×2 against ReLU/LayerNorm 256×3 at full scale.
 - **For 2.4 (pure-TS MLP):** if a `relu-layernorm` model ships, the TS MLP has to implement LayerNorm (eps 1e-5, with its affine weights).
+
+### 0.4 Exact solver for small decks
+- **`training/gops_rl/solver.py`:**
+  - `solve_matrix_game`: a pure saddle-point check, then tableau simplex with Bland's rule. There's no SciPy in the venv, so it's built in. Tests check the equilibrium certificate on 300 random matrices.
+  - `ExactSolver(deck_size, reward)`: memoized backward induction. One position is (own hand, opponent hand, face-down prizes, carry, margin) as bitmasks.
+    - Bids only matter through comparisons, so both hands are relabelled by rank in their union. Under the `margin` reward the margin is dropped from the key, and under `win_loss` positions that are already decided are cut off.
+    - `value`, `strategy` (after a reveal), `opening`, `game_value`. Every deck size and reward gives a game value of exactly 0.
+    - Sizes: 5 cards, 3.4k positions in 0.2 s; 6 cards, 26k in 2.3 s; 7 cards, 53k (margin, 10 s) or 200k (win_loss, 26 s).
+  - `ExactSolverAgent`: plays the equilibrium (decodes v1 observations). `best_response(agent, deck_size, reward)`: enumerates every position round by round, queries the agent in batches, and backs up the best responder's values. It takes 2 s at 5 cards (45k nodes) and 40 s at 6 (700k).
+  - `BestResponseAgent` plays the computed response. `exploitability_report` and its Markdown renderer add a simulated score against the exact solver.
+- **Agents:** `agents.action_probabilities(agent, …)` returns each agent's exact bid distribution:
+  - `PolicyAgent` (its sampling was refactored and is unchanged), `OnnxPolicyAgent`, `RandomAgent` and `NoisyMatchAgent` compute theirs. Noisy-match uses the normal CDF over midpoints, and the test checks it against sampling.
+  - Deterministic heuristics become one-hot rows. Stochastic agents without the method raise an error.
+- **`VectorGOPSEnvironment.from_positions`:** builds an env at arbitrary positions that share a round number (future prizes come out in ascending order). The test checks it reproduces a real mid-game in v1 and v2.
+- **CLI:** `solve --deck-size N --reward K`, and `exploitability --deck-size N [--checkpoints DIR] [--agent SPEC] [--heuristics …] [--versus-games 1000] [--output DIR]`.
+- **Tests:** `test_solver.py` has 20 tests. They cover:
+  - LP certificates and the utilities matching `shape_reward`;
+  - zero game values for 2–5 cards and every reward;
+  - relabelling giving the same values;
+  - the equilibrium being unexploitable (best-response value 0 for all three rewards);
+  - deterministic heuristics being fully exploitable (1.0);
+  - the best-response value matching 20k simulated games against random;
+  - policy probabilities.
+
+  80 Python tests pass in total.
+- **Sanity check of the PPO pipeline** (`training/configs/deck5.yaml`: 5 cards, 400 updates × 256 games, 1.5 defaults). The report is in `training/reports/exploitability-deck5-sanity/`.
+  - Simulated play confirms the exact numbers: the best response scores +0.9987 over 20k games against the final checkpoint, against an exact value of +0.9985.
+
+  | Agent (5 cards, win_loss) | Exploitability | Score vs exact solver |
+  |---|---:|---:|
+  | exact solver | 0.000 | 0.499 |
+  | random | 0.803 | 0.242 |
+  | noisy-match | 0.695 | 0.382 |
+  | deterministic heuristics | 1.000 | 0.29–0.47 |
+  | PPO update 25 | 0.794 | 0.307 |
+  | PPO update 100 | 0.981 | 0.468 |
+  | PPO update 400 | 0.999 | 0.452 |
+
+  - **Finding:** PPO gets close to equilibrium *strength* (0.45–0.47 against the solver) while becoming almost fully *exploitable*. It collapses to near-deterministic play (entropy 0.05 nats per decision; the maximum is about 0.96), and the equilibrium is mixed (for example, prize 2 → bid 1/2/3 with 0.11/0.62/0.28).
+  - **Ablations** (exploitability at update 400, then score against the solver):
+
+    | Variant | Exploitability | Score vs solver |
+    |---|---:|---:|
+    | entropy 0.02 flat | 0.992 | 0.44 |
+    | entropy 0.05 flat | 0.991 | 0.45 |
+    | self-play only | 0.992 | 0.45 |
+    | LR decay to 0 | 0.982 | 0.47 |
+    | entropy 0.2 flat | 0.65 | 0.42 |
+
+    With entropy 0.2, entropy holds at about 0.57 nats, but exploitability plateaus at 0.64–0.70.
+  - Raising the temperature doesn't help: T = 3 gives 0.93.
+  - **Calibration:** the equilibrium blended with ε random play is 0.013 / 0.067 / 0.13 / 0.29 exploitable at ε = 0.01 / 0.05 / 0.1 / 0.25.
+  - **Meaning:** this is the known non-convergence of policy-gradient self-play in games with mixed equilibria. It may matter less against humans than the number suggests, but a near-deterministic Expert can be learned and exploited, and 0.3 will measure that at 13 cards.
+  - **Fix candidates for a new task:**
+    - magnetic mirror descent or R-NaD-style KL regularization toward a slowly updated magnet policy;
+    - NFSP-style distillation of the average policy;
+    - exact search at play time. 2.2 can reuse `ExactSolver(13)`: its bitmask API already takes arbitrary 13-card endgames.
+
+    A natural done-when check: 5-card exploitability < 0.2 with no loss of strength against the solver.
 
 ## Working notes for future sessions
 

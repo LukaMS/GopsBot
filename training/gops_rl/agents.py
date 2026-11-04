@@ -35,6 +35,30 @@ class Agent(Protocol):
     ) -> np.ndarray: ...
 
 
+def action_probabilities(
+    agent: Agent,
+    observations: np.ndarray,
+    legal_masks: np.ndarray,
+    state: BatchState,
+    players: np.ndarray,
+) -> np.ndarray:
+    """Each game's bid distribution, shape (N, 13): column ``c`` is the chance of bidding ``c + 1``.
+
+    Agents with an ``action_probabilities`` method report it exactly. Agents without one must
+    be deterministic, and their single bid becomes a one-hot row; a stochastic agent (one with
+    ``reseed``) that lacks the method raises, since sampling would only estimate it.
+    """
+    method = getattr(agent, "action_probabilities", None)
+    if callable(method):
+        return np.asarray(method(observations, legal_masks, state, players), dtype=np.float64)
+    if callable(getattr(agent, "reseed", None)):
+        raise ValueError(f"Agent '{agent.name}' is stochastic but has no action_probabilities method")
+    bids = np.asarray(agent.choose_batch(observations, legal_masks, state, players), dtype=np.int64)
+    result = np.zeros(legal_masks.shape, dtype=np.float64)
+    result[np.arange(bids.shape[0]), bids - 1] = 1.0
+    return result
+
+
 def reseed(agent: Agent, seed: int) -> None:
     """Reset an agent's random stream if it has one."""
     method = getattr(agent, "reseed", None)
@@ -70,20 +94,30 @@ class PolicyAgent:
     def reseed(self, seed: int) -> None:
         self.generator = torch.Generator(device=self.device).manual_seed(seed)
 
+    def _probabilities(self, observations, legal_masks) -> torch.Tensor:
+        """Bid probabilities at this agent's temperature (one-hot on the argmax when greedy)."""
+        observation = torch.as_tensor(observations, dtype=torch.float32, device=self.device)
+        mask = torch.as_tensor(legal_masks, dtype=torch.float32, device=self.device)
+        if self.temperature == 1.0:
+            distribution, _ = self.model.distribution(observation, mask)
+            return distribution.probs
+        logits, _ = self.model(observation)
+        masked = logits.masked_fill(mask <= 0, -1e9)
+        if self.temperature <= 0:
+            return torch.nn.functional.one_hot(masked.argmax(dim=1), masked.shape[1]).to(masked.dtype)
+        return torch.softmax(masked / self.temperature, dim=1)
+
+    def action_probabilities(self, observations, legal_masks, state, players) -> np.ndarray:
+        del state, players
+        with torch.no_grad():
+            return self._probabilities(observations, legal_masks).double().cpu().numpy()
+
     def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del state, players
         with torch.no_grad():
-            observation = torch.as_tensor(observations, dtype=torch.float32, device=self.device)
-            mask = torch.as_tensor(legal_masks, dtype=torch.float32, device=self.device)
-            if self.temperature == 1.0:
-                distribution, _ = self.model.distribution(observation, mask)
-                probabilities = distribution.probs
-            else:
-                logits, _ = self.model(observation)
-                masked = logits.masked_fill(mask <= 0, -1e9)
-                if self.temperature <= 0:
-                    return masked.argmax(dim=1).cpu().numpy() + 1
-                probabilities = torch.softmax(masked / self.temperature, dim=1)
+            probabilities = self._probabilities(observations, legal_masks)
+            if self.temperature <= 0:
+                return probabilities.argmax(dim=1).cpu().numpy() + 1
             actions = torch.multinomial(probabilities, 1, generator=self.generator).squeeze(1)
         return actions.cpu().numpy() + 1
 
@@ -102,6 +136,17 @@ class OnnxPolicyAgent:
 
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
+
+    def action_probabilities(self, observations, legal_masks, state, players) -> np.ndarray:
+        del state, players
+        logits = self.session.run(["logits"], {"observation": observations.astype(np.float32)})[0].astype(np.float64)
+        legal = legal_masks > 0
+        if self.temperature <= 0:
+            best = np.where(legal, logits, -np.inf).argmax(axis=1)
+            return np.eye(legal.shape[1])[best]
+        scaled = np.where(legal, logits / self.temperature, -np.inf)
+        weights = np.exp(scaled - scaled.max(axis=1, keepdims=True))
+        return weights / weights.sum(axis=1, keepdims=True)
 
     def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del state, players
@@ -158,6 +203,11 @@ class RandomAgent:
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
 
+    def action_probabilities(self, observations, legal_masks, state, players) -> np.ndarray:
+        del observations, state, players
+        legal = (legal_masks > 0).astype(np.float64)
+        return legal / legal.sum(axis=1, keepdims=True)
+
     def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, state, players
         return np.where(legal_masks > 0, self.random.random(legal_masks.shape), -1.0).argmax(axis=1) + 1
@@ -210,6 +260,20 @@ class NoisyMatchAgent:
 
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
+
+    def action_probabilities(self, observations, legal_masks, state, players) -> np.ndarray:
+        """Exact: card c is bid when the noisy target lands between c's midpoints with its legal neighbours."""
+        del observations, players
+        legal = legal_masks > 0
+        values = _CARD_VALUES.astype(np.float64)
+        below = np.maximum.accumulate(np.where(legal, values, -np.inf), axis=1)
+        previous = np.concatenate([np.full((legal.shape[0], 1), -np.inf), below[:, :-1]], axis=1)
+        above = np.minimum.accumulate(np.where(legal, values, np.inf)[:, ::-1], axis=1)[:, ::-1]
+        following = np.concatenate([above[:, 1:], np.full((legal.shape[0], 1), np.inf)], axis=1)
+        mean = (state.current_prize + self.carry_weight * state.carried_pot).astype(np.float64)[:, None]
+        lower = torch.special.ndtr(torch.as_tensor(((values + previous) / 2 - mean) / self.noise))
+        upper = torch.special.ndtr(torch.as_tensor(((values + following) / 2 - mean) / self.noise))
+        return np.where(legal, (upper - lower).numpy(), 0.0)
 
     def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del observations, players

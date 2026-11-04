@@ -124,6 +124,55 @@ class VectorGOPSEnvironment:
         self._ready = True
         return self.view()
 
+    @classmethod
+    def from_positions(
+        cls,
+        deck_size: int,
+        round_number: int,
+        hands: np.ndarray,
+        unrevealed_prizes: np.ndarray,
+        current_prize: np.ndarray,
+        carried_pot: np.ndarray,
+        scores: np.ndarray,
+    ) -> "VectorGOPSEnvironment":
+        """An environment set to arbitrary mid-game positions that all share ``round_number``.
+
+        ``hands`` is (N, 2, 13) and ``unrevealed_prizes`` (N, 13), both boolean; the current
+        prize is not in ``unrevealed_prizes``. The past deal is unknown (``bids`` stay zero) and
+        the future prizes are revealed in ascending order, so these positions are for querying
+        agents and stepping, not for replaying a seeded deal.
+        """
+        environment = cls(deck_size)
+        hands = np.asarray(hands, dtype=bool).copy()
+        unrevealed = np.asarray(unrevealed_prizes, dtype=bool).copy()
+        current_prize = np.asarray(current_prize, dtype=np.int64)
+        count = current_prize.shape[0]
+        left = deck_size - round_number + 1
+        if hands.shape != (count, 2, MAX_RANK) or unrevealed.shape != (count, MAX_RANK):
+            raise ValueError("hands must be (N, 2, 13) and unrevealed_prizes (N, 13)")
+        if np.any(hands.sum(axis=2) != left) or np.any(unrevealed.sum(axis=1) != left - 1):
+            raise ValueError(f"Round {round_number} needs {left} cards per hand and {left - 1} unrevealed prizes")
+        if np.any(hands[:, :, deck_size:]) or np.any(unrevealed[:, deck_size:]):
+            raise ValueError("Cards above the deck size are not allowed")
+        rows = np.arange(count)
+        if np.any((current_prize < 1) | (current_prize > deck_size)) or np.any(unrevealed[rows, current_prize - 1]):
+            raise ValueError("The current prize must be a deck card that is not in unrevealed_prizes")
+        environment.num_envs = count
+        environment._rows = rows
+        environment.seeds = np.zeros(count, dtype=np.uint64)
+        environment.prize_order = np.zeros((count, deck_size), dtype=np.int64)
+        environment.prize_order[:, round_number - 1] = current_prize
+        if left > 1:
+            environment.prize_order[:, round_number:] = np.nonzero(unrevealed)[1].reshape(count, left - 1) + 1
+        environment.hands = hands
+        environment.unrevealed_prizes = unrevealed
+        environment.carried_pot = np.asarray(carried_pot, dtype=np.int64).copy()
+        environment.scores = np.asarray(scores, dtype=np.int64).reshape(count, 2).copy()
+        environment.bids = np.zeros((count, deck_size, 2), dtype=np.int64)
+        environment.rounds_played = round_number - 1
+        environment._ready = True
+        return environment
+
     def view(self) -> BatchState:
         self._require_reset()
         prize = np.zeros(self.num_envs, dtype=np.int64) if self.complete else self.current_prize
