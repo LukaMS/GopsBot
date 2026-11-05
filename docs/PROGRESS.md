@@ -2,10 +2,10 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-11-04)
+## Status (2026-11-05)
 
 - **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
-- **In progress:** **1.6**. The 13-card value-iteration run (`training/configs/value-deck13.yaml`, run dir `training/runs/value-deck13/`) runs in the background. When it stops, `summary.json` records why. Then run the league on `best.pt` against the v1 baseline, write the report, and tick 1.6 (see the 1.6 log entry). While it runs, do the UI tasks from Phases 4 and 5.
+- **In progress:** **1.6**, unticked. The 13-card value run was stopped by hand at iteration 135 and missed all three targets. The same-budget PPO baseline came closer (see the slice 2 entry). The open decision is whether to run PPO at the plan's original scale before closing 1.6.
 - See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
@@ -18,6 +18,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - Any new model must beat this report.
 - **Even short training now beats v1.** 200 updates × 256 games (51k games, about 50 s on CPU) give policies at about +410 Elo. They beat v1 Expert 0.63–0.72 and edge out `match-prize` (0.51–0.57). See the 1.2 entry.
 - **Targets for the retrained policy (1.6):** ≥ 0.75 vs `match-prize`, ≥ 0.95 vs `random`, ≥ 0.85 vs old Expert.
+- **13-card result (1.6):** the search bot beats every other bot head to head, but narrowly (0.52–0.60 vs the top heuristics and old Expert) and it barely punishes weak play (0.82 vs random). PPO on the same game budget takes 4.5 min instead of 4.5 h, tops the league at +509, and punishes far harder, yet loses to search 0.45–0.55. Neither meets the targets.
 - **Env speed:** the reference env runs about 1.5k games/s on this CPU. `VectorGOPSEnvironment` (1.1) runs 100–150k games/s (`python -m training.gops_rl bench-env`).
   - The full 11-agent, 3,000-game release league now takes **7 s** (it was 278 s).
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
@@ -315,6 +316,41 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - wait for the run to stop;
   - run `league --games 3000` with `search:training/runs/value-deck13/best.pt` against the v1 release and the heuristics, and write `training/reports/league-value-deck13/`;
   - compare against `league-release-v1`, record the numbers here, and tick 1.6 with a note on which targets were met.
+
+### 1.6 Long run, slice 2: the 13-card results (targets missed, task still open)
+- **The value run didn't reach a stop limit.** The user stopped it by hand at iteration 135, after about 4.5 h, so there's no `summary.json`. `best.pt` is iteration 120 (worst-target margin −0.266).
+  - It wasn't going to reach the targets: the curve is flat from about iteration 40.
+  - The real cost was about 112 s per iteration plus 178 s per evaluation, or about 2 min per iteration overall, not the 90 s estimated. 300 iterations would have taken about 10.5 h, past the 8 h limit.
+  - `patience` wouldn't have helped much. Any rise in the worst margin counts as an improvement, and iteration 120's gain over iteration 70 (0.008) is within evaluation noise. A future long run should use a minimum improvement.
+- **League:** `training/reports/league-value-deck13/` (13 agents, 3,000 games per seat, 54 min). Search plays about 45 games/s.
+- **PPO baseline:** `training/configs/ppo-deck13-baseline.yaml`, 1,050 updates × 256 games = 269k games, the same budget as the value run's 270k, in **4.5 min** on CPU. Tanh 128×2, obs v2, 1.4 defaults.
+  - `training/reports/league-ppo-deck13-baseline/`: PPO against the full field, without search.
+  - `training/reports/league-search-vs-ppo/`: the two head to head. They're separate because search makes a full league slow.
+
+  | Opponent | Target | Search (i120) | PPO (270k) |
+  |---|---:|---:|---:|
+  | match-prize | 0.75 | 0.545 | 0.692 |
+  | random | 0.95 | 0.822 | 0.885 |
+  | old Expert | 0.85 | 0.571 | 0.721 |
+  | noisy-match | | 0.541 | 0.695 |
+  | match-prize+1 | | 0.562 | 0.813 |
+  | aggressor | | 0.517 | 0.892 |
+  | hoarder | | 0.602 | 0.709 |
+  | pot-aware | | 0.605 | 0.943 |
+  | Elo | | +344 | +509 |
+
+  Each column's Elo comes from its own league, so compare the head-to-heads rather than the two ratings. Search and PPO weren't in the same full league.
+- **Search vs PPO head to head: search wins 0.547 over 6,000 games**, even though PPO outscores it against everyone else. PPO's mean margin in that match is +1.5.
+- **More value iterations don't help:** i120 vs i40 is 0.507 (standard error about 0.0065, a tie), both rate +344. The last 80 iterations, about 2.7 h, gained nothing measurable.
+- **What the numbers mean:**
+  - Search behaves like an equilibrium bot: hard to beat, but it doesn't exploit. It beats every other agent, yet 0.82 vs random and 0.605 vs `pot-aware` (which the top heuristics beat at 0.96–0.99) are far below what its opponents manage.
+  - It wins narrowly and loses big. Against several opponents the score rate is above 0.5 and the mean margin is negative (noisy-match 0.54 at −3.0, match-prize 0.54 at −3.7), which is what a `win_loss` value function should do.
+  - The Elo understates search, because a heuristic-heavy league rewards beating weak bots. The head-to-heads are the fairer measure.
+  - PPO's numbers are partly flattered by training on `match-prize`, `noisy-match` and `pot-aware`, but it also does well against opponents it never saw: old Expert 0.72, `match-prize+1` 0.81, `aggressor` 0.89, `hoarder` 0.71.
+  - The targets look like a measure of exploiting weak play, not of strength. An unexploitable bot can miss them by design.
+- **For 2.3:** the two bots suit different jobs. PPO is the natural Skilled tier and a good source of exploitation; search is the natural Expert base. Not yet known: how a blend performs, and how exploitable PPO is at 13 cards (it was nearly fully exploitable on 5 cards, and 0.3 measures this).
+- **Remaining for 1.6:** the plan's original PPO scale (2k–5k updates × 1,024 games) was never run, because 1.8 replaced it. 2,000 updates × 1,024 games would take about 35 min at this speed. Decide whether to run it, then tick 1.6 with a note on which targets were met.
+- **Not verified:** PPO's exploitability at 13 cards, and how either bot does against real people.
 
 ### 4.2 Motion pass (done while the 1.6 run trains)
 - **Card flip:** bid cards and each new prize now arrive *face down* and turn over.

@@ -1,0 +1,1082 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-11-05T14:15:08.257636+00:00",
+  "seed": 9182,
+  "deckSize": 13,
+  "gamesPerSeat": 3000,
+  "ratingModel": "bradley-terry, draws = half win, elo scale",
+  "anchor": "random",
+  "bootstrapSamples": 200,
+  "ratings": [
+    {
+      "name": "ppo-270k",
+      "elo": 509.1,
+      "elo95CI": [
+        503.8,
+        513.6
+      ],
+      "meanScoreRate": 0.7953,
+      "games": 66000
+    },
+    {
+      "name": "noisy-match",
+      "elo": 399.5,
+      "elo95CI": [
+        394.7,
+        404.0
+      ],
+      "meanScoreRate": 0.6741,
+      "games": 66000
+    },
+    {
+      "name": "match-prize+1",
+      "elo": 392.1,
+      "elo95CI": [
+        387.4,
+        396.8
+      ],
+      "meanScoreRate": 0.6652,
+      "games": 66000
+    },
+    {
+      "name": "expert",
+      "elo": 372.6,
+      "elo95CI": [
+        368.2,
+        377.1
+      ],
+      "meanScoreRate": 0.6413,
+      "games": 66000
+    },
+    {
+      "name": "aggressor",
+      "elo": 370.4,
+      "elo95CI": [
+        366.0,
+        375.0
+      ],
+      "meanScoreRate": 0.6385,
+      "games": 66000
+    },
+    {
+      "name": "match-prize",
+      "elo": 347.3,
+      "elo95CI": [
+        342.9,
+        351.3
+      ],
+      "meanScoreRate": 0.6097,
+      "games": 66000
+    },
+    {
+      "name": "hoarder",
+      "elo": 319.9,
+      "elo95CI": [
+        315.9,
+        324.5
+      ],
+      "meanScoreRate": 0.5749,
+      "games": 66000
+    },
+    {
+      "name": "skilled",
+      "elo": 201.1,
+      "elo95CI": [
+        197.1,
+        205.6
+      ],
+      "meanScoreRate": 0.4232,
+      "games": 66000
+    },
+    {
+      "name": "casual",
+      "elo": 110.9,
+      "elo95CI": [
+        106.4,
+        115.1
+      ],
+      "meanScoreRate": 0.3149,
+      "games": 66000
+    },
+    {
+      "name": "pot-aware",
+      "elo": 60.5,
+      "elo95CI": [
+        56.0,
+        64.8
+      ],
+      "meanScoreRate": 0.2596,
+      "games": 66000
+    },
+    {
+      "name": "beginner",
+      "elo": 4.4,
+      "elo95CI": [
+        -0.2,
+        9.0
+      ],
+      "meanScoreRate": 0.2037,
+      "games": 66000
+    },
+    {
+      "name": "random",
+      "elo": 0.0,
+      "elo95CI": [
+        0.0,
+        0.0
+      ],
+      "meanScoreRate": 0.1996,
+      "games": 66000
+    }
+  ],
+  "matrix": {
+    "beginner": {
+      "casual": {
+        "scoreRate": 0.3725,
+        "meanMargin": -6.81,
+        "wins": 2230,
+        "losses": 3760,
+        "draws": 10
+      },
+      "skilled": {
+        "scoreRate": 0.2612,
+        "meanMargin": -12.92,
+        "wins": 1562,
+        "losses": 4428,
+        "draws": 10
+      },
+      "expert": {
+        "scoreRate": 0.1128,
+        "meanMargin": -22.49,
+        "wins": 674,
+        "losses": 5320,
+        "draws": 6
+      },
+      "ppo-270k": {
+        "scoreRate": 0.1067,
+        "meanMargin": -20.92,
+        "wins": 636,
+        "losses": 5355,
+        "draws": 9
+      },
+      "random": {
+        "scoreRate": 0.5152,
+        "meanMargin": 0.43,
+        "wins": 3084,
+        "losses": 2902,
+        "draws": 14
+      },
+      "match-prize": {
+        "scoreRate": 0.0713,
+        "meanMargin": -27.59,
+        "wins": 427,
+        "losses": 5571,
+        "draws": 2
+      },
+      "match-prize+1": {
+        "scoreRate": 0.1153,
+        "meanMargin": -21.58,
+        "wins": 691,
+        "losses": 5307,
+        "draws": 2
+      },
+      "noisy-match": {
+        "scoreRate": 0.0905,
+        "meanMargin": -25.33,
+        "wins": 541,
+        "losses": 5455,
+        "draws": 4
+      },
+      "pot-aware": {
+        "scoreRate": 0.2809,
+        "meanMargin": -12.16,
+        "wins": 1683,
+        "losses": 4312,
+        "draws": 5
+      },
+      "hoarder": {
+        "scoreRate": 0.1434,
+        "meanMargin": -20.18,
+        "wins": 854,
+        "losses": 5133,
+        "draws": 13
+      },
+      "aggressor": {
+        "scoreRate": 0.1706,
+        "meanMargin": -16.58,
+        "wins": 1020,
+        "losses": 4973,
+        "draws": 7
+      }
+    },
+    "casual": {
+      "beginner": {
+        "scoreRate": 0.6275,
+        "meanMargin": 6.81,
+        "wins": 3760,
+        "losses": 2230,
+        "draws": 10
+      },
+      "skilled": {
+        "scoreRate": 0.3783,
+        "meanMargin": -6.8,
+        "wins": 2264,
+        "losses": 3724,
+        "draws": 12
+      },
+      "expert": {
+        "scoreRate": 0.1936,
+        "meanMargin": -16.66,
+        "wins": 1156,
+        "losses": 4833,
+        "draws": 11
+      },
+      "ppo-270k": {
+        "scoreRate": 0.197,
+        "meanMargin": -14.33,
+        "wins": 1180,
+        "losses": 4816,
+        "draws": 4
+      },
+      "random": {
+        "scoreRate": 0.6452,
+        "meanMargin": 7.74,
+        "wins": 3868,
+        "losses": 2126,
+        "draws": 6
+      },
+      "match-prize": {
+        "scoreRate": 0.1348,
+        "meanMargin": -22.04,
+        "wins": 805,
+        "losses": 5188,
+        "draws": 7
+      },
+      "match-prize+1": {
+        "scoreRate": 0.1855,
+        "meanMargin": -16.99,
+        "wins": 1110,
+        "losses": 4884,
+        "draws": 6
+      },
+      "noisy-match": {
+        "scoreRate": 0.1339,
+        "meanMargin": -20.42,
+        "wins": 801,
+        "losses": 5194,
+        "draws": 5
+      },
+      "pot-aware": {
+        "scoreRate": 0.5192,
+        "meanMargin": 0.71,
+        "wins": 3113,
+        "losses": 2882,
+        "draws": 5
+      },
+      "hoarder": {
+        "scoreRate": 0.2099,
+        "meanMargin": -15.74,
+        "wins": 1254,
+        "losses": 4735,
+        "draws": 11
+      },
+      "aggressor": {
+        "scoreRate": 0.2392,
+        "meanMargin": -12.68,
+        "wins": 1430,
+        "losses": 4560,
+        "draws": 10
+      }
+    },
+    "skilled": {
+      "beginner": {
+        "scoreRate": 0.7388,
+        "meanMargin": 12.92,
+        "wins": 4428,
+        "losses": 1562,
+        "draws": 10
+      },
+      "casual": {
+        "scoreRate": 0.6217,
+        "meanMargin": 6.8,
+        "wins": 3724,
+        "losses": 2264,
+        "draws": 12
+      },
+      "expert": {
+        "scoreRate": 0.2582,
+        "meanMargin": -12.17,
+        "wins": 1540,
+        "losses": 4441,
+        "draws": 19
+      },
+      "ppo-270k": {
+        "scoreRate": 0.2973,
+        "meanMargin": -9.14,
+        "wins": 1776,
+        "losses": 4208,
+        "draws": 16
+      },
+      "random": {
+        "scoreRate": 0.7564,
+        "meanMargin": 13.48,
+        "wins": 4536,
+        "losses": 1459,
+        "draws": 5
+      },
+      "match-prize": {
+        "scoreRate": 0.2015,
+        "meanMargin": -16.84,
+        "wins": 1206,
+        "losses": 4788,
+        "draws": 6
+      },
+      "match-prize+1": {
+        "scoreRate": 0.2614,
+        "meanMargin": -12.39,
+        "wins": 1567,
+        "losses": 4430,
+        "draws": 3
+      },
+      "noisy-match": {
+        "scoreRate": 0.2003,
+        "meanMargin": -15.66,
+        "wins": 1198,
+        "losses": 4795,
+        "draws": 7
+      },
+      "pot-aware": {
+        "scoreRate": 0.7092,
+        "meanMargin": 10.62,
+        "wins": 4252,
+        "losses": 1742,
+        "draws": 6
+      },
+      "hoarder": {
+        "scoreRate": 0.3038,
+        "meanMargin": -9.99,
+        "wins": 1812,
+        "losses": 4167,
+        "draws": 21
+      },
+      "aggressor": {
+        "scoreRate": 0.3067,
+        "meanMargin": -8.85,
+        "wins": 1839,
+        "losses": 4159,
+        "draws": 2
+      }
+    },
+    "expert": {
+      "beginner": {
+        "scoreRate": 0.8872,
+        "meanMargin": 22.49,
+        "wins": 5320,
+        "losses": 674,
+        "draws": 6
+      },
+      "casual": {
+        "scoreRate": 0.8064,
+        "meanMargin": 16.66,
+        "wins": 4833,
+        "losses": 1156,
+        "draws": 11
+      },
+      "skilled": {
+        "scoreRate": 0.7418,
+        "meanMargin": 12.17,
+        "wins": 4441,
+        "losses": 1540,
+        "draws": 19
+      },
+      "ppo-270k": {
+        "scoreRate": 0.2793,
+        "meanMargin": -9.75,
+        "wins": 1657,
+        "losses": 4305,
+        "draws": 38
+      },
+      "random": {
+        "scoreRate": 0.878,
+        "meanMargin": 22.09,
+        "wins": 5265,
+        "losses": 729,
+        "draws": 6
+      },
+      "match-prize": {
+        "scoreRate": 0.4239,
+        "meanMargin": -3.64,
+        "wins": 2531,
+        "losses": 3444,
+        "draws": 25
+      },
+      "match-prize+1": {
+        "scoreRate": 0.5009,
+        "meanMargin": -0.23,
+        "wins": 3000,
+        "losses": 2989,
+        "draws": 11
+      },
+      "noisy-match": {
+        "scoreRate": 0.4707,
+        "meanMargin": -2.54,
+        "wins": 2817,
+        "losses": 3169,
+        "draws": 14
+      },
+      "pot-aware": {
+        "scoreRate": 0.896,
+        "meanMargin": 26.0,
+        "wins": 5373,
+        "losses": 621,
+        "draws": 6
+      },
+      "hoarder": {
+        "scoreRate": 0.6384,
+        "meanMargin": 4.28,
+        "wins": 3828,
+        "losses": 2167,
+        "draws": 5
+      },
+      "aggressor": {
+        "scoreRate": 0.5318,
+        "meanMargin": 2.51,
+        "wins": 3186,
+        "losses": 2804,
+        "draws": 10
+      }
+    },
+    "ppo-270k": {
+      "beginner": {
+        "scoreRate": 0.8932,
+        "meanMargin": 20.92,
+        "wins": 5355,
+        "losses": 636,
+        "draws": 9
+      },
+      "casual": {
+        "scoreRate": 0.803,
+        "meanMargin": 14.33,
+        "wins": 4816,
+        "losses": 1180,
+        "draws": 4
+      },
+      "skilled": {
+        "scoreRate": 0.7027,
+        "meanMargin": 9.14,
+        "wins": 4208,
+        "losses": 1776,
+        "draws": 16
+      },
+      "expert": {
+        "scoreRate": 0.7207,
+        "meanMargin": 9.75,
+        "wins": 4305,
+        "losses": 1657,
+        "draws": 38
+      },
+      "random": {
+        "scoreRate": 0.8852,
+        "meanMargin": 20.77,
+        "wins": 5307,
+        "losses": 684,
+        "draws": 9
+      },
+      "match-prize": {
+        "scoreRate": 0.6917,
+        "meanMargin": 7.49,
+        "wins": 4140,
+        "losses": 1840,
+        "draws": 20
+      },
+      "match-prize+1": {
+        "scoreRate": 0.8127,
+        "meanMargin": 14.88,
+        "wins": 4876,
+        "losses": 1123,
+        "draws": 1
+      },
+      "noisy-match": {
+        "scoreRate": 0.6947,
+        "meanMargin": 9.98,
+        "wins": 4105,
+        "losses": 1769,
+        "draws": 126
+      },
+      "pot-aware": {
+        "scoreRate": 0.9428,
+        "meanMargin": 19.89,
+        "wins": 5630,
+        "losses": 316,
+        "draws": 54
+      },
+      "hoarder": {
+        "scoreRate": 0.7093,
+        "meanMargin": 7.5,
+        "wins": 4186,
+        "losses": 1674,
+        "draws": 140
+      },
+      "aggressor": {
+        "scoreRate": 0.8918,
+        "meanMargin": 21.01,
+        "wins": 5350,
+        "losses": 649,
+        "draws": 1
+      }
+    },
+    "random": {
+      "beginner": {
+        "scoreRate": 0.4848,
+        "meanMargin": -0.43,
+        "wins": 2902,
+        "losses": 3084,
+        "draws": 14
+      },
+      "casual": {
+        "scoreRate": 0.3548,
+        "meanMargin": -7.74,
+        "wins": 2126,
+        "losses": 3868,
+        "draws": 6
+      },
+      "skilled": {
+        "scoreRate": 0.2436,
+        "meanMargin": -13.48,
+        "wins": 1459,
+        "losses": 4536,
+        "draws": 5
+      },
+      "expert": {
+        "scoreRate": 0.122,
+        "meanMargin": -22.09,
+        "wins": 729,
+        "losses": 5265,
+        "draws": 6
+      },
+      "ppo-270k": {
+        "scoreRate": 0.1148,
+        "meanMargin": -20.77,
+        "wins": 684,
+        "losses": 5307,
+        "draws": 9
+      },
+      "match-prize": {
+        "scoreRate": 0.0683,
+        "meanMargin": -27.66,
+        "wins": 408,
+        "losses": 5589,
+        "draws": 3
+      },
+      "match-prize+1": {
+        "scoreRate": 0.1152,
+        "meanMargin": -21.87,
+        "wins": 688,
+        "losses": 5306,
+        "draws": 6
+      },
+      "noisy-match": {
+        "scoreRate": 0.0801,
+        "meanMargin": -25.94,
+        "wins": 478,
+        "losses": 5517,
+        "draws": 5
+      },
+      "pot-aware": {
+        "scoreRate": 0.3237,
+        "meanMargin": -9.85,
+        "wins": 1937,
+        "losses": 4053,
+        "draws": 10
+      },
+      "hoarder": {
+        "scoreRate": 0.1178,
+        "meanMargin": -22.46,
+        "wins": 705,
+        "losses": 5291,
+        "draws": 4
+      },
+      "aggressor": {
+        "scoreRate": 0.1702,
+        "meanMargin": -17.11,
+        "wins": 1018,
+        "losses": 4976,
+        "draws": 6
+      }
+    },
+    "match-prize": {
+      "beginner": {
+        "scoreRate": 0.9287,
+        "meanMargin": 27.59,
+        "wins": 5571,
+        "losses": 427,
+        "draws": 2
+      },
+      "casual": {
+        "scoreRate": 0.8652,
+        "meanMargin": 22.04,
+        "wins": 5188,
+        "losses": 805,
+        "draws": 7
+      },
+      "skilled": {
+        "scoreRate": 0.7985,
+        "meanMargin": 16.84,
+        "wins": 4788,
+        "losses": 1206,
+        "draws": 6
+      },
+      "expert": {
+        "scoreRate": 0.5761,
+        "meanMargin": 3.64,
+        "wins": 3444,
+        "losses": 2531,
+        "draws": 25
+      },
+      "ppo-270k": {
+        "scoreRate": 0.3083,
+        "meanMargin": -7.49,
+        "wins": 1840,
+        "losses": 4140,
+        "draws": 20
+      },
+      "random": {
+        "scoreRate": 0.9317,
+        "meanMargin": 27.66,
+        "wins": 5589,
+        "losses": 408,
+        "draws": 3
+      },
+      "match-prize+1": {
+        "scoreRate": 0.0077,
+        "meanMargin": -47.03,
+        "wins": 46,
+        "losses": 5954,
+        "draws": 0
+      },
+      "noisy-match": {
+        "scoreRate": 0.4377,
+        "meanMargin": -2.89,
+        "wins": 2610,
+        "losses": 3357,
+        "draws": 33
+      },
+      "pot-aware": {
+        "scoreRate": 0.9638,
+        "meanMargin": 33.22,
+        "wins": 5782,
+        "losses": 216,
+        "draws": 2
+      },
+      "hoarder": {
+        "scoreRate": 0.7478,
+        "meanMargin": 11.22,
+        "wins": 4482,
+        "losses": 1508,
+        "draws": 10
+      },
+      "aggressor": {
+        "scoreRate": 0.1412,
+        "meanMargin": -17.55,
+        "wins": 844,
+        "losses": 5150,
+        "draws": 6
+      }
+    },
+    "match-prize+1": {
+      "beginner": {
+        "scoreRate": 0.8847,
+        "meanMargin": 21.58,
+        "wins": 5307,
+        "losses": 691,
+        "draws": 2
+      },
+      "casual": {
+        "scoreRate": 0.8145,
+        "meanMargin": 16.99,
+        "wins": 4884,
+        "losses": 1110,
+        "draws": 6
+      },
+      "skilled": {
+        "scoreRate": 0.7386,
+        "meanMargin": 12.39,
+        "wins": 4430,
+        "losses": 1567,
+        "draws": 3
+      },
+      "expert": {
+        "scoreRate": 0.4991,
+        "meanMargin": 0.23,
+        "wins": 2989,
+        "losses": 3000,
+        "draws": 11
+      },
+      "ppo-270k": {
+        "scoreRate": 0.1873,
+        "meanMargin": -14.88,
+        "wins": 1123,
+        "losses": 4876,
+        "draws": 1
+      },
+      "random": {
+        "scoreRate": 0.8848,
+        "meanMargin": 21.87,
+        "wins": 5306,
+        "losses": 688,
+        "draws": 6
+      },
+      "match-prize": {
+        "scoreRate": 0.9923,
+        "meanMargin": 47.03,
+        "wins": 5954,
+        "losses": 46,
+        "draws": 0
+      },
+      "noisy-match": {
+        "scoreRate": 0.4988,
+        "meanMargin": 0.86,
+        "wins": 2981,
+        "losses": 2996,
+        "draws": 23
+      },
+      "pot-aware": {
+        "scoreRate": 0.9817,
+        "meanMargin": 29.3,
+        "wins": 5890,
+        "losses": 110,
+        "draws": 0
+      },
+      "hoarder": {
+        "scoreRate": 0.6177,
+        "meanMargin": 4.38,
+        "wins": 3706,
+        "losses": 2294,
+        "draws": 0
+      },
+      "aggressor": {
+        "scoreRate": 0.2182,
+        "meanMargin": -14.6,
+        "wins": 1260,
+        "losses": 4642,
+        "draws": 98
+      }
+    },
+    "noisy-match": {
+      "beginner": {
+        "scoreRate": 0.9095,
+        "meanMargin": 25.33,
+        "wins": 5455,
+        "losses": 541,
+        "draws": 4
+      },
+      "casual": {
+        "scoreRate": 0.8661,
+        "meanMargin": 20.42,
+        "wins": 5194,
+        "losses": 801,
+        "draws": 5
+      },
+      "skilled": {
+        "scoreRate": 0.7997,
+        "meanMargin": 15.66,
+        "wins": 4795,
+        "losses": 1198,
+        "draws": 7
+      },
+      "expert": {
+        "scoreRate": 0.5293,
+        "meanMargin": 2.54,
+        "wins": 3169,
+        "losses": 2817,
+        "draws": 14
+      },
+      "ppo-270k": {
+        "scoreRate": 0.3053,
+        "meanMargin": -9.98,
+        "wins": 1769,
+        "losses": 4105,
+        "draws": 126
+      },
+      "random": {
+        "scoreRate": 0.9199,
+        "meanMargin": 25.94,
+        "wins": 5517,
+        "losses": 478,
+        "draws": 5
+      },
+      "match-prize": {
+        "scoreRate": 0.5623,
+        "meanMargin": 2.89,
+        "wins": 3357,
+        "losses": 2610,
+        "draws": 33
+      },
+      "match-prize+1": {
+        "scoreRate": 0.5012,
+        "meanMargin": -0.86,
+        "wins": 2996,
+        "losses": 2981,
+        "draws": 23
+      },
+      "pot-aware": {
+        "scoreRate": 0.9623,
+        "meanMargin": 31.31,
+        "wins": 5773,
+        "losses": 225,
+        "draws": 2
+      },
+      "hoarder": {
+        "scoreRate": 0.5391,
+        "meanMargin": -2.12,
+        "wins": 3024,
+        "losses": 2555,
+        "draws": 421
+      },
+      "aggressor": {
+        "scoreRate": 0.5203,
+        "meanMargin": 5.23,
+        "wins": 2901,
+        "losses": 2657,
+        "draws": 442
+      }
+    },
+    "pot-aware": {
+      "beginner": {
+        "scoreRate": 0.7191,
+        "meanMargin": 12.16,
+        "wins": 4312,
+        "losses": 1683,
+        "draws": 5
+      },
+      "casual": {
+        "scoreRate": 0.4808,
+        "meanMargin": -0.71,
+        "wins": 2882,
+        "losses": 3113,
+        "draws": 5
+      },
+      "skilled": {
+        "scoreRate": 0.2908,
+        "meanMargin": -10.62,
+        "wins": 1742,
+        "losses": 4252,
+        "draws": 6
+      },
+      "expert": {
+        "scoreRate": 0.104,
+        "meanMargin": -26.0,
+        "wins": 621,
+        "losses": 5373,
+        "draws": 6
+      },
+      "ppo-270k": {
+        "scoreRate": 0.0572,
+        "meanMargin": -19.89,
+        "wins": 316,
+        "losses": 5630,
+        "draws": 54
+      },
+      "random": {
+        "scoreRate": 0.6763,
+        "meanMargin": 9.85,
+        "wins": 4053,
+        "losses": 1937,
+        "draws": 10
+      },
+      "match-prize": {
+        "scoreRate": 0.0362,
+        "meanMargin": -33.22,
+        "wins": 216,
+        "losses": 5782,
+        "draws": 2
+      },
+      "match-prize+1": {
+        "scoreRate": 0.0183,
+        "meanMargin": -29.3,
+        "wins": 110,
+        "losses": 5890,
+        "draws": 0
+      },
+      "noisy-match": {
+        "scoreRate": 0.0377,
+        "meanMargin": -31.31,
+        "wins": 225,
+        "losses": 5773,
+        "draws": 2
+      },
+      "hoarder": {
+        "scoreRate": 0.425,
+        "meanMargin": -2.32,
+        "wins": 2550,
+        "losses": 3450,
+        "draws": 0
+      },
+      "aggressor": {
+        "scoreRate": 0.0107,
+        "meanMargin": -24.02,
+        "wins": 64,
+        "losses": 5936,
+        "draws": 0
+      }
+    },
+    "hoarder": {
+      "beginner": {
+        "scoreRate": 0.8566,
+        "meanMargin": 20.18,
+        "wins": 5133,
+        "losses": 854,
+        "draws": 13
+      },
+      "casual": {
+        "scoreRate": 0.7901,
+        "meanMargin": 15.74,
+        "wins": 4735,
+        "losses": 1254,
+        "draws": 11
+      },
+      "skilled": {
+        "scoreRate": 0.6963,
+        "meanMargin": 9.99,
+        "wins": 4167,
+        "losses": 1812,
+        "draws": 21
+      },
+      "expert": {
+        "scoreRate": 0.3616,
+        "meanMargin": -4.28,
+        "wins": 2167,
+        "losses": 3828,
+        "draws": 5
+      },
+      "ppo-270k": {
+        "scoreRate": 0.2907,
+        "meanMargin": -7.5,
+        "wins": 1674,
+        "losses": 4186,
+        "draws": 140
+      },
+      "random": {
+        "scoreRate": 0.8822,
+        "meanMargin": 22.46,
+        "wins": 5291,
+        "losses": 705,
+        "draws": 4
+      },
+      "match-prize": {
+        "scoreRate": 0.2522,
+        "meanMargin": -11.22,
+        "wins": 1508,
+        "losses": 4482,
+        "draws": 10
+      },
+      "match-prize+1": {
+        "scoreRate": 0.3823,
+        "meanMargin": -4.38,
+        "wins": 2294,
+        "losses": 3706,
+        "draws": 0
+      },
+      "noisy-match": {
+        "scoreRate": 0.4609,
+        "meanMargin": 2.12,
+        "wins": 2555,
+        "losses": 3024,
+        "draws": 421
+      },
+      "pot-aware": {
+        "scoreRate": 0.575,
+        "meanMargin": 2.32,
+        "wins": 3450,
+        "losses": 2550,
+        "draws": 0
+      },
+      "aggressor": {
+        "scoreRate": 0.7755,
+        "meanMargin": 28.74,
+        "wins": 3956,
+        "losses": 650,
+        "draws": 1394
+      }
+    },
+    "aggressor": {
+      "beginner": {
+        "scoreRate": 0.8294,
+        "meanMargin": 16.58,
+        "wins": 4973,
+        "losses": 1020,
+        "draws": 7
+      },
+      "casual": {
+        "scoreRate": 0.7608,
+        "meanMargin": 12.68,
+        "wins": 4560,
+        "losses": 1430,
+        "draws": 10
+      },
+      "skilled": {
+        "scoreRate": 0.6933,
+        "meanMargin": 8.85,
+        "wins": 4159,
+        "losses": 1839,
+        "draws": 2
+      },
+      "expert": {
+        "scoreRate": 0.4682,
+        "meanMargin": -2.51,
+        "wins": 2804,
+        "losses": 3186,
+        "draws": 10
+      },
+      "ppo-270k": {
+        "scoreRate": 0.1082,
+        "meanMargin": -21.01,
+        "wins": 649,
+        "losses": 5350,
+        "draws": 1
+      },
+      "random": {
+        "scoreRate": 0.8298,
+        "meanMargin": 17.11,
+        "wins": 4976,
+        "losses": 1018,
+        "draws": 6
+      },
+      "match-prize": {
+        "scoreRate": 0.8588,
+        "meanMargin": 17.55,
+        "wins": 5150,
+        "losses": 844,
+        "draws": 6
+      },
+      "match-prize+1": {
+        "scoreRate": 0.7818,
+        "meanMargin": 14.6,
+        "wins": 4642,
+        "losses": 1260,
+        "draws": 98
+      },
+      "noisy-match": {
+        "scoreRate": 0.4797,
+        "meanMargin": -5.23,
+        "wins": 2657,
+        "losses": 2901,
+        "draws": 442
+      },
+      "pot-aware": {
+        "scoreRate": 0.9893,
+        "meanMargin": 24.02,
+        "wins": 5936,
+        "losses": 64,
+        "draws": 0
+      },
+      "hoarder": {
+        "scoreRate": 0.2245,
+        "meanMargin": -28.74,
+        "wins": 650,
+        "losses": 3956,
+        "draws": 1394
+      }
+    }
+  }
+}
