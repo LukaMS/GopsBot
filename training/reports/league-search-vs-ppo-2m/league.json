@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-11-05T15:03:29.027177+00:00",
+  "seed": 9182,
+  "deckSize": 13,
+  "gamesPerSeat": 3000,
+  "ratingModel": "bradley-terry, draws = half win, elo scale",
+  "anchor": "mean",
+  "bootstrapSamples": 200,
+  "ratings": [
+    {
+      "name": "search-i120",
+      "elo": 10.2,
+      "elo95CI": [
+        6.1,
+        14.3
+      ],
+      "meanScoreRate": 0.5292,
+      "games": 6000
+    },
+    {
+      "name": "ppo-2m",
+      "elo": -10.2,
+      "elo95CI": [
+        -14.3,
+        -6.1
+      ],
+      "meanScoreRate": 0.4708,
+      "games": 6000
+    }
+  ],
+  "matrix": {
+    "search-i120": {
+      "ppo-2m": {
+        "scoreRate": 0.5292,
+        "meanMargin": -0.37,
+        "wins": 3066,
+        "losses": 2715,
+        "draws": 219
+      }
+    },
+    "ppo-2m": {
+      "search-i120": {
+        "scoreRate": 0.4708,
+        "meanMargin": 0.37,
+        "wins": 2715,
+        "losses": 3066,
+        "draws": 219
+      }
+    }
+  }
+}

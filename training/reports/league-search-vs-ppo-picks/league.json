@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-11-05T15:11:23.801001+00:00",
+  "seed": 9182,
+  "deckSize": 13,
+  "gamesPerSeat": 3000,
+  "ratingModel": "bradley-terry, draws = half win, elo scale",
+  "anchor": "mean",
+  "bootstrapSamples": 200,
+  "ratings": [
+    {
+      "name": "ppo-2m-u350",
+      "elo": 50.3,
+      "elo95CI": [
+        46.1,
+        55.0
+      ],
+      "meanScoreRate": 0.6046,
+      "games": 12000
+    },
+    {
+      "name": "search-i120",
+      "elo": 26.7,
+      "elo95CI": [
+        22.8,
+        31.1
+      ],
+      "meanScoreRate": 0.5556,
+      "games": 12000
+    },
+    {
+      "name": "ppo-270k-u825",
+      "elo": -77.0,
+      "elo95CI": [
+        -81.2,
+        -72.9
+      ],
+      "meanScoreRate": 0.3398,
+      "games": 12000
+    }
+  ],
+  "matrix": {
+    "search-i120": {
+      "ppo-2m-u350": {
+        "scoreRate": 0.5572,
+        "meanMargin": 0.56,
+        "wins": 3247,
+        "losses": 2561,
+        "draws": 192
+      },
+      "ppo-270k-u825": {
+        "scoreRate": 0.554,
+        "meanMargin": -1.14,
+        "wins": 3269,
+        "losses": 2621,
+        "draws": 110
+      }
+    },
+    "ppo-2m-u350": {
+      "search-i120": {
+        "scoreRate": 0.4428,
+        "meanMargin": -0.56,
+        "wins": 2561,
+        "losses": 3247,
+        "draws": 192
+      },
+      "ppo-270k-u825": {
+        "scoreRate": 0.7664,
+        "meanMargin": 8.85,
+        "wins": 4493,
+        "losses": 1296,
+        "draws": 211
+      }
+    },
+    "ppo-270k-u825": {
+      "search-i120": {
+        "scoreRate": 0.446,
+        "meanMargin": 1.14,
+        "wins": 2621,
+        "losses": 3269,
+        "draws": 110
+      },
+      "ppo-2m-u350": {
+        "scoreRate": 0.2336,
+        "meanMargin": -8.85,
+        "wins": 1296,
+        "losses": 4493,
+        "draws": 211
+      }
+    }
+  }
+}

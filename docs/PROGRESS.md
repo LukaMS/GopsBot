@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-05)
 
-- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
-- **In progress:** **1.6**, unticked. The 13-card value run was stopped by hand at iteration 135 and missed all three targets. The same-budget PPO baseline came closer (see the slice 2 entry). The open decision is whether to run PPO at the plan's original scale before closing 1.6.
+- **Done:** 0.1, 0.2, 0.4, 1.1–1.6, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Next:** **0.3** (best-response probe), then 1.7 and 2.4. 1.6 closed with its targets only partly met: no bot reached all three (see the slice 3 entry).
 - See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
@@ -18,7 +18,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - Any new model must beat this report.
 - **Even short training now beats v1.** 200 updates × 256 games (51k games, about 50 s on CPU) give policies at about +410 Elo. They beat v1 Expert 0.63–0.72 and edge out `match-prize` (0.51–0.57). See the 1.2 entry.
 - **Targets for the retrained policy (1.6):** ≥ 0.75 vs `match-prize`, ≥ 0.95 vs `random`, ≥ 0.85 vs old Expert.
-- **13-card result (1.6):** the search bot beats every other bot head to head, but narrowly (0.52–0.60 vs the top heuristics and old Expert) and it barely punishes weak play (0.82 vs random). PPO on the same game budget takes 4.5 min instead of 4.5 h, tops the league at +509, and punishes far harder, yet loses to search 0.45–0.55. Neither meets the targets.
+- **13-card result (1.6):** no bot met all three targets, and the bots don't form a ladder. The search bot beats every PPO checkpoint tested (0.53–0.56) and every other bot, but narrowly, and barely punishes weak play (0.82 vs random). The best PPO checkpoint (`ppo-deck13` update 350) scores 0.79 / 0.86 / 0.75 vs match-prize / random / old Expert. More PPO training doesn't help: it cycles, and later checkpoints beat earlier PPOs while doing worse against most other opponents.
 - **Env speed:** the reference env runs about 1.5k games/s on this CPU. `VectorGOPSEnvironment` (1.1) runs 100–150k games/s (`python -m training.gops_rl bench-env`).
   - The full 11-agent, 3,000-game release league now takes **7 s** (it was 278 s).
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
@@ -351,6 +351,30 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **For 2.3:** the two bots suit different jobs. PPO is the natural Skilled tier and a good source of exploitation; search is the natural Expert base. Not yet known: how a blend performs, and how exploitable PPO is at 13 cards (it was nearly fully exploitable on 5 cards, and 0.3 measures this).
 - **Remaining for 1.6:** the plan's original PPO scale (2k–5k updates × 1,024 games) was never run, because 1.8 replaced it. 2,000 updates × 1,024 games would take about 35 min at this speed. Decide whether to run it, then tick 1.6 with a note on which targets were met.
 - **Not verified:** PPO's exploitability at 13 cards, and how either bot does against real people.
+
+### 1.6 Long run, slice 3: full-scale PPO (task closed, targets partly met)
+- **The run:** `training/configs/ppo-deck13.yaml`, 2,000 updates × 1,024 games = 2.05M games, **19.4 min** on CPU (about 1,760 games/s, so faster than the 35 min estimated). Otherwise the same as the baseline.
+- **The final checkpoint was worse than the 270k baseline**, not better, against most fixed opponents: 0.82 vs random (0.90), 0.63 vs old Expert (0.73), 0.47 vs `aggressor` (0.89). It still beats the baseline 0.71 head to head.
+- **Checkpoint sweep:** all 82 checkpoints of both PPO runs against eight fixed opponents, 1,000 deals per seat, seed 5555, in 70 s. The script was a scratch file and isn't in the repo.
+  - PPO cycles. Over the second half of each run the score vs match-prize has a standard deviation of 0.06–0.07 between checkpoints, against about 0.01 of sampling noise.
+  - Over the long run's second half, the mean is 0.79 vs random and 0.65 vs old Expert. Score vs random falls from 0.90 at update 250 and doesn't come back.
+  - No checkpoint reached the random or Expert target. The sweep's maxima, which are selection-biased, were 0.924 and 0.767.
+- **Picks re-measured on the league's deals** (seed 9182, not used to pick them). They held up, so selection bias is small. `training/reports/league-ppo-deck13/`:
+
+  | Agent | Random (0.95) | Match-prize (0.75) | Old Expert (0.85) | Elo | vs search |
+  |---|---:|---:|---:|---:|---:|
+  | `ppo-deck13` u350 | 0.860 | **0.788** | 0.750 | +458 | 0.443 |
+  | baseline u1050 | 0.896 | 0.680 | 0.726 | +448 | 0.453 |
+  | baseline u825 | 0.867 | **0.752** | 0.702 | +433 | 0.446 |
+  | `ppo-deck13` u2000 | 0.816 | 0.719 | 0.633 | +417 | 0.471 |
+  | search i120 (other league) | 0.822 | 0.545 | 0.571 | +344 | — |
+
+  The Elo values for the PPO rows come from one league; search's comes from another, so compare head-to-heads. Search matches: `league-search-vs-ppo/`, `league-search-vs-ppo-2m/` and `league-search-vs-ppo-picks/`.
+- **The PPO bots aren't transitive.** u2000 beats u350 0.60, u1050 0.71 and u825 0.70, u350 beats u1050 0.65 and u825 0.77, and u1050 beats u825 0.61. So u2000 is the best of them against PPO and the weakest against most other opponents. Each generation learns to beat recent versions of itself. PPO training doesn't produce a steadily stronger bot here, and any PPO score against a single opponent says little.
+- **Outcome for the done-when:** of the three targets, only match-prize was met, by u350 and u825. Random and old Expert were not met by any bot on the league's deals. Ticked under the stop-limit rule the user set on 2026-11-04, with the misses recorded here. The reason for stopping is that neither more search iterations nor more PPO updates improved these numbers.
+- **For 1.7:** select checkpoints by a sweep, not the last update, and gate on several opponents. The gaps between PPO checkpoints are as large as the gaps the gates are meant to measure.
+- **For 2.3:** `ppo-deck13` u350 is the best single PPO checkpoint so far. Search is still the only bot with a winning record against all of them. `training/runs/` is gitignored, so these checkpoints exist only on this machine; copy any that a release needs.
+- **Not verified:** exploitability of any 13-card bot (0.3 measures this), and play against real people. Each PPO run used one seed, so which checkpoint comes out best is partly luck.
 
 ### 4.2 Motion pass (done while the 1.6 run trains)
 - **Card flip:** bid cards and each new prize now arrive *face down* and turn over.
