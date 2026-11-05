@@ -38,7 +38,7 @@
           "scoreRate": 0.286825
         }
       ],
-      "exploitabilityProbe": 0.43285
+      "worstBaselineShortfall": 0.43285
     },
     {
       "checkpoint": "checkpoint-0030.pt",
@@ -73,7 +73,7 @@
           "scoreRate": 0.513
         }
       ],
-      "exploitabilityProbe": 0.36975
+      "worstBaselineShortfall": 0.36975
     },
     {
       "checkpoint": "checkpoint-0040.pt",
@@ -108,7 +108,7 @@
           "scoreRate": 0.711025
         }
       ],
-      "exploitabilityProbe": 0.294825
+      "worstBaselineShortfall": 0.294825
     },
     {
       "checkpoint": "checkpoint-0160.pt",
@@ -143,7 +143,7 @@
           "scoreRate": 0.890275
         }
       ],
-      "exploitabilityProbe": 0.06395
+      "worstBaselineShortfall": 0.06395
     }
   ],
   "tiers": {
@@ -180,7 +180,7 @@
           "scoreRate": 0.286825
         }
       ],
-      "exploitabilityProbe": 0.43285
+      "worstBaselineShortfall": 0.43285
     },
     "casual": {
       "checkpoint": "checkpoint-0030.pt",
@@ -215,7 +215,7 @@
           "scoreRate": 0.513
         }
       ],
-      "exploitabilityProbe": 0.36975
+      "worstBaselineShortfall": 0.36975
     },
     "skilled": {
       "checkpoint": "checkpoint-0040.pt",
@@ -250,7 +250,7 @@
           "scoreRate": 0.711025
         }
       ],
-      "exploitabilityProbe": 0.294825
+      "worstBaselineShortfall": 0.294825
     },
     "expert": {
       "checkpoint": "checkpoint-0160.pt",
@@ -285,7 +285,7 @@
           "scoreRate": 0.890275
         }
       ],
-      "exploitabilityProbe": 0.06395
+      "worstBaselineShortfall": 0.06395
     }
   }
 }

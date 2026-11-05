@@ -1,0 +1,283 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-11-05T15:21:35.228850+00:00",
+  "settings": {
+    "deck_size": 5,
+    "updates": 200,
+    "games_per_update": 256,
+    "reward": "win_loss",
+    "hidden_size": 128,
+    "hidden_layers": 2,
+    "checks": 6,
+    "check_games": 500,
+    "evaluation_games": 2000,
+    "seed": 9182
+  },
+  "agents": [
+    {
+      "agent": "match-prize",
+      "scoreRate": 1.0,
+      "scoreRate95CI": [
+        1.0,
+        1.0
+      ],
+      "exploitability": 1.0,
+      "meanMargin": 4.7,
+      "wins": 4000,
+      "losses": 0,
+      "draws": 0,
+      "bestUpdate": 33,
+      "curve": [
+        {
+          "update": 33,
+          "games": 8448,
+          "score": 1.0
+        },
+        {
+          "update": 66,
+          "games": 16896,
+          "score": 1.0
+        },
+        {
+          "update": 99,
+          "games": 25344,
+          "score": 1.0
+        },
+        {
+          "update": 132,
+          "games": 33792,
+          "score": 1.0
+        },
+        {
+          "update": 165,
+          "games": 42240,
+          "score": 1.0
+        },
+        {
+          "update": 198,
+          "games": 50688,
+          "score": 1.0
+        },
+        {
+          "update": 200,
+          "games": 51200,
+          "score": 1.0
+        }
+      ],
+      "seconds": 15.2,
+      "exactExploitability": 1.0
+    },
+    {
+      "agent": "random",
+      "scoreRate": 0.8722,
+      "scoreRate95CI": [
+        0.8619,
+        0.8825
+      ],
+      "exploitability": 0.7445,
+      "meanMargin": 4.27,
+      "wins": 3448,
+      "losses": 470,
+      "draws": 82,
+      "bestUpdate": 132,
+      "curve": [
+        {
+          "update": 33,
+          "games": 8448,
+          "score": 0.816
+        },
+        {
+          "update": 66,
+          "games": 16896,
+          "score": 0.847
+        },
+        {
+          "update": 99,
+          "games": 25344,
+          "score": 0.855
+        },
+        {
+          "update": 132,
+          "games": 33792,
+          "score": 0.8805
+        },
+        {
+          "update": 165,
+          "games": 42240,
+          "score": 0.85
+        },
+        {
+          "update": 198,
+          "games": 50688,
+          "score": 0.873
+        },
+        {
+          "update": 200,
+          "games": 51200,
+          "score": 0.875
+        }
+      ],
+      "seconds": 13.8,
+      "exactExploitability": 0.8034
+    },
+    {
+      "agent": "noisy-match",
+      "scoreRate": 0.773,
+      "scoreRate95CI": [
+        0.7609,
+        0.7851
+      ],
+      "exploitability": 0.546,
+      "meanMargin": 2.71,
+      "wins": 3017,
+      "losses": 833,
+      "draws": 150,
+      "bestUpdate": 165,
+      "curve": [
+        {
+          "update": 33,
+          "games": 8448,
+          "score": 0.7255
+        },
+        {
+          "update": 66,
+          "games": 16896,
+          "score": 0.7535
+        },
+        {
+          "update": 99,
+          "games": 25344,
+          "score": 0.74
+        },
+        {
+          "update": 132,
+          "games": 33792,
+          "score": 0.752
+        },
+        {
+          "update": 165,
+          "games": 42240,
+          "score": 0.7895
+        },
+        {
+          "update": 198,
+          "games": 50688,
+          "score": 0.7815
+        },
+        {
+          "update": 200,
+          "games": 51200,
+          "score": 0.788
+        }
+      ],
+      "seconds": 12.6,
+      "exactExploitability": 0.6949
+    },
+    {
+      "agent": "ppo-400",
+      "scoreRate": 0.9944,
+      "scoreRate95CI": [
+        0.992,
+        0.9965
+      ],
+      "exploitability": 0.9888,
+      "meanMargin": 3.83,
+      "wins": 3977,
+      "losses": 22,
+      "draws": 1,
+      "bestUpdate": 198,
+      "curve": [
+        {
+          "update": 33,
+          "games": 8448,
+          "score": 0.9455
+        },
+        {
+          "update": 66,
+          "games": 16896,
+          "score": 0.96
+        },
+        {
+          "update": 99,
+          "games": 25344,
+          "score": 0.996
+        },
+        {
+          "update": 132,
+          "games": 33792,
+          "score": 0.988
+        },
+        {
+          "update": 165,
+          "games": 42240,
+          "score": 0.996
+        },
+        {
+          "update": 198,
+          "games": 50688,
+          "score": 0.997
+        },
+        {
+          "update": 200,
+          "games": 51200,
+          "score": 0.993
+        }
+      ],
+      "seconds": 13.8,
+      "exactExploitability": 0.9985
+    },
+    {
+      "agent": "search-30",
+      "scoreRate": 0.4806,
+      "scoreRate95CI": [
+        0.4664,
+        0.4955
+      ],
+      "exploitability": -0.0387,
+      "meanMargin": 0.01,
+      "wins": 1736,
+      "losses": 1891,
+      "draws": 373,
+      "bestUpdate": 132,
+      "curve": [
+        {
+          "update": 33,
+          "games": 8448,
+          "score": 0.416
+        },
+        {
+          "update": 66,
+          "games": 16896,
+          "score": 0.445
+        },
+        {
+          "update": 99,
+          "games": 25344,
+          "score": 0.46
+        },
+        {
+          "update": 132,
+          "games": 33792,
+          "score": 0.486
+        },
+        {
+          "update": 165,
+          "games": 42240,
+          "score": 0.476
+        },
+        {
+          "update": 198,
+          "games": 50688,
+          "score": 0.481
+        },
+        {
+          "update": 200,
+          "games": 51200,
+          "score": 0.4595
+        }
+      ],
+      "seconds": 42.7,
+      "exactExploitability": 0.0758
+    }
+  ]
+}

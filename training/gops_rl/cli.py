@@ -11,6 +11,7 @@ from .contracts import write_fixtures
 from .export import export_release
 from .league_eval import parse_agent_spec, run_league
 from .ppo import resolve_device, train
+from .probe import ProbeSettings, probe_report, write_probe_report
 from .solver import ExactSolver, ExactSolverAgent, describe_solution, exploitability_report, render_exploitability_markdown
 from .value_iteration import train_values
 from .vector_env import REWARD_KINDS, benchmark
@@ -95,6 +96,22 @@ def build_parser() -> argparse.ArgumentParser:
     exploit_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
     exploit_parser.add_argument("--output", type=Path, help="Write exploitability.json and exploitability.md here")
 
+    probe_parser = commands.add_parser(
+        "probe",
+        help="Best-response probe: train a fresh PPO agent against each frozen agent",
+        description="Agent specs are the same as for league. The score is a lower bound on how exploitable each agent is.",
+    )
+    probe_parser.add_argument("--agent", dest="agents", action="append", default=[], metavar="SPEC", help="Add an agent (repeatable)")
+    probe_parser.add_argument("--deck-size", type=int, default=13)
+    probe_parser.add_argument("--updates", type=int, default=ProbeSettings.updates)
+    probe_parser.add_argument("--games-per-update", type=int, default=ProbeSettings.games_per_update)
+    probe_parser.add_argument("--reward", choices=REWARD_KINDS, default=ProbeSettings.reward)
+    probe_parser.add_argument("--evaluation-games", type=int, default=ProbeSettings.evaluation_games, help="Held-out deals per seat")
+    probe_parser.add_argument("--seed", type=int, default=ProbeSettings.seed)
+    probe_parser.add_argument("--exact", action="store_true", help="Also compute the exact exploitability (up to about 6 cards)")
+    probe_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
+    probe_parser.add_argument("--output", type=Path, default=Path("training/reports/probe"))
+
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
@@ -149,6 +166,25 @@ def _run_exploitability_command(args: argparse.Namespace) -> str:
     return markdown
 
 
+def _run_probe_command(args: argparse.Namespace) -> Path:
+    if not args.agents:
+        raise SystemExit("probe needs at least one --agent")
+    device = resolve_device(args.device)
+    agents = []
+    for index, spec in enumerate(args.agents, start=1):
+        agents += parse_agent_spec(spec, device, args.seed + index)
+    settings = ProbeSettings(
+        deck_size=args.deck_size,
+        updates=args.updates,
+        games_per_update=args.games_per_update,
+        reward=args.reward,
+        evaluation_games=args.evaluation_games,
+        seed=args.seed,
+    )
+    report = probe_report(agents, settings, device, args.exact, progress=lambda line: print(line, flush=True))
+    return write_probe_report(report, args.output)
+
+
 def main() -> None:
     args = build_parser().parse_args()
     if args.command == "train":
@@ -172,6 +208,8 @@ def main() -> None:
         result = describe_solution(solver, time.perf_counter() - started)
     elif args.command == "exploitability":
         result = _run_exploitability_command(args)
+    elif args.command == "probe":
+        result = _run_probe_command(args)
     elif args.command == "write-fixtures":
         result = write_fixtures()
     elif args.command == "bench-env":

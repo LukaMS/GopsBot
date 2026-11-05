@@ -50,6 +50,20 @@ The network is set by `architecture`: `tanh` (the v1 net) or `relu-layernorm` (L
 
 Agents expose exact bid distributions through `action_probabilities`: policies, `random` and `noisy-match` compute them, and deterministic heuristics become one-hot rows. `training/configs/deck5.yaml` is the 5-card sanity run.
 
+## Best-response probe
+
+Above about 6 cards an exact best response isn't practical, so `gops_rl/probe.py` trains one: a fresh PPO agent plays only the frozen target for a fixed budget (default 300 updates × 512 games), and its score is the number. A target with a heavy search cost slows the probe to the search's speed.
+
+```powershell
+.venv\Scripts\python -m training.gops_rl probe --agent "expert=onnx:web/public/models/expert-v1.onnx" --output training/reports/probe
+# On small decks, check the probe against the true value:
+.venv\Scripts\python -m training.gops_rl probe --deck-size 5 --updates 200 --games-per-update 256 --exact --agent noisy-match
+```
+
+- **Exploitability** here is 2 × score − 1, the same scale as the exact solver's `win_loss` value. It can come out slightly below 0 when the probe finds nothing.
+- **It's a lower bound.** A bigger budget can only find more, so compare agents at the same settings.
+- **Deals:** training, picking the best snapshot and the reported score each use their own deals, so picking a snapshot doesn't inflate the score.
+
 ## Value iteration and depth-1 search
 
 PPO self-play doesn't converge to the equilibrium. On 5 cards its policy ends up almost deterministic and 0.999 exploitable (plan 0.4/1.8). The alternative is a value network trained toward equilibrium values, with the bot playing by solving a matrix game at every decision:

@@ -65,7 +65,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - more heuristic baselines: `match-prize`, `match-prize+1`, `noisy-match` (a human proxy), `hoarder` (saves high cards), `aggressor`;
   - a JSON + Markdown report.
   *Done when:* it reproduces the table in §1. ✅ Baseline in `training/reports/league-release-v1/`.
-- [ ] **0.3 [M]** Add a best-response probe: train a fresh PPO agent for a fixed budget against a **frozen** policy and report its score rate as the real exploitability number. Replace the mislabeled `exploitabilityProbe`.
+- [x] **0.3 [M]** Add a best-response probe: train a fresh PPO agent for a fixed budget against a **frozen** policy and report its score rate as the real exploitability number. Replace the mislabeled `exploitabilityProbe`. ✅ `gops_rl/probe.py` and the `probe` command. On 5 cards it stays below the exact value and misses 0.0–0.15. At 13 cards, 154k training games score 0.88–0.99 against every PPO bot and 0.96 against old Expert, but only **0.467 against search**. It's a lower bound, so that's no proof search is unexploitable. The old field is now `worstBaselineShortfall`.
 - [x] **0.4 [L]** Add an exact solver for small decks (n ≤ 6–7): backward induction with a zero-sum matrix-game LP at each state. Use it to measure **true exploitability** and to sanity-check the PPO pipeline on small decks before spending compute on 13 cards. ✅ `gops_rl/solver.py` adds `solve` and `exploitability` commands. Solving takes 0.2 s at 5 cards and 10–26 s at 7; an exact best response takes 2 s at 5 cards and 40 s at 6. **The sanity check failed:** on 5 cards, PPO's exploitability *rises* during training, from 0.79 to 0.999 (win/loss), even though it scores 0.45 against the exact solver. Entropy, LR and opponent-mix ablations don't fix it (see `docs/PROGRESS.md`).
 
 ### Phase 1 — Training pipeline upgrades
@@ -151,7 +151,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
 ## 5. Execution order
-**Done:** 0.1, 0.2, 0.4, 1.1–1.6, 1.8, 4.2–4.5, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
+**Done:** 0.1–0.4, 1.1–1.6, 1.8, 4.2–4.5, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
 
 **Remaining, in order.** `/next` takes the first unchecked item in this list.
 1. ~~**1.1** Vectorized environment~~ ✅
@@ -162,7 +162,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 6. ~~**0.4** Exact solver for small decks. Use it to sanity-check the pipeline before the long run.~~ ✅ PPO self-play doesn't converge to the equilibrium (see 0.4)
 7. ~~**1.8** Converge toward the equilibrium (added after 0.4)~~ ✅ value iteration + depth-1 search
 8. ~~**1.6** Long training run~~ ✅ targets only partly met; see the plan entry
-9. **0.3** Best-response probe
+9. ~~**0.3** Best-response probe~~ ✅ search has no edge the probe can find; every PPO bot does
 10. **1.7** New release gates
 11. **2.4** Pure-TS MLP (drop onnxruntime-web)
 12. **2.2** Exact endgame solver

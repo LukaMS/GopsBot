@@ -4,8 +4,8 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-05)
 
-- **Done:** 0.1, 0.2, 0.4, 1.1–1.6, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
-- **Next:** **0.3** (best-response probe), then 1.7 and 2.4. 1.6 closed with its targets only partly met: no bot reached all three (see the slice 3 entry).
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Next:** **1.7** (new release gates), then 2.4 and 2.2. 1.6 closed with its targets only partly met (see its slice 3 entry).
 - See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
@@ -19,6 +19,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 - **Even short training now beats v1.** 200 updates × 256 games (51k games, about 50 s on CPU) give policies at about +410 Elo. They beat v1 Expert 0.63–0.72 and edge out `match-prize` (0.51–0.57). See the 1.2 entry.
 - **Targets for the retrained policy (1.6):** ≥ 0.75 vs `match-prize`, ≥ 0.95 vs `random`, ≥ 0.85 vs old Expert.
 - **13-card result (1.6):** no bot met all three targets, and the bots don't form a ladder. The search bot beats every PPO checkpoint tested (0.53–0.56) and every other bot, but narrowly, and barely punishes weak play (0.82 vs random). The best PPO checkpoint (`ppo-deck13` update 350) scores 0.79 / 0.86 / 0.75 vs match-prize / random / old Expert. More PPO training doesn't help: it cycles, and later checkpoints beat earlier PPOs while doing worse against most other opponents.
+- **Exploitability at 13 cards (0.3):** a fresh agent trained for 154k games scores 0.88–0.99 against every PPO bot and 0.96 against old Expert, but only 0.467 against the search bot. Search is the only bot here with no exploitable weakness the probe can find, so it should be the base for Expert.
 - **Env speed:** the reference env runs about 1.5k games/s on this CPU. `VectorGOPSEnvironment` (1.1) runs 100–150k games/s (`python -m training.gops_rl bench-env`).
   - The full 11-agent, 3,000-game release league now takes **7 s** (it was 278 s).
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
@@ -375,6 +376,50 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **For 1.7:** select checkpoints by a sweep, not the last update, and gate on several opponents. The gaps between PPO checkpoints are as large as the gaps the gates are meant to measure.
 - **For 2.3:** `ppo-deck13` u350 is the best single PPO checkpoint so far. Search is still the only bot with a winning record against all of them. `training/runs/` is gitignored, so these checkpoints exist only on this machine; copy any that a release needs.
 - **Not verified:** exploitability of any 13-card bot (0.3 measures this), and play against real people. Each PPO run used one seed, so which checkpoint comes out best is partly luck.
+
+### 0.3 Best-response probe
+- **`training/gops_rl/probe.py`, CLI `probe`:** a fresh PPO agent (tanh 128×2, obs v2, `win_loss`) plays only the frozen target, by default for 300 updates × 512 games = 154k games. Its greedy play is checked 6 times on 500 deals per seat. The best snapshot is then scored on 2,000 held-out deals per seat.
+  - Greedy, because a fixed target always has a deterministic best response.
+  - Exploitability = 2 × score − 1, the scale of the exact solver's `win_loss` value. It can dip just below 0 when the probe finds nothing.
+  - Training, snapshot checks and the reported score use separate deals.
+  - `--exact` adds the true exploitability on small decks. Any agent spec works, including `search:` and `onnx:`.
+- **Old field renamed:** `exploitabilityProbe` was only `0.5 − worst baseline score`. It's now `worstBaselineShortfall` in `arena.py` and in the shipped `web/public/models/evaluation.json`, which nothing reads.
+- **Validation on 5 cards** (`training/reports/probe-deck5-validation/`, 200 updates × 256 games, 15 s per target, 43 s for search):
+
+  | Agent | Probe | Exact |
+  |---|---:|---:|
+  | match-prize | 1.000 | 1.000 |
+  | random | 0.745 | 0.803 |
+  | noisy-match | 0.546 | 0.695 |
+  | PPO, update 400 | 0.989 | 0.999 |
+  | search, 30 iterations | −0.039 | 0.076 |
+
+  It's a real lower bound: it never exceeded the exact value, and it ordered every agent correctly. It misses 0.0–0.15. It missed search's small true edge entirely, so a result near 0 doesn't prove a bot is unexploitable.
+- **13 cards** (`training/reports/probe-deck13-ppo/` and `probe-deck13-search/`, default budget, about 90 s per target, 64 min for search):
+
+  | Agent | Probe score | 95% CI | Exploitability | Probe's mean margin |
+  |---|---:|---|---:|---:|
+  | match-prize | 1.000 | 1.000–1.000 | 1.000 | +59.3 |
+  | PPO 270k, final | 0.989 | 0.986–0.993 | 0.979 | +27.9 |
+  | noisy-match | 0.977 | 0.973–0.982 | 0.955 | +27.6 |
+  | old Expert | 0.964 | 0.958–0.969 | 0.927 | +27.1 |
+  | PPO 2M, update 350 | 0.950 | 0.944–0.957 | 0.901 | +20.4 |
+  | PPO 2M, final | 0.878 | 0.868–0.888 | 0.756 | +22.4 |
+  | **search, iteration 120** | **0.467** | 0.452–0.483 | **−0.066** | +1.1 |
+
+- **What it means:**
+  - **Search is on another level for robustness.** The same budget that scores 0.88–1.00 against every other bot tested loses to search. PPO's league scores overstated it: update 350, the best all-rounder in 1.6, loses 95% of games to an opponent trained in 90 s.
+  - **That explains the 1.6 trade-off:** PPO bots beat fixed opponents well but have large holes, which a person could learn to find. Search doesn't exploit anyone, but gives little away.
+  - **PPO's 2M final is the sturdiest PPO** (0.878), which fits 1.6: longer training made it weaker against heuristics but harder to exploit.
+  - **`noisy-match` at 0.977** shows this human-proxy heuristic is easy to punish. How far that carries over to real people is untested.
+- **For 1.7:** the probe gives a real gate. It needs about 90 s per PPO target; a search target takes about an hour unless it's run with a smaller budget or less often. Compare only at equal settings.
+- **For 2.3:** build Expert on search. PPO suits the tiers below it, where a beatable hole is a feature.
+- **Tests:** `training/tests/test_probe.py` (16): beats a deterministic agent, stays within the exact bound, the report's arithmetic, repeatability by seed, held-out deals, snapshot selection and restore, greedy legal bids, budget validation, the exact column, and the CLI. 108 Python tests pass.
+- **Gotcha:** on tiny budgets the probe does badly (0.79 vs match-prize at 7.7k games with a 32-unit net), so tests need a realistic budget.
+- **Not verified:**
+  - **Search's true 13-card exploitability.** The probe only shows that 154k games found nothing. Its checks rose from 0.43 to 0.48 over the run, so a bigger budget might do better. It missed about 0.1 on 5 cards, so a true value of 0.1 or more wouldn't be surprising.
+  - **Variance between seeds.** Each probe used one seed.
+  - **Whether greedy is the best evaluation.** Sampled play from the learner wasn't compared.
 
 ### 4.2 Motion pass (done while the 1.6 run trains)
 - **Card flip:** bid cards and each new prize now arrive *face down* and turn over.

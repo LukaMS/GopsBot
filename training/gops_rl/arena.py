@@ -149,7 +149,7 @@ def evaluate_run(
             "games": 2 * games * len(baselines),
             "scoreRate95PercentCI": [round(lower_rate, 6), round(upper_rate, 6)],
             "matchups": baseline_reports,
-            "exploitabilityProbe": round(max(0.0, 0.5 - min(score_rates)), 6),
+            "worstBaselineShortfall": round(max(0.0, 0.5 - min(score_rates)), 6),
         })
         cache_path.write_text(json.dumps({"candidates": reports}, indent=2), encoding="utf-8")
         print(f"{checkpoint.name}: baseline={combined_rate:.3f} elo={reports[-1]['arenaElo']:+.1f}", flush=True)
