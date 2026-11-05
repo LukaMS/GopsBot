@@ -41,7 +41,7 @@ interface PrizeStripProps {
   readonly statuses: ReadonlyMap<Rank, PrizeStatus>
 }
 
-/** All thirteen prizes in rank order, coloured by who took them. */
+/** All thirteen prizes in rank order: filled if you took one, outlined if the bot did, dashed while carried. */
 export function PrizeStrip({ statuses }: PrizeStripProps) {
   const rankLabel = useRankLabel()
   const upcoming = RANKS.filter((rank) => statuses.get(rank) === 'upcoming')

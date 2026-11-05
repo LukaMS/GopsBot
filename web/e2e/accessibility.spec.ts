@@ -1,0 +1,69 @@
+import { createRequire } from 'node:module'
+import { expect, test, type Page } from '@playwright/test'
+
+const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
+
+// A win, a loss and a carry, so the ledger and the prize strip show every outcome.
+const SAVED_MATCH = {
+  schemaVersion: 1,
+  savedAt: '2026-01-01T00:00:00.000Z',
+  difficulty: 'beginner',
+  modelVersion: 'beginner-v1',
+  seed: 42,
+  bids: [[9, 2], [2, 9], [5, 5]],
+}
+
+async function expectNoViolations(page: Page) {
+  // Let colour transitions finish; axe reads them mid-flight otherwise.
+  await page.waitForTimeout(500)
+  await page.addScriptTag({ path: axePath })
+  const violations = await page.evaluate(async () => {
+    const { axe } = window as unknown as { axe: { run: (context: Document, options: object) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: unknown[] }> }> }> } }
+    const results = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })
+    return results.violations.flatMap(({ id, nodes }) => nodes.map(({ target }) => `${id}: ${target.join(' ')}`))
+  })
+  expect(violations).toEqual([])
+}
+
+test('meets WCAG AA on the home page, in dialogs and at the table', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/')
+  await page.evaluate((match) => localStorage.setItem('gops.match-in-progress.v1', JSON.stringify(match)), SAVED_MATCH)
+  await page.reload()
+
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expectNoViolations(page)
+  await page.getByRole('button', { name: 'Close tutorial' }).click()
+  await expectNoViolations(page)
+
+  await page.getByRole('button', { name: 'Settings' }).first().click()
+  await expectNoViolations(page)
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
+  await expectNoViolations(page)
+})
+
+test('outcomes never rely on colour alone', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/')
+  await page.evaluate((match) => localStorage.setItem('gops.match-in-progress.v1', JSON.stringify(match)), SAVED_MATCH)
+  await page.reload()
+  await page.getByRole('button', { name: 'Close tutorial' }).click()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
+
+  // The prize strip separates outcomes by shape: filled, outlined, dashed.
+  const look = (status: string) => page.locator(`.prize-slot.${status}`).first().evaluate((slot) => {
+    const { backgroundColor, borderTopStyle } = getComputedStyle(slot)
+    return { filled: backgroundColor !== 'rgba(0, 0, 0, 0)', border: borderTopStyle }
+  })
+  expect(await look('human')).toMatchObject({ filled: true })
+  expect(await look('bot')).toEqual({ filled: false, border: 'solid' })
+  expect(await look('carried')).toMatchObject({ border: 'dashed' })
+
+  // The ledger says so in words.
+  const ledger = page.locator('.history-list b')
+  await expect(ledger).toHaveText(['Carry', 'Lost', 'Won'])
+})

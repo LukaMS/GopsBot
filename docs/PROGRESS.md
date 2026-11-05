@@ -4,7 +4,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-11-04)
 
-- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4.
+- **Done:** 0.1, 0.2, 0.4, 1.1–1.5, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **In progress:** **1.6**. The 13-card value-iteration run (`training/configs/value-deck13.yaml`, run dir `training/runs/value-deck13/`) runs in the background. When it stops, `summary.json` records why. Then run the league on `best.pt` against the v1 baseline, write the report, and tick 1.6 (see the 1.6 log entry). While it runs, do the UI tasks from Phases 4 and 5.
 - See §5 of the plan for the full order.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -373,6 +373,34 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Checked by eye:** the share image, and the icons at 16 and 32 px on light and dark tab strips and at 180 px with rounded corners.
 - **Gotcha:** in Git Bash, `BASE_PATH=/GopsBot/ npx vite build` turns the value into `/Program Files/Git/GopsBot/`. Set `MSYS_NO_PATHCONV=1` for that command. CI runs on Linux and isn't affected.
 - **Not verified:** a real scraper reading the live page, since that needs a push. After the next deploy, check the link in a preview tool such as opengraph.xyz. Also not checked: the icon on a real iOS home screen.
+
+### 4.5 Contrast audit and colour-independent outcomes (done while the 1.6 run trains)
+- **How it was measured:** a scratch Playwright script walked every text node on every screen, at 1366×860 and 390×844.
+  - It covered home, the resume banner, the tutorial steps, settings, confirm dialogs, the table (empty, selected, carried, the phone ledger open, and win and lose settle beats), results, a load error and a forfeit.
+  - The foreground is the computed colour × opacity. The background is real pixels from a screenshot with the text made transparent, so gradients count. Each style is scored on its 10th-percentile pixel, against 4.5:1 (3:1 for large text).
+  - `axe-core` ran alongside as an independent check.
+- **Result:** 61 of 177 text styles failed at first. Now 6 of 193 are below AA, and all are exempt: 5 are disabled controls and 1 is the decorative "G" on the tutorial card back.
+- **Tokens in `styles.css`; use these for muted text from now on:**
+  - `--ink-soft: #4f625a` on paper and the `#e9e2d2` panels;
+  - `--felt-soft` (paper at 0.8) on felt, up to the `#245b4c` centre of its gradients;
+  - `--deep-soft` (paper at 0.66) on `--felt-deep` and the ledger;
+  - `--focus`, a dark ring on paper and amber on felt. The old amber ring was about 2:1 on paper.
+- **Other colours:** `--red` went from `#bd493e` to `#b43f35`, so small red text passes. The bot, tie and carried text colours are lighter. The `.switch` off track is `#6f7f78`. The favicon keeps the old red, because the difference doesn't show at that size.
+- **Colour alone:** the prize strip was the one real case. Sighted players got only green against red, the most common colour-blind confusion.
+  - You = filled, bot = outlined, carried = dashed, and the legend swatches match.
+  - Checked with Chromium's `Emulation.setEmulatedVisionDeficiency` (deuteranopia, protanopia, achromatopsia): all three stay distinct, even in greyscale.
+  - The ledger already says Won/Lost/Carry in words, the round call says who took the pot, and the winning bid has a ring and a lift.
+- **Bugs the audit found:**
+  - On phones, the tutorial's close × was dark on the felt panel, 1.1:1 and almost invisible. It's now a solid paper circle with a two-tone focus ring, because it straddles both surfaces.
+  - The hero caption ran off the felt circle, and paper text on paper disappeared. It's now centred inside the circle.
+  - `.step-dots` had an `aria-label` with no role, so it's now `role="img"`.
+- **Gotcha:** the bid cards' flip animation fills with `both`, so `opacity` set on the card has no effect once it ends. The losing card uses `filter: brightness(.68)` instead, and its label stays readable because the wrapper is no longer dimmed.
+- **Gotcha:** `axe.run` waits on timers, so it hangs on a Playwright paused clock. Also, `clock.install()` alone doesn't stop time; use `pauseAt`.
+- **Tests:** `e2e/accessibility.spec.ts` runs axe (WCAG 2 A/AA) on the tutorial, home, settings and the table, and checks that the prize strip's filled/outlined/dashed shapes and the ledger's words are there.
+  - Axe can't judge text over gradients, so it's a guard against regressions. The pixel audit is the stronger check, and it was not added to the repo.
+  - 37 unit tests and 14 e2e pass, and the new spec passed 24/24 with `--repeat-each=6`. It waits 500 ms before axe runs.
+  - The scratch audit, which measures sooner after a change, still got 3 axe hits on the phone: two on the "10" slots and one on `.table-status`. The settled colours pass, the spec doesn't see them, and the exact cause wasn't pinned down. Look there first if the spec ever turns flaky.
+- **Not verified:** real screen readers, real colour-blind players, and the non-Chromium browsers. Non-text contrast (WCAG 1.4.11) was checked only for the focus rings and the switch.
 
 ## Working notes for future sessions
 

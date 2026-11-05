@@ -41,7 +41,7 @@ export function Tutorial({ onClose }: TutorialProps) {
         <h2 id="tutorial-title">{steps[step].title}</h2>
         <p>{steps[step].body}</p>
         <div className="tutorial-footer">
-          <div className="step-dots" aria-label={`Tutorial step ${step + 1} of 3`}>
+          <div className="step-dots" role="img" aria-label={`Tutorial step ${step + 1} of 3`}>
             {steps.map((_, index) => <span key={index} className={index === step ? 'active' : ''} />)}
           </div>
           {step < steps.length - 1 ? (
