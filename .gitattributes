@@ -1,3 +1,4 @@
 *.onnx binary
+*.gmlp binary
 *.png binary
 

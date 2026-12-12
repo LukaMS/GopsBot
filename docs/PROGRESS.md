@@ -4,9 +4,9 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-12)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.4, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
-- **Next:** **2.4** (pure-TS MLP), then 2.5 → 2.1 → 2.2 → 2.6 → 2.3 → 1.7.
+- **Next:** **2.5** (keep the bot loaded), then 2.1 → 2.2 → 2.6 → 2.3 → 1.7.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
 - **Not pushed:** 17 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -537,6 +537,17 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Gotchas:**
   - `league` takes `--agent SPEC`, repeatable. It has no `--agents` flag.
   - `league` already includes all seven heuristics by default, so `--agent match-prize` on top of that fails with "Agent names must be unique". Use `--heuristics NAME …` to choose a subset.
+
+### 2.4 Pure-TS MLP (2026-12-12)
+- **Format:** `.gmlp` = magic `GMLP`, a uint32 header length, a JSON header (architecture, sizes, observation version, LayerNorm eps), then float32 weights in a fixed order. `training/gops_rl/mlp_format.py` writes and reads it (with a NumPy forward pass); `web/src/bot/mlp.ts` is the TS twin. Both `tanh` and `relu-layernorm` nets work, and the reader returns logits and the value, which 2.1 will need.
+- **Export:** `export` now writes `<tier>-v1.gmlp` and checks the file against PyTorch on 64 observations (limit 1e-5). The manifest has `observationSize` per entry; the top-level one is gone, as is the schema's `.onnx` pattern. Metrics now say `parityMaxDifference`.
+- **v1 tiers:** re-exported from `training/runs/release-v1` checkpoints. `test_mlp_format.py` compares each shipped `.gmlp` with its original ONNX model on 256 random observations (under 1e-5 for logits and values). The ONNX files, with the old manifest, moved to `training/releases/v1-onnx/` so `onnx:` agents still work.
+- **Agents:** `OnnxPolicyAgent` and the new `MlpFilePolicyAgent` share a base class. The league spec `mlp:<file>` is new, and `release:<dir>` reads either kind of manifest, so the default `league` still evaluates `web/public/models` (same weights as the v1 baseline report).
+- **Result:** `dist/` is 1.1 MB (was 29 MB), with no `.wasm`. `onnxruntime-web` and `public/ort/` are gone. The worker is 3.7 kB.
+- **Fixture:** `contracts/fixtures/mlp-parity.json` holds two nets (tanh 24×2 on v1, LayerNorm 32×3 on v2) as base64 files plus PyTorch outputs. Python and TS both check the 1e-5 limit. The weights come from NumPy's generator so the bytes are reproducible. `write-fixtures` regenerates it.
+- **Checks:** 115 Python tests, lint, 44 unit tests, build, and 14 e2e (desktop and phone) pass. The e2e match plays through the new worker.
+- **Not verified:** that move choices are statistically identical to ONNX in the browser (only the logits were compared, which is stronger but not a play test); Safari.
+- **Gotcha:** `tsconfig.app.json` now includes the `node` types, because the shipped-model test reads the files with `node:fs`.
 
 ## Working notes for future sessions
 

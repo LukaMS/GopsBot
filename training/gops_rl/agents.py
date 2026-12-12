@@ -122,24 +122,25 @@ class PolicyAgent:
         return actions.cpu().numpy() + 1
 
 
-class OnnxPolicyAgent:
-    """A browser release model evaluated with onnxruntime, sampled like the web worker."""
+class _ReleasePolicyAgent:
+    """A browser release model, sampled like the web worker. Subclasses supply ``_logits``."""
 
-    def __init__(self, model_path: Path, seed: int = 0, temperature: float = 1.0, name: str | None = None):
-        import onnxruntime as ort
+    observation_version: int
 
-        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
-        self.observation_version = observation_version_for_size(int(self.session.get_inputs()[0].shape[1]))
+    def __init__(self, seed: int, temperature: float, name: str):
         self.temperature = temperature
-        self.name = name or model_path.stem
+        self.name = name
         self.random = np.random.default_rng(seed)
+
+    def _logits(self, observations: np.ndarray) -> np.ndarray:
+        raise NotImplementedError
 
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
 
     def action_probabilities(self, observations, legal_masks, state, players) -> np.ndarray:
         del state, players
-        logits = self.session.run(["logits"], {"observation": observations.astype(np.float32)})[0].astype(np.float64)
+        logits = self._logits(observations).astype(np.float64)
         legal = legal_masks > 0
         if self.temperature <= 0:
             best = np.where(legal, logits, -np.inf).argmax(axis=1)
@@ -150,7 +151,7 @@ class OnnxPolicyAgent:
 
     def choose_batch(self, observations, legal_masks, state, players) -> np.ndarray:
         del state, players
-        logits = self.session.run(["logits"], {"observation": observations.astype(np.float32)})[0].astype(np.float64)
+        logits = self._logits(observations).astype(np.float64)
         legal = legal_masks > 0
         if self.temperature <= 0:
             return np.where(legal, logits, -np.inf).argmax(axis=1) + 1
@@ -158,13 +159,42 @@ class OnnxPolicyAgent:
         return np.where(legal, logits / self.temperature + gumbel, -np.inf).argmax(axis=1) + 1
 
 
-def release_agents(models_dir: Path, seed: int = 0, temperature: float = 1.0) -> list[OnnxPolicyAgent]:
-    """Load every tier listed in a web release manifest, in manifest order."""
+class OnnxPolicyAgent(_ReleasePolicyAgent):
+    """An ONNX model evaluated with onnxruntime (the v1 release was shipped this way)."""
+
+    def __init__(self, model_path: Path, seed: int = 0, temperature: float = 1.0, name: str | None = None):
+        import onnxruntime as ort
+
+        super().__init__(seed, temperature, name or model_path.stem)
+        self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        self.observation_version = observation_version_for_size(int(self.session.get_inputs()[0].shape[1]))
+
+    def _logits(self, observations: np.ndarray) -> np.ndarray:
+        return self.session.run(["logits"], {"observation": observations.astype(np.float32)})[0]
+
+
+class MlpFilePolicyAgent(_ReleasePolicyAgent):
+    """A ``.gmlp`` model (what the web app loads now), run with the same arithmetic as the browser."""
+
+    def __init__(self, model_path: Path, seed: int = 0, temperature: float = 1.0, name: str | None = None):
+        from .mlp_format import read_gmlp
+
+        super().__init__(seed, temperature, name or model_path.stem)
+        self.weights = read_gmlp(model_path)
+        self.observation_version = self.weights.observation_version
+
+    def _logits(self, observations: np.ndarray) -> np.ndarray:
+        return self.weights.forward(observations)[0]
+
+
+def release_agents(models_dir: Path, seed: int = 0, temperature: float = 1.0) -> list[_ReleasePolicyAgent]:
+    """Load every tier listed in a web release manifest, in manifest order (.gmlp or .onnx files)."""
     manifest = json.loads((models_dir / "manifest.json").read_text(encoding="utf-8"))
-    return [
-        OnnxPolicyAgent(models_dir / entry["file"], seed + index, temperature, name=entry["difficulty"])
-        for index, entry in enumerate(manifest["models"])
-    ]
+    agents = []
+    for index, entry in enumerate(manifest["models"]):
+        cls = MlpFilePolicyAgent if entry["file"].endswith(".gmlp") else OnnxPolicyAgent
+        agents.append(cls(models_dir / entry["file"], seed + index, temperature, name=entry["difficulty"]))
+    return agents
 
 
 # --------------------------------------------------------------------------- heuristic baselines

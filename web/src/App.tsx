@@ -280,7 +280,7 @@ export function App() {
       }
       const entry = manifest.models.find((item) => item.difficulty === tier)
       if (!entry) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the model catalogue.`)
-      if (!isObservationVersion(entry.observationVersion) || manifest.observationSize !== observationSize(entry.observationVersion)) {
+      if (!isObservationVersion(entry.observationVersion) || entry.observationSize !== observationSize(entry.observationVersion)) {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
       await bot.initialize(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256)

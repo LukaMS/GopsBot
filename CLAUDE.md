@@ -2,8 +2,8 @@
 
 A browser game for GOPS (Game of Pure Strategy, 13 cards) against bots trained with self-play RL.
 
-- `web/`: React 19 + TypeScript + Vite app. The bot runs in a Web Worker (ONNX today; a pure-TS MLP is planned in task 2.4).
-- `training/`: Python/PyTorch PPO self-play, league evaluation, and ONNX export.
+- `web/`: React 19 + TypeScript + Vite app. The bot runs in a Web Worker (a pure-TS MLP reading `.gmlp` weight files, no inference runtime).
+- `training/`: Python/PyTorch PPO self-play, league evaluation, and `.gmlp` export.
 - `contracts/`: cross-runtime fixtures shared by the Python and TS tests.
 
 ## Where the work stands

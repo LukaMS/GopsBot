@@ -3,11 +3,10 @@
   "$id": "https://gops.local/model-contract.schema.json",
   "title": "GOPS browser model manifest",
   "type": "object",
-  "required": ["schemaVersion", "generatedAt", "observationSize", "actionSize", "models"],
+  "required": ["schemaVersion", "generatedAt", "actionSize", "models"],
   "properties": {
     "schemaVersion": { "const": 1 },
     "generatedAt": { "type": "string", "format": "date-time" },
-    "observationSize": { "enum": [56, 60] },
     "actionSize": { "const": 13 },
     "models": {
       "type": "array",
@@ -15,12 +14,13 @@
       "maxItems": 4,
       "items": {
         "type": "object",
-        "required": ["difficulty", "file", "sha256", "modelVersion", "trainingRun", "observationVersion", "metrics"],
+        "required": ["difficulty", "file", "sha256", "modelVersion", "trainingRun", "observationVersion", "observationSize", "metrics"],
         "properties": {
           "difficulty": { "enum": ["beginner", "casual", "skilled", "expert"] },
-          "file": { "type": "string", "pattern": "\\.onnx$" },
+          "file": { "type": "string", "pattern": "\\.gmlp$" },
           "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "observationVersion": { "enum": [1, 2] }
+          "observationVersion": { "enum": [1, 2] },
+          "observationSize": { "enum": [56, 60] }
         }
       }
     }

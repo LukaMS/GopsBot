@@ -1,6 +1,6 @@
 # GOPS — Game of Pure Strategy
 
-A responsive, privacy-first web game for playing standard 13-card GOPS against four reinforcement-learning policy checkpoints. The policies are trained with masked PPO and league self-play, exported to ONNX, and evaluated entirely in the browser.
+A responsive, privacy-first web game for playing standard 13-card GOPS against four reinforcement-learning policy checkpoints. The policies are trained with masked PPO and league self-play, exported as small weight files, and run entirely in the browser by a pure-TypeScript network.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ The development server prints the local URL. No backend or account is required.
 ## Project layout
 
 - `web/` — React, TypeScript, Vite, browser inference, and UI tests.
-- `training/` — Python/PyTorch environment, PPO self-play, evaluation, and ONNX export.
+- `training/` — Python/PyTorch environment, PPO self-play, evaluation, and weight-file export.
 - `contracts/` — versioned model manifest and cross-runtime fixtures.
 
 ## Web commands

@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-10-19T14:37:52.788828+00:00",
-  "observationSize": 56,
+  "generatedAt": "2026-12-12T19:36:00.591730+00:00",
   "actionSize": 13,
   "calibrated": true,
   "models": [
     {
       "difficulty": "beginner",
       "label": "Beginner",
-      "file": "beginner-v1.onnx",
-      "sha256": "317d9fb458c65cc7c1a7c89b79f965f045fc6f0b5d60a739be5614a22bb9327f",
+      "file": "beginner-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "3d6167a4aba07cac6d43e0bcb3e0ee132f396f797eaeabd9cab5fb2c19dacb49",
       "modelVersion": "1.0.0-u5",
       "trainingRun": "release-v1",
       "observationVersion": 1,
@@ -17,14 +17,15 @@
         "arenaElo": -158.56,
         "baselineWinRate": 0.286433,
         "games": 60000,
-        "onnxMaxDifference": 8.940696716308594e-08
+        "parityMaxDifference": 1.1920928955078125e-07
       }
     },
     {
       "difficulty": "casual",
       "label": "Casual",
-      "file": "casual-v1.onnx",
-      "sha256": "314253e8c2c823fef5d4df2047493787284a66f85276c4f13ba22f66bcbc54a3",
+      "file": "casual-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "b969e5413f565b4160fbe52b7f1796f78e3f4fc41a66227176eed18007932e31",
       "modelVersion": "1.0.0-u30",
       "trainingRun": "release-v1",
       "observationVersion": 1,
@@ -32,14 +33,15 @@
         "arenaElo": -49.7,
         "baselineWinRate": 0.428967,
         "games": 60000,
-        "onnxMaxDifference": 1.7881393432617188e-07
+        "parityMaxDifference": 3.5762786865234375e-07
       }
     },
     {
       "difficulty": "skilled",
       "label": "Skilled",
-      "file": "skilled-v1.onnx",
-      "sha256": "8f1a84acd63eb59cef0c7e6fa1d8beee98729effaf2b8891980421211b7eb434",
+      "file": "skilled-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "b6109b333c865b8951b6694f77c0bb6c25f3292fef0988aa25effa75d9df3399",
       "modelVersion": "1.0.0-u40",
       "trainingRun": "release-v1",
       "observationVersion": 1,
@@ -47,14 +49,15 @@
         "arenaElo": 39.46,
         "baselineWinRate": 0.55655,
         "games": 60000,
-        "onnxMaxDifference": 1.7881393432617188e-07
+        "parityMaxDifference": 7.152557373046875e-07
       }
     },
     {
       "difficulty": "expert",
       "label": "Expert",
-      "file": "expert-v1.onnx",
-      "sha256": "ff4bde4c49eaa4b8cbfa7a0785ce247f7243f3ee77c658986a0926000cdab321",
+      "file": "expert-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "b5f2d9f4dab3b832188b4c8d1c1eb46ba00e440297ff4fc747857c5d1fc4bb2d",
       "modelVersion": "1.0.0-u160",
       "trainingRun": "release-v1",
       "observationVersion": 1,
@@ -62,7 +65,7 @@
         "arenaElo": 179.27,
         "baselineWinRate": 0.7373,
         "games": 60000,
-        "onnxMaxDifference": 4.76837158203125e-06
+        "parityMaxDifference": 2.86102294921875e-06
       }
     }
   ]

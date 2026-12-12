@@ -33,7 +33,7 @@ The observation is versioned, and each model reads one version. The shipped v1 m
 
 `contracts/fixtures/observation-v2.json` holds both encodings for every round of the seed-42 match. The Python tests (`test_observation_contract.py`) and the web tests (`observation.test.ts`) must reproduce it exactly. After an intentional change, regenerate it with `python -m training.gops_rl write-fixtures` and bump the version on both sides.
 
-The network is set by `architecture`: `tanh` (the v1 net) or `relu-layernorm` (Linear → LayerNorm → ReLU blocks). Its size is set by `hidden_layers` × `hidden_size`. Checkpoints store all three, so evaluation and export rebuild the right network. Older checkpoints without them load as v1, tanh, 2 layers. In the league, every agent gets observations in its own version; ONNX models report theirs through their input width.
+The network is set by `architecture`: `tanh` (the v1 net) or `relu-layernorm` (Linear → LayerNorm → ReLU blocks). Its size is set by `hidden_layers` × `hidden_size`. Checkpoints store all three, so evaluation and export rebuild the right network. Older checkpoints without them load as v1, tanh, 2 layers. In the league, every agent gets observations in its own version; ONNX models report theirs through their input width, and `.gmlp` files in their header.
 
 ## Exact solver (small decks)
 
@@ -55,7 +55,7 @@ Agents expose exact bid distributions through `action_probabilities`: policies, 
 Above about 6 cards an exact best response isn't practical, so `gops_rl/probe.py` trains one: a fresh PPO agent plays only the frozen target for a fixed budget (default 300 updates × 512 games), and its score is the number. A target with a heavy search cost slows the probe to the search's speed.
 
 ```powershell
-.venv\Scripts\python -m training.gops_rl probe --agent "expert=onnx:web/public/models/expert-v1.onnx" --output training/reports/probe
+.venv\Scripts\python -m training.gops_rl probe --agent "expert=mlp:web/public/models/expert-v1.gmlp" --output training/reports/probe
 # On small decks, check the probe against the true value:
 .venv\Scripts\python -m training.gops_rl probe --deck-size 5 --updates 200 --games-per-update 256 --exact --agent noisy-match
 ```
@@ -138,7 +138,8 @@ Agent specs are `[label=]kind[:path][@temperature]`. The kinds are:
 
 - a heuristic: `random`, `match-prize`, `match-prize+1`, `noisy-match` (a human proxy), `pot-aware`, `hoarder` or `aggressor`;
 - `ckpt:<file.pt>`, a PyTorch checkpoint;
-- `onnx:<file.onnx>`, a single exported model;
+- `onnx:<file.onnx>`, a single ONNX model (the v1 release is kept in `training/releases/v1-onnx/`);
+- `mlp:<file.gmlp>`, a single browser weight file;
 - `release:<models dir>`, every tier listed in that directory's `manifest.json`.
 
 The deterministic heuristics beat each other in rock-paper-scissors cycles (for example, `match-prize+1` crushes `match-prize` but loses to `aggressor`). Their Elo is therefore only a summary, and the head-to-head matrix is the ground truth. `training/reports/league-release-v1/` is the baseline for the v1 models.
@@ -162,7 +163,7 @@ On a CUDA host, add `--gpus all` and select `--device cuda`. The command-line in
 - Adjacent tiers need at least 75 estimated Elo and non-overlapping 95% bootstrap score-rate intervals.
 - Expert must win at least 70% against the combined random, nearest-prize, and pot-aware suite over the release arena.
 - Export fails when calibration does not pass unless an explicit development-only override is supplied.
-- ONNX export compares logits and values against PyTorch and fails above `1e-5` maximum absolute error.
+- Export writes `.gmlp` files (`gops_rl/mlp_format.py`; the browser reads them with `web/src/bot/mlp.ts`) and compares logits and values against PyTorch and fails above `1e-5` maximum absolute error. `contracts/fixtures/mlp-parity.json` holds a tanh and a LayerNorm net that both runtimes must reproduce.
 
 The checked-in `web/public/models/evaluation.json` records the release evidence. Training checkpoints and optimizer state stay outside Git because they are reproducible and much larger than the browser artifacts.
 

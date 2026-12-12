@@ -7,10 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
 import torch
 
 from .environment import observation_size
+from .mlp_format import read_gmlp, write_gmlp
 from .model import ActorCritic
 
 
@@ -23,33 +23,31 @@ def _sha256(path: Path) -> str:
 
 
 def _export_checkpoint(checkpoint: Path, output: Path) -> tuple[float, int, int]:
-    """Export one checkpoint to ONNX; returns (parity error, update, observation version)."""
+    """Write one checkpoint as a ``.gmlp`` file; returns (parity error, update, observation version).
+
+    The parity check reads the file back with the same arithmetic the browser uses and compares
+    logits and values with PyTorch on a spread of observations.
+    """
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     model = ActorCritic.from_config(payload["config"])
     model.load_state_dict(payload["model_state"])
     model.eval()
-    sample = torch.linspace(0, 1, model.observation_size, dtype=torch.float32).unsqueeze(0)
-    torch.onnx.export(
-        model,
-        (sample,),
-        output,
-        input_names=["observation"],
-        output_names=["logits", "value"],
-        dynamic_axes={"observation": {0: "batch"}, "logits": {0: "batch"}, "value": {0: "batch"}},
-        opset_version=18,
-        dynamo=False,
-    )
+    write_gmlp(model, output)
+    generator = torch.Generator().manual_seed(0)
+    sample = torch.cat([
+        torch.linspace(0, 1, model.observation_size, dtype=torch.float32).unsqueeze(0),
+        torch.rand(63, model.observation_size, generator=generator),
+    ])
     with torch.no_grad():
         torch_logits, torch_value = model(sample)
-    session = ort.InferenceSession(str(output), providers=["CPUExecutionProvider"])
-    onnx_logits, onnx_value = session.run(None, {"observation": sample.numpy()})
+    mlp_logits, mlp_value = read_gmlp(output).forward(sample.numpy())
     maximum_difference = max(
-        float(np.max(np.abs(torch_logits.numpy() - onnx_logits))),
-        float(np.max(np.abs(torch_value.numpy() - onnx_value))),
+        float(np.max(np.abs(torch_logits.numpy() - mlp_logits))),
+        float(np.max(np.abs(torch_value.numpy() - mlp_value))),
     )
     if maximum_difference > 1e-5:
         output.unlink(missing_ok=True)
-        raise RuntimeError(f"ONNX parity failed for {checkpoint.name}: {maximum_difference}")
+        raise RuntimeError(f"Weight-file parity failed for {checkpoint.name}: {maximum_difference}")
     return maximum_difference, int(payload["update"]), model.observation_version
 
 
@@ -66,13 +64,14 @@ def export_release(run_dir: Path, output_dir: Path, allow_uncalibrated: bool = F
     for difficulty in ("beginner", "casual", "skilled", "expert"):
         report = evaluation["tiers"][difficulty]
         checkpoint = run_dir / "checkpoints" / report["checkpoint"]
-        model_name = f"{difficulty}-v1.onnx"
+        model_name = f"{difficulty}-v1.gmlp"
         model_path = output_dir / model_name
         parity_difference, update, version = _export_checkpoint(checkpoint, model_path)
         entries.append({
             "difficulty": difficulty,
             "label": difficulty.title(),
             "file": model_name,
+            "observationSize": observation_size(version),
             "sha256": _sha256(model_path),
             "modelVersion": f"1.0.0-u{update}",
             "trainingRun": run_dir.name,
@@ -81,16 +80,12 @@ def export_release(run_dir: Path, output_dir: Path, allow_uncalibrated: bool = F
                 "arenaElo": report["arenaElo"],
                 "baselineWinRate": report["baselineWinRate"],
                 "games": report["games"],
-                "onnxMaxDifference": parity_difference,
+                "parityMaxDifference": parity_difference,
             },
         })
-    versions = {entry["observationVersion"] for entry in entries}
-    if len(versions) != 1:
-        raise RuntimeError(f"All release tiers must share one observation version, got {sorted(versions)}")
     manifest = {
         "schemaVersion": 1,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
-        "observationSize": observation_size(versions.pop()),
         "actionSize": 13,
         "calibrated": evaluation["calibrated"],
         "models": entries,

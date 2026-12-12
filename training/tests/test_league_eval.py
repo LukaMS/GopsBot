@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import torch
 
-from training.gops_rl.agents import HEURISTICS, OnnxPolicyAgent, reseed
+from training.gops_rl.agents import HEURISTICS, MlpFilePolicyAgent, reseed
 from training.gops_rl.arena import play_matchup
 from training.gops_rl.vector_env import VectorGOPSEnvironment
 from training.gops_rl.league_eval import (
@@ -77,8 +77,8 @@ def test_agent_spec_parsing():
 def test_release_spec_loads_every_tier_and_plays_legally():
     agents = parse_agent_spec("release:" + str(MODELS) + "@0.5", torch.device("cpu"))
     assert [agent.name for agent in agents] == ["beginner@0.5", "casual@0.5", "skilled@0.5", "expert@0.5"]
-    assert all(isinstance(agent, OnnxPolicyAgent) for agent in agents)
-    greedy = OnnxPolicyAgent(MODELS / "expert-v1.onnx", temperature=0)
+    assert all(isinstance(agent, MlpFilePolicyAgent) for agent in agents)
+    greedy = MlpFilePolicyAgent(MODELS / "expert-v1.gmlp", temperature=0)
     environment = VectorGOPSEnvironment()
     state = environment.reset(np.asarray([42]))
     observation = environment.observe(0)

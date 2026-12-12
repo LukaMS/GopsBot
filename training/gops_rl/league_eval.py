@@ -19,7 +19,7 @@ from typing import Callable, Sequence
 import numpy as np
 import torch
 
-from .agents import HEURISTICS, Agent, OnnxPolicyAgent, PolicyAgent, release_agents, reseed
+from .agents import HEURISTICS, Agent, MlpFilePolicyAgent, OnnxPolicyAgent, PolicyAgent, release_agents, reseed
 from .arena import play_matchup
 
 ELO_PER_NAT = 400.0 / math.log(10.0)
@@ -52,7 +52,7 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
     """Build agents from ``[label=]kind[:argument][@temperature]``.
 
     Kinds: any heuristic name (``random``, ``match-prize``, ...), ``ckpt:<path.pt>``,
-    ``onnx:<path.onnx>``, ``search:<path.pt>`` (depth-1 matrix-game search over the checkpoint's
+    ``onnx:<path.onnx>``, ``mlp:<path.gmlp>``, ``search:<path.pt>`` (depth-1 matrix-game search over the checkpoint's
     value head), or ``release:<models dir>`` (expands to every tier in the manifest).
     """
     label: str | None = None
@@ -87,6 +87,9 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
     if kind == "onnx":
         name = label or (path.stem if temperature == 1.0 else f"{path.stem}@{temperature:g}")
         return [OnnxPolicyAgent(path, seed, temperature, name)]
+    if kind == "mlp":
+        name = label or (path.stem if temperature == 1.0 else f"{path.stem}@{temperature:g}")
+        return [MlpFilePolicyAgent(path, seed, temperature, name)]
     if kind == "search":
         from .search import ValueSearchAgent  # local import: search imports solver, which imports this package's agents
 
