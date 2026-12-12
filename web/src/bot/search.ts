@@ -9,12 +9,14 @@
  * strategies ship precomputed in the model file.
  */
 import type { Rank } from '../game/engine'
+import { EndgameSolver, MAX_ENDGAME_CARDS, shapeReward } from './endgame'
 import { solveMatrixGame } from './matrixGame'
 import type { Mlp, SearchHeader } from './mlp'
 
 const DECK_SIZE = 13
 const MAXIMUM_SCORE = 91
-const MIXED_MARGIN_WEIGHT = 0.1
+/** Matrix games an endgame solver may remember before it starts over: a 5-card endgame adds a few thousand, about 150 bytes each. */
+const ENDGAME_MEMO_LIMIT = 50_000
 
 /** A position from the searching player's seat, right after the prize is revealed. */
 export interface SearchPosition {
@@ -35,8 +37,31 @@ export interface SearchResult {
   readonly strategy: Float64Array
   /** The matrix game's value for the searching player, in the model's reward units. */
   readonly value: number
-  /** Row i, column j: own bid `cards[i]` against the rival's j-th lowest card. Null when the opening table was used. */
+  /** Row i, column j: own bid `cards[i]` against the rival's j-th lowest card. Null when the opening table or the endgame solver was used. */
   readonly matrix: number[][] | null
+  /** Which part of the bot decided: the precomputed openings, the network search, or the exact endgame. */
+  readonly source: 'opening' | 'network' | 'endgame'
+}
+
+export interface SearchOptions {
+  /** Read round 1 from the model's precomputed openings (default true). */
+  readonly useOpenings?: boolean
+  /** Solve the last rounds exactly when the model's header asks for it (default true). */
+  readonly useEndgame?: boolean
+}
+
+/** One solver per model and reward settings, kept for the visit so later rounds reuse the solved subtree. */
+const endgameSolvers = new WeakMap<Mlp, EndgameSolver>()
+
+function endgameSolverFor(model: Mlp, reward: SearchHeader['reward'], tiebreak: number): EndgameSolver {
+  let solver = endgameSolvers.get(model)
+  if (!solver || solver.reward !== reward || solver.tiebreak !== tiebreak) {
+    solver = new EndgameSolver(reward, tiebreak)
+    endgameSolvers.set(model, solver)
+  } else if (solver.size > ENDGAME_MEMO_LIMIT) {
+    solver.clear()
+  }
+  return solver
 }
 
 function cardsIn(observation: ArrayLike<number>, start: number): Rank[] {
@@ -67,12 +92,7 @@ export function positionFromObservation(observation: ArrayLike<number>): SearchP
   }
 }
 
-export function shapeReward(margin: number, reward: SearchHeader['reward']): number {
-  const normalized = margin / MAXIMUM_SCORE
-  if (reward === 'margin') return normalized
-  const outcome = Math.sign(margin)
-  return reward === 'win_loss' ? outcome : outcome + MIXED_MARGIN_WEIGHT * normalized
-}
+export { shapeReward }
 
 /**
  * Write the observation of a position, from the player to move, into `target` at `offset`.
@@ -173,8 +193,13 @@ export function payoffMatrix(model: Mlp, reward: SearchHeader['reward'], positio
   return matrix
 }
 
-/** Solve the position. Round 1 reads the model's precomputed openings unless `useOpenings` is false. */
-export function searchStrategy(model: Mlp, position: SearchPosition, useOpenings = true): SearchResult {
+/**
+ * Solve the position. Round 1 reads the model's precomputed openings, and once each hand holds at
+ * most `search.endgame.cards` cards the rest of the game is solved exactly (plan 2.2); `options`
+ * can turn either off. Everything else is depth-1 search over the value network.
+ */
+export function searchStrategy(model: Mlp, position: SearchPosition, options: SearchOptions = {}): SearchResult {
+  const { useOpenings = true, useEndgame = true } = options
   const search = model.header.search
   if (!search) throw new Error('This model is not a search model.')
   if (search.deckSize !== DECK_SIZE) throw new Error(`The search model is for ${search.deckSize} cards.`)
@@ -187,12 +212,20 @@ export function searchStrategy(model: Mlp, position: SearchPosition, useOpenings
         strategy: Float64Array.from(cards, (card) => opening[card - 1]),
         value: search.openingValues?.[position.prize - 1] ?? Number.NaN,
         matrix: null,
+        source: 'opening',
       }
     }
   }
+  const endgame = search.endgame
+  if (useEndgame && endgame && position.own.length <= Math.min(endgame.cards, MAX_ENDGAME_CARDS)) {
+    const solution = endgameSolverFor(model, search.reward, endgame.tiebreak).solve(
+      position.own, position.rival, position.unrevealed, position.prize + position.carried, position.ownScore - position.rivalScore,
+    )
+    return { cards: solution.cards, strategy: solution.strategy, value: solution.value, matrix: null, source: 'endgame' }
+  }
   const matrix = payoffMatrix(model, search.reward, position)
   const solution = solveMatrixGame(matrix)
-  return { cards, strategy: solution.row, value: solution.value, matrix }
+  return { cards, strategy: solution.row, value: solution.value, matrix, source: 'network' }
 }
 
 /** Draw a card from a mixed strategy. */

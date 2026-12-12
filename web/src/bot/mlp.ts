@@ -23,6 +23,12 @@ export interface SearchHeader {
   /** Round-1 strategy over bids 1-13 for each first prize (row p - 1 for prize p), precomputed in Python. */
   readonly openings: readonly (readonly number[])[]
   readonly openingValues?: readonly number[]
+  /**
+   * Plan 2.2: from `cards` cards per hand the bot plays the exact equilibrium of the rest of the
+   * game (`endgame.ts`). `tiebreak` adds tiebreak x margin / 91 to the final reward, so equal
+   * win/loss outcomes are settled by the margin.
+   */
+  readonly endgame?: { readonly cards: number; readonly tiebreak: number }
 }
 
 export interface MlpHeader {

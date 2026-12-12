@@ -4,11 +4,11 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-12)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.4, 2.5, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.2, 2.4, 2.5, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
-- **Next:** **2.2** (exact endgame solver in TS and Python), then 2.6 → 2.3 → 1.7.
+- **Next:** **2.6** (an Expert that punishes weak play), then 2.3 → 1.7.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 20 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
+- **Not pushed:** 21 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -583,6 +583,29 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Gotcha:** a Node patch script that matched multi-line strings silently failed on a CRLF file (`bot.worker.ts`), so the worker kept sampling the value net's untrained policy head while the e2e test still passed. Only the 1–6 ms "search" latencies gave it away, and the new `data-bot-engine` check now catches it. Normalise `\r\n` before matching, or use the Edit tool.
 - **For 2.3 / 1.7:** to ship search as a tier, point a manifest entry at the `.gmlp` with `observationVersion` 2 and `observationSize` 60; nothing else changes. The Python league can't yet load a search `.gmlp` (`search:` takes the `.pt`), so 1.7 needs an agent for it to evaluate the shipped file. 2.2's endgame solver will replace the last rounds of this search.
 - **Not verified:** real phones (only Chromium with throttling), Safari, and the strength of the TS bot in play. The fixture shows it matches Python's search, whose league numbers are in 1.6.
+
+### 2.2 Exact endgame solver
+- **Python:**
+  - `ExactSolver(..., tiebreak=0.0)` adds `tiebreak × margin / maximum` to every final reward. `ENDGAME_TIEBREAK` is 1e-3. With a tie-break the "decided game" shortcut is off, because the margin still matters. `clear()` empties the memo.
+  - `ValueSearchAgent(endgame_cards=0, endgame_tiebreak=1e-3)`: once each hand holds ≤ `endgame_cards` cards, `solve` plays `ExactSolver.strategy` instead of the network search. The memo restarts after 500k matrix games.
+  - Agent spec `search-endgame:<ckpt>` (5 cards, as the browser plays). `search:` is unchanged, so older reports keep their meaning.
+  - `export-search --endgame-cards 5` (the default; at most 6) writes `"endgame": {"cards": 5, "tiebreak": 0.001}` into the search header. `value-deck13-i120.gmlp` was re-exported (new SHA in `training/releases/README.md`). Weights and openings are unchanged.
+- **Web:** `web/src/bot/endgame.ts` (`EndgameSolver`) is a line-for-line port: same relabelling, memo keys, recursion and summation order. It takes at most 6 cards per hand, which keeps the numeric memo key under 2^53. `searchStrategy(model, position, { useOpenings, useEndgame })` uses it when the header has `endgame` and the hand is small enough; the result has `source: 'opening' | 'network' | 'endgame'`. There's one solver per model (a `WeakMap`), and it restarts after 50k games, so round 9 solves the subtree and rounds 10–13 are lookups. `shapeReward` moved to `endgame.ts`; `search.ts` re-exports it.
+- **Why the tie-break:** under pure `win_loss` every bid is equally good once a game is decided, and the simplex's saddle check picks the first row, so the bot dumped its lowest card every round after clinching (and the same when losing). That would look like giving up. With 1e-3 it plays decided games for points, at a provable cost of ≤ 0.002 win/loss value (a test checks this on 4 cards).
+- **Fixture:** `contracts/fixtures/endgame-parity.json` (`write-fixtures`), 45 positions from seeded random games. It covers `win_loss` with the tie-break (rounds 8–13, including two 6-card hands), plain `win_loss` (the decided shortcut), `margin` and `mixed`; 21 are decided and 30 have mixed strategies. **TS reproduces it bit for bit** (worst difference 0 for values and strategies); the test limits are 1e-9 / 1e-6.
+- **Simplex bug found and fixed (both languages):** a 4×4 endgame game with two equal rows left one tableau row at round-off level. The ratio test pivoted on a 3.6e-12 entry (the tolerance was 1e-12), the right-hand side went negative, and the result was NaN strategies; once (old code) it cycled to the 1,000-pivot limit and crashed a run. Ratio-test entries must now exceed 1e-9, and negative right-hand sides count as 0. Python falls back to a new `regret_matching` port (as TS already did) instead of returning NaN or raising. The 2.1 search fixture's strategies didn't change at all. Before the fix, about 1 in 100k endgame games missed the equilibrium certificate by more than 1e-9; after it, 0 fallbacks in the 3,000-position experiment below. Regression tests use the exact matrix on both sides.
+- **Strength:** a league of plain vs endgame search was stopped (it was the run that found the bug). Its first pair, and a second 4,000-game match, both had plain search at 0.512, which looked bad. So I measured it properly: 3,000 round-9 positions from plain-search self-play, each played out with the endgame bot in both seats against plain search, which cancels the position's own value:
+
+  | From the same positions | Score | Margin per game |
+  |---|---:|---:|
+  | plain search vs plain search (control) | 0.496 ± 0.004 | −0.1 |
+  | endgame vs plain search | **0.502 ± 0.004** | **+2.3** |
+
+  The network's endgame was already close to equilibrium on win/loss, so the gain is small there; the margin gain is large and is what a player sees. In theory the endgame bot can't do worse than −0.002 here, so the full-game 0.512 was noise (about 2 SE). The script was a scratch file, not in the repo.
+- **Latency** (`node web/scripts/bench-search.mjs --games 30`): round 9 (a fresh 5-card solve) p95 12 ms in a Worker and 85 ms on the 4× throttled main thread; rounds 10–13 about 0 ms. Overall p95 is unchanged at 129–142 ms (Worker) and 622 ms (4× main thread), since round 2 is still the worst. A fresh 6-card solve takes about 200 ms in Node, so 6 cards would fit the budget if ever wanted; the plan's 5 is kept.
+- **Tests:** Python 127 (new: the tie-break on a decided position, the tie-break's exploitability bound for `win_loss` and `mixed`, zero tie-break changes nothing, whole-game endgame search unexploitable, the switch at 5 cards matching the solver, the spec and memo limit, the export header, the endgame fixture, equal rows, the regret-matching fallback). Web: lint, 78 unit tests (new `endgame.test.ts`: fixture parity and coverage, last round, the tie-break, an equilibrium certificate, input validation, memo reuse, the shipped header, network before 5 cards and endgame after, the switch off), the build, and 16 e2e (the search e2e now plays its last 5 rounds through the solver).
+- **Not verified:** real phones and Safari; strength against people.
+- **For 2.6:** exploitation should sit on top of the network search (rounds 2–8). In the endgame an exploiting bot can best-respond against the opponent model inside the exact tree (the solver's matrices are exact), with the same δ-safety idea. Use `search-endgame:` as the baseline, not `search:`.
 
 ## Working notes for future sessions
 

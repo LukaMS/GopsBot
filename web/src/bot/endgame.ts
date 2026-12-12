@@ -1,0 +1,201 @@
+/**
+ * Exact endgame solver (plan 2.2): the TS twin of `ExactSolver` in `training/gops_rl/solver.py`,
+ * checked against it by `contracts/fixtures/endgame-parity.json`.
+ *
+ * GOPS hides nothing, so once each hand is down to a few cards the rest of the game is small
+ * enough to solve by backward induction: after each reveal the two bids form a matrix game whose
+ * entries are the values of the next positions. The search bot plays this equilibrium in the last
+ * rounds instead of trusting its value network, so it never misplays the end.
+ *
+ * The recursion, relabelling, memo keys and summation order follow the Python solver exactly, so
+ * both pick the same equilibrium even when a matrix game has several.
+ */
+import type { Rank } from '../game/engine'
+import { solveMatrixGame } from './matrixGame'
+import type { SearchHeader } from './mlp'
+
+const DECK_SIZE = 13
+const MAXIMUM_SCORE = 91
+const MIXED_MARGIN_WEIGHT = 0.1
+/** Hands of up to this many cards keep every memo key below 2^53 (see `key`). */
+export const MAX_ENDGAME_CARDS = 6
+
+type Reward = SearchHeader['reward']
+
+/** The final reward for a score margin, like `vector_env.shape_reward`. */
+export function shapeReward(margin: number, reward: Reward): number {
+  const normalized = margin / MAXIMUM_SCORE
+  if (reward === 'margin') return normalized
+  const outcome = Math.sign(margin)
+  return reward === 'win_loss' ? outcome : outcome + MIXED_MARGIN_WEIGHT * normalized
+}
+
+export interface EndgameSolution {
+  /** The own cards, ascending; `strategy[i]` is the probability of bidding `cards[i]`. */
+  readonly cards: readonly Rank[]
+  readonly strategy: Float64Array
+  /** The equilibrium value in the solver's units: the model's reward plus the tie-break. */
+  readonly value: number
+}
+
+const CARDS: readonly (readonly number[])[] = Array.from({ length: 1 << DECK_SIZE }, (_, mask) => {
+  const cards: number[] = []
+  for (let index = 0; index < DECK_SIZE; index += 1) if (mask & (1 << index)) cards.push(index + 1)
+  return cards
+})
+const SUMS = CARDS.map((cards) => cards.reduce((sum, card) => sum + card, 0))
+
+function maskOf(cards: readonly number[]): number {
+  let mask = 0
+  for (const card of cards) {
+    if (!Number.isInteger(card) || card < 1 || card > DECK_SIZE) throw new Error(`Invalid card ${card}.`)
+    mask |= 1 << (card - 1)
+  }
+  return mask
+}
+
+function without(mask: number, card: number): number {
+  return mask & ~(1 << (card - 1))
+}
+
+function popcount(mask: number): number {
+  return CARDS[mask].length
+}
+
+/**
+ * Relabelled hands fit in 12 bits (at most 12 distinct cards), the prizes in 13, the pot in 7
+ * (at most 91) and the margin + 128 in 8: 52 bits, so the key is an exact integer.
+ */
+function key(own: number, rival: number, prizes: number, pot: number, margin: number): number {
+  return (((own * 4096 + rival) * 8192 + prizes) * 128 + pot) * 256 + (margin + 128)
+}
+
+export class EndgameSolver {
+  readonly reward: Reward
+  readonly tiebreak: number
+  private readonly utilities = new Map<number, number>()
+  private readonly values = new Map<number, number>()
+  private readonly games = new Map<number, { value: number; strategy: Float64Array }>()
+  private readonly relabelled = new Map<number, readonly [number, number]>()
+
+  constructor(reward: Reward, tiebreak = 0) {
+    if (reward !== 'win_loss' && reward !== 'margin' && reward !== 'mixed') throw new Error(`Unknown reward ${String(reward)}.`)
+    if (!(tiebreak >= 0 && tiebreak < 1)) throw new Error('The tie-break must be in [0, 1).')
+    this.reward = reward
+    this.tiebreak = tiebreak
+    for (let margin = -MAXIMUM_SCORE; margin <= MAXIMUM_SCORE; margin += 1) {
+      const base = shapeReward(margin, reward)
+      this.utilities.set(margin, tiebreak ? base + tiebreak * (margin / MAXIMUM_SCORE) : base)
+    }
+  }
+
+  /** Matrix games solved so far (the memo is kept until `clear`). */
+  get size(): number {
+    return this.games.size
+  }
+
+  clear(): void {
+    this.values.clear()
+    this.games.clear()
+    this.relabelled.clear()
+  }
+
+  utility(margin: number): number {
+    const value = this.utilities.get(margin)
+    if (value === undefined) throw new Error(`Margin ${margin} is out of range.`)
+    return value
+  }
+
+  /**
+   * After a reveal: the equilibrium strategy over `own`'s cards. `unrevealed` are the prizes still
+   * face down, `pot` the revealed prize plus any carried pot, `margin` own minus rival score.
+   */
+  solve(own: readonly number[], rival: readonly number[], unrevealed: readonly number[], pot: number, margin: number): EndgameSolution {
+    const ownMask = maskOf(own)
+    const rivalMask = maskOf(rival)
+    const prizes = maskOf(unrevealed)
+    const cards = popcount(ownMask)
+    if (cards === 0 || cards !== own.length || cards !== popcount(rivalMask) || rival.length !== cards) {
+      throw new Error('Both hands must hold the same, non-zero number of distinct cards.')
+    }
+    if (cards > MAX_ENDGAME_CARDS) throw new Error(`The endgame solver takes at most ${MAX_ENDGAME_CARDS} cards per hand.`)
+    if (popcount(prizes) !== cards - 1 || unrevealed.length !== cards - 1) throw new Error('There must be one face-down prize fewer than cards in hand.')
+    if (!Number.isInteger(pot) || pot < 1 || pot > MAXIMUM_SCORE) throw new Error(`Invalid pot ${pot}.`)
+    if (!Number.isInteger(margin) || Math.abs(margin) > MAXIMUM_SCORE) throw new Error(`Invalid margin ${margin}.`)
+    let offset = 0
+    if (this.reward === 'margin') {
+      offset = this.utility(margin)
+      margin = 0
+    }
+    const [relabelledOwn, relabelledRival] = this.relabel(ownMask, rivalMask)
+    const game = this.game(relabelledOwn, relabelledRival, prizes, pot, margin)
+    return { cards: CARDS[ownMask] as Rank[], strategy: Float64Array.from(game.strategy), value: game.value + offset }
+  }
+
+  /** Equilibrium value for `own` before the next prize (drawn from `prizes`) is revealed. */
+  private value(own: number, rival: number, prizes: number, carried: number, margin: number): number {
+    if (own === 0) return this.utility(margin)
+    let offset = 0
+    if (this.reward === 'margin') {
+      offset = this.utility(margin)
+      margin = 0
+    } else if (this.reward === 'win_loss' && !this.tiebreak && Math.abs(margin) > SUMS[prizes] + carried) {
+      return this.utility(margin)
+    }
+    const [relabelledOwn, relabelledRival] = this.relabel(own, rival)
+    const id = key(relabelledOwn, relabelledRival, prizes, carried, margin)
+    let cached = this.values.get(id)
+    if (cached === undefined) {
+      const reveals = CARDS[prizes]
+      let total = 0
+      for (const prize of reveals) total += this.game(relabelledOwn, relabelledRival, without(prizes, prize), carried + prize, margin).value
+      cached = total / reveals.length
+      this.values.set(id, cached)
+    }
+    return cached + offset
+  }
+
+  private game(own: number, rival: number, prizes: number, pot: number, margin: number): { value: number; strategy: Float64Array } {
+    const id = key(own, rival, prizes, pot, margin)
+    let cached = this.games.get(id)
+    if (cached === undefined) {
+      const ownCards = CARDS[own]
+      const rivalCards = CARDS[rival]
+      const payoff = ownCards.map((bid) => {
+        const ownLeft = without(own, bid)
+        return rivalCards.map((rivalBid) => {
+          const rivalLeft = without(rival, rivalBid)
+          if (bid > rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin + pot)
+          if (bid < rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin - pot)
+          return this.value(ownLeft, rivalLeft, prizes, pot, margin)
+        })
+      })
+      const solution = solveMatrixGame(payoff)
+      cached = { value: solution.value, strategy: solution.row }
+      this.games.set(id, cached)
+    }
+    return cached
+  }
+
+  /** Bids only matter through comparisons, so relabel both hands by rank in their union. */
+  private relabel(own: number, rival: number): readonly [number, number] {
+    const id = own * 8192 + rival
+    let cached = this.relabelled.get(id)
+    if (cached === undefined) {
+      let relabelledOwn = 0
+      let relabelledRival = 0
+      let rank = 0
+      for (let index = 0; index < DECK_SIZE; index += 1) {
+        const bit = 1 << index
+        if ((own | rival) & bit) {
+          if (own & bit) relabelledOwn |= 1 << rank
+          if (rival & bit) relabelledRival |= 1 << rank
+          rank += 1
+        }
+      }
+      cached = [relabelledOwn, relabelledRival] as const
+      this.relabelled.set(id, cached)
+    }
+    return cached
+  }
+}

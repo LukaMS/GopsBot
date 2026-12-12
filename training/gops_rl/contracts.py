@@ -27,6 +27,7 @@ MATCH_FIXTURE = FIXTURES / "seed-42-match.json"
 OBSERVATION_FIXTURE = FIXTURES / "observation-v2.json"
 MLP_FIXTURE = FIXTURES / "mlp-parity.json"
 SEARCH_FIXTURE = FIXTURES / "search-parity.json"
+ENDGAME_FIXTURE = FIXTURES / "endgame-parity.json"
 RELEASES = CONTRACTS.parent / "training" / "releases"
 SEARCH_CHECKPOINT = RELEASES / "value-deck13-i120.pt"
 SEARCH_MODEL = RELEASES / "value-deck13-i120.gmlp"
@@ -127,12 +128,12 @@ def mlp_fixture() -> dict[str, Any]:
 SEARCH_ROUNDS = (1, 1, 2, 2, 2, *[r for r in range(3, 13) for _ in range(4)], 13, 13, 13, 13, 13)
 
 
-def search_positions(seed: int = 2101) -> list[VectorGOPSEnvironment]:
+def search_positions(seed: int = 2101, rounds: tuple[int, ...] = SEARCH_ROUNDS) -> list[VectorGOPSEnvironment]:
     """One-game environments at the fixture's positions: seeded deals played with random bids,
     where about a quarter of the rounds are forced ties so carried pots are covered."""
     random = np.random.default_rng(seed)
     positions = []
-    for round_number in SEARCH_ROUNDS:
+    for round_number in rounds:
         environment = VectorGOPSEnvironment()
         environment.reset(np.asarray([random.integers(1, 2**31)], dtype=np.uint64))
         for _ in range(round_number - 1):
@@ -189,8 +190,64 @@ def search_fixture() -> dict[str, Any]:
     }
 
 
+# The endgame fixture: (reward, tie-break, rounds). The first is what the browser plays (5 cards,
+# from round 9); round 8 (6 cards) is the largest endgame the TS solver accepts. The others cover
+# the other reward paths, including the win/loss shortcut for decided games when there is no tie-break.
+ENDGAME_CONFIGS = (
+    ("win_loss", 1e-3, (8, 8, *[r for r in range(9, 13) for _ in range(6)], 13, 13, 13)),
+    ("win_loss", 0.0, (9, 9, 10, 10, 11, 11, 12, 12)),
+    ("margin", 0.0, (9, 10, 11, 12)),
+    ("mixed", 1e-3, (9, 10, 11, 12)),
+)
+
+
+def endgame_fixture() -> dict[str, Any]:
+    """Exact endgame strategies (plan 2.2) on positions from seeded random games.
+
+    The TS solver must reproduce each value and strategy. Both sides run the same arithmetic in
+    the same order, so the tolerances are tight; a different equilibrium would show up as a
+    large strategy difference.
+    """
+    from .solver import ExactSolver
+
+    cases = []
+    for index, (reward, tiebreak, rounds) in enumerate(ENDGAME_CONFIGS):
+        solver = ExactSolver(13, reward, tiebreak=tiebreak)
+        for environment in search_positions(3301 + index, rounds):
+            state = environment.view()
+            hands = environment.hands[0]
+            own, rival = ((np.nonzero(hands[seat])[0] + 1).tolist() for seat in (0, 1))
+            unrevealed = (np.nonzero(environment.unrevealed_prizes[0])[0] + 1).tolist()
+            pot = int(state.current_prize[0] + state.carried_pot[0])
+            margin = int(state.scores[0, 0] - state.scores[0, 1])
+            mask = lambda cards: sum(1 << (card - 1) for card in cards)  # noqa: E731
+            value, strategy = solver.strategy(mask(own), mask(rival), mask(unrevealed), pot, margin)
+            cases.append({
+                "reward": reward,
+                "tiebreak": tiebreak,
+                "round": int(state.round_number),
+                "own": own,
+                "rival": rival,
+                "unrevealed": unrevealed,
+                "pot": pot,
+                "margin": margin,
+                "decided": abs(margin) > pot + sum(unrevealed),
+                "cards": list(strategy),
+                "strategy": [float(p) for p in strategy.values()],
+                "value": float(value),
+            })
+    return {
+        "schemaVersion": 1,
+        "description": "Exact endgame equilibria (training/gops_rl/solver.py ExactSolver, 13 cards); the bot is seat 0.",
+        "valueTolerance": 1e-9,
+        "strategyTolerance": 1e-6,
+        "cases": cases,
+    }
+
+
 def write_fixtures() -> Path:
     OBSERVATION_FIXTURE.write_text(json.dumps(observation_fixture(), indent=1) + "\n", encoding="utf-8")
     MLP_FIXTURE.write_text(json.dumps(mlp_fixture(), indent=1) + "\n", encoding="utf-8")
     SEARCH_FIXTURE.write_text(json.dumps(search_fixture()) + "\n", encoding="utf-8")
+    ENDGAME_FIXTURE.write_text(json.dumps(endgame_fixture()) + "\n", encoding="utf-8")
     return OBSERVATION_FIXTURE

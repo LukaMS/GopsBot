@@ -10,6 +10,11 @@ cards, exact values plus Gaussian noise of sd 0.1 still give an exploitability o
 
 V here is the value head of an ``ActorCritic``: the expected final reward for the player to move,
 from that player's observation of a position right after a prize is revealed.
+
+With ``endgame_cards`` > 0 (plan 2.2) the last rounds skip the network: once each hand holds at
+most that many cards, the agent plays the exact equilibrium of the rest of the game from
+``ExactSolver``, so it never misplays the end. Five cards cost about 0.1 s per fresh position here
+and about 12 ms in the browser; later rounds of the same game reuse the solved subtree.
 """
 
 from __future__ import annotations
@@ -20,27 +25,72 @@ import numpy as np
 import torch
 
 from .model import ActorCritic
-from .solver import solve_matrix_game
+from .solver import ENDGAME_TIEBREAK, ExactSolver, _decode, solve_matrix_game
 from .vector_env import BatchState, VectorGOPSEnvironment, shape_reward
 
 
 class ValueSearchAgent:
     """Bids by solving the depth-1 matrix game over a value network."""
 
-    def __init__(self, model: torch.nn.Module, reward: str, device: torch.device, seed: int = 0, name: str = "search", observation_version: int | None = None):
+    # Matrix games the endgame solver may remember before it starts over (a few hundred MB).
+    endgame_memo_limit = 500_000
+
+    def __init__(
+        self,
+        model: torch.nn.Module,
+        reward: str,
+        device: torch.device,
+        seed: int = 0,
+        name: str = "search",
+        observation_version: int | None = None,
+        endgame_cards: int = 0,
+        endgame_tiebreak: float = ENDGAME_TIEBREAK,
+    ):
         self.model = model.eval()
         self.reward = reward
         self.device = device
         self.name = name
         self.observation_version = observation_version or getattr(model, "observation_version", 1)
         self.random = np.random.default_rng(seed)
+        if endgame_cards < 0:
+            raise ValueError("endgame_cards must be >= 0")
+        self.endgame_cards = endgame_cards
+        self.endgame_tiebreak = endgame_tiebreak
+        self._endgame: ExactSolver | None = None
 
     @classmethod
-    def from_checkpoint(cls, checkpoint: Path, device: torch.device, seed: int = 0, name: str | None = None) -> "ValueSearchAgent":
+    def from_checkpoint(
+        cls, checkpoint: Path, device: torch.device, seed: int = 0, name: str | None = None, endgame_cards: int = 0
+    ) -> "ValueSearchAgent":
         payload = torch.load(checkpoint, map_location=device, weights_only=False)
         model = ActorCritic.from_config(payload["config"]).to(device)
         model.load_state_dict(payload["model_state"])
-        return cls(model, payload["config"].get("reward", "margin"), device, seed, name or f"search:{Path(checkpoint).stem}")
+        default_name = f"search-endgame:{Path(checkpoint).stem}" if endgame_cards else f"search:{Path(checkpoint).stem}"
+        return cls(model, payload["config"].get("reward", "margin"), device, seed, name or default_name, endgame_cards=endgame_cards)
+
+    def endgame_solver(self, deck_size: int) -> ExactSolver:
+        """The exact solver for the last ``endgame_cards`` rounds, created on first use."""
+        solver = self._endgame
+        if solver is None or solver.deck_size != deck_size:
+            solver = self._endgame = ExactSolver(deck_size, self.reward, tiebreak=self.endgame_tiebreak)
+        elif solver.matrix_games > self.endgame_memo_limit:
+            solver.clear()
+        return solver
+
+    def solve_endgame(self, observations, legal_masks, state, players) -> tuple[np.ndarray, np.ndarray]:
+        """Exact equilibrium bid distributions (N, 13) and values (N,), in the solver's reward units
+        (the model's reward plus the tie-break)."""
+        solver = self.endgame_solver(state.deck_size)
+        own, rival, prizes, prize, carried, own_score, rival_score = _decode(observations, state, players)
+        probabilities = np.zeros(legal_masks.shape, dtype=np.float64)
+        values = np.zeros(legal_masks.shape[0], dtype=np.float64)
+        for game in range(legal_masks.shape[0]):
+            values[game], distribution = solver.strategy(
+                int(own[game]), int(rival[game]), int(prizes[game]), int(prize[game] + carried[game]), int(own_score[game] - rival_score[game])
+            )
+            for card, probability in distribution.items():
+                probabilities[game, card - 1] = probability
+        return probabilities, values
 
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
@@ -122,6 +172,8 @@ class ValueSearchAgent:
 
     def solve(self, observations, legal_masks, state, players) -> tuple[np.ndarray, np.ndarray]:
         """Equilibrium bid distributions (N, 13) and the matrix-game values (N,) at each position."""
+        if state.deck_size - state.round_number + 1 <= self.endgame_cards:
+            return self.solve_endgame(observations, legal_masks, state, players)
         probabilities = np.zeros(legal_masks.shape, dtype=np.float64)
         values = np.zeros(legal_masks.shape[0], dtype=np.float64)
         cards, matrices = self.payoff_matrices(observations, state, players)
@@ -173,11 +225,17 @@ def opening_strategies(agent: ValueSearchAgent, deck_size: int = 13) -> tuple[np
     return agent.solve(observations, masks, state, 0)
 
 
-def export_search_model(checkpoint: Path, output: Path) -> dict:
+# Hand size from which the shipped search bot solves the rest of the game exactly (plan 2.2).
+ENDGAME_CARDS = 5
+
+
+def export_search_model(checkpoint: Path, output: Path, endgame_cards: int = ENDGAME_CARDS) -> dict:
     """Write a value-iteration checkpoint as a browser search model (a ``.gmlp`` with a ``search`` header).
 
-    The header carries the reward the values are measured in and the 13 opening strategies.
-    Returns a summary with the parity error and the file's SHA-256.
+    The header carries the reward the values are measured in, the 13 opening strategies, and
+    (unless ``endgame_cards`` is 0) the exact endgame: from ``cards`` cards per hand the browser
+    plays the solved equilibrium with the given ``tiebreak``. Returns a summary with the parity
+    error and the file's SHA-256.
     """
     from .export import _export_checkpoint, _sha256
 
@@ -189,5 +247,9 @@ def export_search_model(checkpoint: Path, output: Path) -> dict:
         "openings": [[float(p) for p in row] for row in strategies],
         "openingValues": [float(v) for v in values],
     }
+    if not 0 <= endgame_cards <= 6:
+        raise ValueError("The browser solves endgames of at most 6 cards per hand")
+    if endgame_cards:
+        search["endgame"] = {"cards": endgame_cards, "tiebreak": ENDGAME_TIEBREAK}
     parity, update, version = _export_checkpoint(checkpoint, output, search)
     return {"file": str(output), "sha256": _sha256(output), "update": update, "observationVersion": version, "parityMaxDifference": parity}

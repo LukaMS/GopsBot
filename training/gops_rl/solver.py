@@ -30,6 +30,12 @@ from .environment import MAX_RANK
 from .vector_env import REWARD_KINDS, BatchState, VectorGOPSEnvironment, shape_reward
 
 _EPSILON = 1e-12
+# Ratio-test entries at or below this are round-off, not pivots. Two equal rows of a payoff (common
+# in endgames) leave one tableau row at noise level, and pivoting on a 1e-12 entry wrecks the
+# tableau (plan 2.2 found one such game in about 100k).
+_PIVOT_EPSILON = 1e-9
+# The tie-break the search bot's exact endgame uses (see ``ExactSolver``): worth at most 0.002 of win/loss value.
+ENDGAME_TIEBREAK = 1e-3
 _BITS = 1 << np.arange(MAX_RANK, dtype=np.int64)
 
 
@@ -42,7 +48,8 @@ def solve_matrix_game(payoff: np.ndarray) -> tuple[float, np.ndarray, np.ndarray
     Returns ``(value, row_strategy, column_strategy)``. A pure saddle point is returned directly;
     otherwise the column player's LP (max sum y subject to A y <= 1, y >= 0, with A the payoff
     shifted to be positive) is solved by tableau simplex with Bland's rule, and the row
-    strategy is read from the duals.
+    strategy is read from the duals. If round-off still breaks the simplex, regret matching
+    gives an approximate equilibrium instead (as the browser's port does).
     """
     matrix = np.asarray(payoff, dtype=np.float64)
     if matrix.ndim != 2 or matrix.size == 0:
@@ -69,16 +76,18 @@ def solve_matrix_game(payoff: np.ndarray) -> tuple[float, np.ndarray, np.ndarray
             break
         best_ratio, leaving = np.inf, -1
         for row in range(rows):
-            if tableau[row, entering] > _EPSILON:
-                ratio = tableau[row, -1] / tableau[row, entering]
+            if tableau[row, entering] > _PIVOT_EPSILON:
+                ratio = max(tableau[row, -1], 0.0) / tableau[row, entering]
                 if ratio < best_ratio - _EPSILON or (abs(ratio - best_ratio) <= _EPSILON and basis[row] < basis[leaving]):
                     best_ratio, leaving = ratio, row
+        if leaving < 0:
+            return regret_matching(matrix)
         pivot = tableau[leaving] / tableau[leaving, entering]
         tableau -= np.outer(tableau[:, entering], pivot)
         tableau[leaving] = pivot
         basis[leaving] = entering
-    else:  # pragma: no cover - Bland's rule terminates
-        raise RuntimeError("Simplex did not converge")
+    else:  # Bland's rule terminates in exact arithmetic; round-off can still make it cycle
+        return regret_matching(matrix)
 
     total = tableau[rows, -1]
     column_strategy = np.zeros(columns)
@@ -87,7 +96,36 @@ def solve_matrix_game(payoff: np.ndarray) -> tuple[float, np.ndarray, np.ndarray
             column_strategy[variable] = tableau[row, -1]
     row_strategy = np.maximum(tableau[rows, columns : columns + rows], 0.0)
     column_strategy = np.maximum(column_strategy, 0.0)
-    return 1.0 / total - shift, row_strategy / row_strategy.sum(), column_strategy / column_strategy.sum()
+    row_sum, column_sum = row_strategy.sum(), column_strategy.sum()
+    if not (total > 0 and row_sum > 0 and column_sum > 0):
+        return regret_matching(matrix)
+    return 1.0 / total - shift, row_strategy / row_sum, column_strategy / column_sum
+
+
+def regret_matching(payoff: np.ndarray, iterations: int = 5000) -> tuple[float, np.ndarray, np.ndarray]:
+    """Regret matching+ in self-play with linearly weighted averages: the fallback when the simplex
+    fails. A port of ``regretMatching`` in ``web/src/bot/matrixGame.ts``; about 1e-3 from an
+    equilibrium on 13x13 games after 5,000 iterations."""
+    matrix = np.asarray(payoff, dtype=np.float64)
+    rows, columns = matrix.shape
+    row_regret, column_regret = np.zeros(rows), np.zeros(columns)
+    row_average, column_average = np.zeros(rows), np.zeros(columns)
+
+    def normalize(regret: np.ndarray) -> np.ndarray:
+        total = regret.sum()
+        return regret / total if total > 0 else np.full(regret.shape, 1.0 / regret.size)
+
+    for iteration in range(1, iterations + 1):
+        row_strategy, column_strategy = normalize(row_regret), normalize(column_regret)
+        row_payoff = matrix @ column_strategy
+        column_payoff = -(row_strategy @ matrix)
+        row_regret = np.maximum(0.0, row_regret + row_payoff - row_payoff @ row_strategy)
+        column_regret = np.maximum(0.0, column_regret + column_payoff - column_payoff @ column_strategy)
+        row_average += iteration * row_strategy
+        column_average += iteration * column_strategy
+    row_average /= row_average.sum()
+    column_average /= column_average.sum()
+    return float(row_average @ matrix @ column_average), row_average, column_average
 
 
 # --------------------------------------------------------------------------- equilibrium solver
@@ -109,9 +147,14 @@ class ExactSolver:
     space small: bids only matter through comparisons, so both hands are relabelled by rank in
     their union (``canonical``), and under the ``margin`` reward the current margin just adds to
     the value, so it is left out of the memo key.
+
+    ``tiebreak`` adds ``tiebreak * margin / maximum score`` to every final reward. A small value
+    (``ENDGAME_TIEBREAK``) makes the solver prefer the bigger margin whenever the win/loss value
+    is (nearly) the same, so a bot that has already won or lost keeps playing sensibly instead
+    of dumping its lowest cards. It costs at most ``2 * tiebreak`` of win/loss value.
     """
 
-    def __init__(self, deck_size: int, reward: str = "win_loss", canonical: bool = True):
+    def __init__(self, deck_size: int, reward: str = "win_loss", canonical: bool = True, tiebreak: float = 0.0):
         if not 2 <= deck_size <= MAX_RANK:
             raise ValueError("deck_size must be between 2 and 13")
         if reward not in REWARD_KINDS:
@@ -119,10 +162,16 @@ class ExactSolver:
         self.deck_size = deck_size
         self.reward = reward
         self.canonical = canonical
+        self.tiebreak = float(tiebreak)
+        if not 0.0 <= self.tiebreak < 1.0:
+            raise ValueError("tiebreak must be in [0, 1)")
         self.maximum_score = deck_size * (deck_size + 1) // 2
         self.full = (1 << deck_size) - 1
         margins = np.arange(-self.maximum_score, self.maximum_score + 1)
-        self._utility = dict(zip(margins.tolist(), shape_reward(margins, self.maximum_score, reward).tolist(), strict=True))
+        utilities = shape_reward(margins, self.maximum_score, reward)
+        if self.tiebreak:
+            utilities = utilities + self.tiebreak * (margins / float(self.maximum_score))
+        self._utility = dict(zip(margins.tolist(), utilities.tolist(), strict=True))
         self._cards = [_cards_of(mask) for mask in range(self.full + 1)]
         self._sums = [sum(cards) for cards in self._cards]
         self._values: dict[tuple[int, int, int, int, int], float] = {}
@@ -142,6 +191,12 @@ class ExactSolver:
     def utility(self, margin: int) -> float:
         return self._utility[margin]
 
+    def clear(self) -> None:
+        """Forget every solved position (the memo grows without bound otherwise)."""
+        self._values.clear()
+        self._games.clear()
+        self._relabelled.clear()
+
     def game_value(self) -> float:
         """The value of a fresh game; 0 by symmetry, which the tests check."""
         return self.value(self.full, self.full, self.full, 0, 0)
@@ -152,8 +207,8 @@ class ExactSolver:
             return self._utility[margin]
         offset = 0.0
         if self.reward == "margin":
-            offset, margin = margin / self.maximum_score, 0
-        elif self.reward == "win_loss" and abs(margin) > self._sums[prizes] + carried:
+            offset, margin = self._utility[margin], 0
+        elif self.reward == "win_loss" and not self.tiebreak and abs(margin) > self._sums[prizes] + carried:
             return self._utility[margin]
         own, opponent = self._relabel(own, opponent)
         key = (own, opponent, prizes, carried, margin)
@@ -174,7 +229,7 @@ class ExactSolver:
             raise ValueError("Both hands must hold the same, non-zero number of cards")
         offset = 0.0
         if self.reward == "margin":
-            offset, margin = margin / self.maximum_score, 0
+            offset, margin = self._utility[margin], 0
         value, probabilities = self._solve(*self._relabel(own, opponent), prizes, pot, margin)
         return value + offset, dict(zip(self._cards[own], probabilities.tolist(), strict=True))
 

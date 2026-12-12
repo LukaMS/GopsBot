@@ -40,7 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Play every pair of agents on identical deals from both seats and fit Elo ratings. "
             "Agent specs look like [label=]kind[:path][@temperature], where kind is a heuristic "
-            f"({', '.join(HEURISTICS)}), ckpt:<file.pt>, onnx:<file.onnx>, search:<file.pt>, or release:<models dir>."
+            f"({', '.join(HEURISTICS)}), ckpt:<file.pt>, onnx:<file.onnx>, mlp:<file.gmlp>, search:<file.pt>, "
+            "search-endgame:<file.pt> (search with the last 5 rounds solved exactly), or release:<models dir>."
         ),
     )
     league_parser.add_argument("--agent", dest="agents", action="append", default=[], metavar="SPEC", help="Add an agent (repeatable)")
@@ -118,6 +119,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search_export_parser.add_argument("--checkpoint", type=Path, default=Path("training/releases/value-deck13-i120.pt"))
     search_export_parser.add_argument("--output", type=Path, default=Path("training/releases/value-deck13-i120.gmlp"))
+    search_export_parser.add_argument(
+        "--endgame-cards", type=int, default=5, help="Solve the rest of the game exactly from this many cards per hand (0 = never, at most 6)"
+    )
 
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
@@ -220,7 +224,7 @@ def main() -> None:
     elif args.command == "export-search":
         from .search import export_search_model
 
-        result = json.dumps(export_search_model(args.checkpoint, args.output), indent=2)
+        result = json.dumps(export_search_model(args.checkpoint, args.output, args.endgame_cards), indent=2)
     elif args.command == "write-fixtures":
         result = write_fixtures()
     elif args.command == "bench-env":

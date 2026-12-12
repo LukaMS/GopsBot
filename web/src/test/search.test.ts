@@ -66,6 +66,18 @@ describe('matrix games', () => {
     expect([...solved.column]).toEqual([0, 1])
   })
 
+  it('solves exactly when two rows are equal (a 13-card endgame game that once broke the simplex)', () => {
+    const matrix = [
+      [1.0000627736192953, -1.000175434511499, -1.0001672138237432, -1.0000374811692223],
+      [1.0000617131739082, -1.000098903448362, -1.000175434511499, -1.0000515517016757],
+      [0.33337687991191167, 1.000045064691406, 1.0000585368051838, -1.0000891410939534],
+      [0.33337687991191167, 1.000045064691406, 1.0000585368051838, -1.0000891410939534],
+    ]
+    const { row, column } = solveMatrixGame(matrix)
+    // Regret matching would leave a gap around 1e-5; the simplex result is exact.
+    expect(equilibriumGap(matrix, row, column)).toBeLessThan(1e-12)
+  })
+
   it('solves matching pennies', () => {
     const { value, row, column } = solveMatrixGame([[1, -1], [-1, 1]])
     expect(value).toBeCloseTo(0, 12)
@@ -133,7 +145,7 @@ describe('depth-1 search matches the Python search', () => {
     let worstStrategy = 0
     let worstMatrix = 0
     for (const sample of fixture.cases) {
-      const result = searchStrategy(model, positionFromObservation(sample.observation), false)
+      const result = searchStrategy(model, positionFromObservation(sample.observation), { useOpenings: false, useEndgame: false })
       expect(result.cards).toEqual(sample.cards)
       result.matrix!.forEach((row, i) =>
         row.forEach((entry, j) => (worstMatrix = Math.max(worstMatrix, Math.abs(entry - sample.matrix[i][j])))),

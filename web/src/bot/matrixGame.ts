@@ -13,6 +13,11 @@ export interface MatrixGameSolution {
 }
 
 const EPSILON = 1e-12
+/**
+ * Ratio-test entries at or below this are round-off, not pivots: two equal payoff rows (common in
+ * endgames) leave a tableau row at noise level, and pivoting on it wrecks the tableau (plan 2.2).
+ */
+const PIVOT_EPSILON = 1e-9
 const MAX_PIVOTS = 1000
 
 /** `matrix[i][j]` is the row player's payoff when row i meets column j. */
@@ -70,8 +75,8 @@ function simplex(matrix: readonly (readonly number[])[], rows: number, columns: 
     let bestRatio = Infinity
     let leaving = -1
     for (let row = 0; row < rows; row += 1) {
-      if (tableau[row][entering] > EPSILON) {
-        const ratio = tableau[row][width - 1] / tableau[row][entering]
+      if (tableau[row][entering] > PIVOT_EPSILON) {
+        const ratio = Math.max(tableau[row][width - 1], 0) / tableau[row][entering]
         if (ratio < bestRatio - EPSILON || (Math.abs(ratio - bestRatio) <= EPSILON && basis[row] < basis[leaving])) {
           bestRatio = ratio
           leaving = row

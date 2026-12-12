@@ -136,6 +136,11 @@ def test_exported_search_model_carries_the_openings(tmp_path: Path):
     exported, shipped = read_gmlp(output), read_gmlp(SEARCH_MODEL)
     search = exported.header["search"]
     assert search["reward"] == "win_loss" and search["deckSize"] == 13
+    assert search["endgame"] == {"cards": 5, "tiebreak": 1e-3}
+    export_search_model(SEARCH_CHECKPOINT, tmp_path / "plain.gmlp", 0)
+    assert "endgame" not in read_gmlp(tmp_path / "plain.gmlp").header["search"]
+    with pytest.raises(ValueError, match="at most 6"):
+        export_search_model(SEARCH_CHECKPOINT, tmp_path / "big.gmlp", 7)
     openings = np.asarray(search["openings"])
     assert openings.shape == (13, 13)
     np.testing.assert_allclose(openings.sum(axis=1), 1.0, atol=1e-9)
@@ -153,3 +158,56 @@ def test_exported_search_model_carries_the_openings(tmp_path: Path):
     np.testing.assert_array_equal(exported.value[0], shipped.value[0])
     # Loose enough for float32 BLAS differences between machines (CI runs on Linux).
     np.testing.assert_allclose(np.asarray(shipped.header["search"]["openings"]), openings, atol=1e-4)
+
+
+# --------------------------------------------------------------------------- exact endgame (plan 2.2)
+
+
+def test_search_with_the_whole_game_as_endgame_is_the_exact_equilibrium():
+    from training.gops_rl.model import ActorCritic
+
+    agent = ValueSearchAgent(ActorCritic(16, 60), "win_loss", torch.device("cpu"), endgame_cards=4)
+    agent.observation_version = 2
+    assert best_response(agent, 4, "win_loss").value <= 2e-3
+
+
+def test_search_endgame_switches_from_the_network_at_five_cards():
+    from training.gops_rl.contracts import SEARCH_CHECKPOINT, search_positions
+    from training.gops_rl.solver import ENDGAME_TIEBREAK
+
+    plain = ValueSearchAgent.from_checkpoint(SEARCH_CHECKPOINT, torch.device("cpu"))
+    endgame = ValueSearchAgent.from_checkpoint(SEARCH_CHECKPOINT, torch.device("cpu"), endgame_cards=5)
+    assert endgame.name == "search-endgame:value-deck13-i120" and plain.endgame_cards == 0
+    solver = ExactSolver(13, "win_loss", tiebreak=ENDGAME_TIEBREAK)
+    for environment in search_positions(77, (8, 9, 11, 13)):
+        observation, mask, state = environment.observe(0, 2), environment.legal_mask(0), environment.view()
+        probabilities, values = endgame.solve(observation, mask, state, 0)
+        if state.round_number == 8:
+            network, network_values = plain.solve(observation, mask, state, 0)
+            np.testing.assert_array_equal(probabilities, network)
+            continue
+        own, rival = (int(environment.hands[0, seat] @ _BITS) for seat in (0, 1))
+        prizes = int(environment.unrevealed_prizes[0] @ _BITS)
+        pot = int(state.current_prize[0] + state.carried_pot[0])
+        value, strategy = solver.strategy(own, rival, prizes, pot, int(state.scores[0, 0] - state.scores[0, 1]))
+        assert values[0] == pytest.approx(value, abs=1e-12)
+        for card, probability in strategy.items():
+            assert probabilities[0, card - 1] == pytest.approx(probability, abs=1e-12)
+        assert probabilities[0].sum() == pytest.approx(1.0)
+
+
+def test_search_endgame_agent_spec_and_memo_limit(tmp_path: Path):
+    from training.gops_rl.league_eval import parse_agent_spec
+    from training.gops_rl.model import ActorCritic
+
+    path = tmp_path / "value.pt"
+    config = {**ValueIterationConfig(deck_size=4, hidden_size=16).__dict__}
+    torch.save({"model_state": ActorCritic(16, 60).state_dict(), "update": 1, "config": config, "metrics": {}}, path)
+    [agent] = parse_agent_spec(f"search-endgame:{path}", torch.device("cpu"))
+    assert agent.name == "search-endgame:value" and agent.endgame_cards == 5
+    solver = agent.endgame_solver(4)
+    solver.value(solver.full, solver.full, solver.full, 0, 0)
+    agent.endgame_memo_limit = 1
+    assert agent.endgame_solver(4) is solver and solver.matrix_games == 0
+    with pytest.raises(ValueError):
+        ValueSearchAgent(ActorCritic(16, 60), "win_loss", torch.device("cpu"), endgame_cards=-1)

@@ -218,3 +218,65 @@ def test_exploitability_report_and_markdown():
     assert all(0.0 <= row["scoreVsExactSolver"] <= 0.5 for row in report["agents"])  # both baselines lose to the equilibrium on these deals
     markdown = render_exploitability_markdown(report)
     assert "| random |" in markdown and "n/a" in markdown and "200 simulated games per seat" in markdown
+
+
+# --------------------------------------------------------------------------- tie-break (plan 2.2)
+
+
+def _mask(*cards: int) -> int:
+    return sum(1 << (card - 1) for card in cards)
+
+
+def test_tiebreak_keeps_winning_prizes_after_the_match_is_decided():
+    # 40 points ahead with 15 left: every line wins, so plain win/loss dumps the lowest card.
+    position = (_mask(2, 9, 13), _mask(3, 8, 12), _mask(1, 4), 10, 40)
+    plain_value, plain = ExactSolver(13, "win_loss").strategy(*position)
+    assert plain_value == 1.0 and plain[2] == 1.0
+    value, strategy = ExactSolver(13, "win_loss", tiebreak=1e-3).strategy(*position)
+    assert strategy[2] == 0.0 and 1.0 < value < 1.001
+
+
+@pytest.mark.parametrize("kind", ["win_loss", "mixed"])
+def test_tiebreak_costs_at_most_twice_its_weight(kind: str):
+    tiebreak = 1e-3
+    response = best_response(ExactSolverAgent(ExactSolver(4, kind, tiebreak=tiebreak)), 4, kind)
+    assert -1e-9 <= response.value <= 2 * tiebreak
+
+
+def test_tiebreak_zero_changes_nothing_and_bad_values_are_rejected():
+    plain, explicit = ExactSolver(5, "win_loss"), ExactSolver(5, "win_loss", tiebreak=0.0)
+    assert plain.opening() == explicit.opening()
+    with pytest.raises(ValueError, match="tiebreak"):
+        ExactSolver(5, "win_loss", tiebreak=1.0)
+    plain.clear()
+    assert plain.positions == plain.matrix_games == 0
+
+
+# A 13-card endgame game (plan 2.2) whose last two rows are equal. The simplex used to pivot on a
+# 3.6e-12 round-off entry here and returned NaN strategies.
+DUPLICATE_ROWS = [
+    [1.0000627736192953, -1.000175434511499, -1.0001672138237432, -1.0000374811692223],
+    [1.0000617131739082, -1.000098903448362, -1.000175434511499, -1.0000515517016757],
+    [0.33337687991191167, 1.000045064691406, 1.0000585368051838, -1.0000891410939534],
+    [0.33337687991191167, 1.000045064691406, 1.0000585368051838, -1.0000891410939534],
+]
+
+
+def test_simplex_survives_equal_rows():
+    payoff = np.asarray(DUPLICATE_ROWS)
+    value, rows, columns = solve_matrix_game(payoff)
+    _assert_equilibrium(payoff, value, rows, columns)
+
+
+def test_regret_matching_fallback_is_close_to_an_equilibrium():
+    from training.gops_rl.solver import regret_matching
+
+    random = np.random.default_rng(4)
+    for _ in range(20):
+        payoff = random.uniform(-1, 1, size=(6, 6))
+        value, rows, columns = regret_matching(payoff)
+        exact, _, _ = solve_matrix_game(payoff)
+        assert rows.sum() == pytest.approx(1.0) and columns.sum() == pytest.approx(1.0)
+        # An approximate fallback: neither side can gain more than about 1e-2 by deviating.
+        assert (rows @ payoff).min() >= exact - 2e-2 and (payoff @ columns).max() <= exact + 2e-2
+        assert (payoff @ columns).max() - (rows @ payoff).min() < 2e-2

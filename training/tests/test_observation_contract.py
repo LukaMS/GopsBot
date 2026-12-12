@@ -73,3 +73,21 @@ def test_search_fixture_is_up_to_date():
         np.testing.assert_allclose(new["strategy"], old["strategy"], atol=1e-4)
         assert abs(new["value"] - old["value"]) < 1e-6
         assert sum(new["strategy"]) == pytest.approx(1.0)
+
+
+def test_endgame_fixture_is_up_to_date():
+    # The web endgame solver must reproduce these (plan 2.2). Regenerate with `write-fixtures`.
+    from training.gops_rl.contracts import ENDGAME_FIXTURE, endgame_fixture
+
+    committed = json.loads(ENDGAME_FIXTURE.read_text(encoding="utf-8"))
+    fresh = endgame_fixture()
+    assert {key: value for key, value in fresh.items() if key != "cases"} == {key: value for key, value in committed.items() if key != "cases"}
+    assert len(fresh["cases"]) == len(committed["cases"])
+    assert any(case["decided"] for case in committed["cases"]) and not all(case["decided"] for case in committed["cases"])
+    for new, old in zip(fresh["cases"], committed["cases"], strict=True):
+        for key in ("reward", "tiebreak", "round", "own", "rival", "unrevealed", "pot", "margin", "decided", "cards"):
+            assert new[key] == old[key]
+        # Exact arithmetic (no BLAS), so only rounding-level slack.
+        np.testing.assert_allclose(new["strategy"], old["strategy"], atol=1e-9)
+        assert abs(new["value"] - old["value"]) < 1e-12
+        assert sum(new["strategy"]) == pytest.approx(1.0)
