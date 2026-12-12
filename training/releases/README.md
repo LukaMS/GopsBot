@@ -1,0 +1,42 @@
+# Release candidates (13 cards)
+
+Copies of the checkpoints that the 1.6 runs produced, kept in git because `training/runs/` is gitignored and these files existed only on one machine. The files are unchanged copies, so their SHA-256 hashes match the originals.
+
+Use them from the repo root with the venv, for example:
+
+```powershell
+.venv\Scripts\python -m training.gops_rl league --deck-size 13 --games 3000 --output training/reports/<name> `
+  --agent "search:training/releases/value-deck13-i120.pt" `
+  --agent "ckpt:training/releases/ppo-deck13-u350.pt" `
+  --agent "ckpt:training/releases/ppo-deck13-u2000.pt"
+```
+
+`--agent` takes one spec and can be repeated. The league adds the seven heuristics by default, so don't pass them again; use `--heuristics` to choose a subset.
+
+## Files
+
+| File | Source run and update | Config | Git revision of the run | SHA-256 |
+|---|---|---|---|---|
+| `value-deck13-i120.pt` | `training/runs/value-deck13/best.pt`, value iteration 120 (the run's best worst-target margin, −0.266) | `training/configs/value-deck13.yaml` | not recorded in its `run.json` | `f70fd03bba50ca617777624fc779eab8bd8d7c9ac41e2994585d2c717e9e390e` |
+| `ppo-deck13-u350.pt` | `training/runs/ppo-deck13/checkpoints/checkpoint-0350.pt`, PPO update 350 | `training/configs/ppo-deck13.yaml` | `c945ff9` | `bcd6968367968f5892d5933108014b4fa39390d88a03454429475aaf5be4b15c` |
+| `ppo-deck13-u2000.pt` | `training/runs/ppo-deck13/checkpoints/checkpoint-2000.pt`, PPO update 2000 (final) | `training/configs/ppo-deck13.yaml` | `c945ff9` | `6d37c43a791a171f7f352d81f5ff7633e4ae0aade4f85fc026eb863eaa9952fa` |
+| `ppo-deck13-baseline-u825.pt` | `training/runs/ppo-deck13-baseline/checkpoints/checkpoint-0825.pt`, PPO update 825 | `training/configs/ppo-deck13-baseline.yaml` | `c0b3a54` | `411a08adcba748a113609453a245a209f1ebb368cc6d4e77ccc62e5ec699d740` |
+| `ppo-deck13-baseline-u1050.pt` | `training/runs/ppo-deck13-baseline/checkpoints/checkpoint-1050.pt`, PPO update 1050 (final) | `training/configs/ppo-deck13-baseline.yaml` | `c0b3a54` | `90b1a673000792e9253f8ef13ebc0038575f71df3b2ac90e75d85a4076f02eee` |
+
+`value-deck13-i120.pt` contains optimizer state as well as weights, as the trainer writes it. The weights are the same as the run's `checkpoints/checkpoint-0120.pt`.
+
+## League numbers (from `docs/PROGRESS.md`, plan 1.6)
+
+Scores are the agent's score rate against each opponent, on the league's deals. The targets are in parentheses. The Elo figures come from different leagues, so compare the head-to-heads instead.
+
+| Agent | Random (0.95) | Match-prize (0.75) | Old Expert (0.85) | Elo | vs search i120 |
+|---|---:|---:|---:|---:|---:|
+| `value-deck13-i120` (search) | 0.822 | 0.545 | 0.571 | +344 | — |
+| `ppo-deck13-u350` | 0.860 | **0.788** | 0.750 | +458 | 0.443 |
+| `ppo-deck13-baseline-u1050` | 0.896 | 0.680 | 0.726 | +448 | 0.453 |
+| `ppo-deck13-baseline-u825` | 0.867 | **0.752** | 0.702 | +433 | 0.446 |
+| `ppo-deck13-u2000` | 0.816 | 0.719 | 0.633 | +417 | 0.471 |
+
+Sources: `training/reports/league-value-deck13/`, `league-ppo-deck13/` and `league-search-vs-ppo*/`. The search-vs-PPO rows are head-to-heads, from which the last column comes.
+
+No bot here meets all three targets. Search is the only bot with a winning record against every PPO pick. See the plan's 1.6 entries for the details.

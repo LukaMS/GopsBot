@@ -87,7 +87,8 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 **Keep task lines stable.** Control Center matches tasks by their checkbox line, because IDs like `1.7` have no letter prefix. If a line's text changes, the dashboard creates a new task and leaves the old one open, without its model. So when finishing a task, tick the box and put any outcome note on an indented `- ✅ …` line under it, not on the checkbox line.
 
 ### Next — strong bots in the browser (Phase 2, plus 1.7)
-- [ ] **2.0 [S]** **Keep the release candidates.** `training/runs/` is gitignored, so the only copies of the 13-card value net (`value-deck13/best.pt`, iteration 120, 1.8 MB) and the PPO picks (`ppo-deck13` updates 350 and 2000, `ppo-deck13-baseline` updates 825 and 1050, about 325 KB each) are on this machine. Copy them into a tracked `training/releases/` folder (add a `!training/releases/*.pt` exception to `.gitignore`) with a README giving each file's source run, update, SHA-256 and league numbers from `docs/PROGRESS.md`. *Done when:* a fresh clone can run `league` with `search:training/releases/<value net>.pt` and the PPO picks.
+- [x] **2.0 [S]** **Keep the release candidates.** `training/runs/` is gitignored, so the only copies of the 13-card value net (`value-deck13/best.pt`, iteration 120, 1.8 MB) and the PPO picks (`ppo-deck13` updates 350 and 2000, `ppo-deck13-baseline` updates 825 and 1050, about 325 KB each) are on this machine. Copy them into a tracked `training/releases/` folder (add a `!training/releases/*.pt` exception to `.gitignore`) with a README giving each file's source run, update, SHA-256 and league numbers from `docs/PROGRESS.md`. *Done when:* a fresh clone can run `league` with `search:training/releases/<value net>.pt` and the PPO picks.
+  - ✅ Five files are in `training/releases/` (the value net at iteration 120, and PPO updates 350 and 2000 from `ppo-deck13`, plus 825 and 1050 from `ppo-deck13-baseline`). The README there has each file's source, SHA-256 and league numbers. A league with the five files runs from a fresh clone.
 - [ ] **2.4 [M]** Replace onnxruntime-web with a pure-TS MLP: export the weights as a small binary/JSON plus the SHA-256 in the manifest, and keep the Python-vs-TS parity test. Support both the tanh nets and `relu-layernorm` (eps 1e-5), and value heads as well as policy heads, since 2.1 needs the value net. Check the observation size per model entry instead of the manifest-wide `observationSize`, so v1 and v2 models can be listed together. *Done when:* the build ships no `.wasm` (today `dist/` is 29 MB because the 14 MB runtime ships twice, in `public/ort/` and as a hashed copy in `assets/`), the v1 tiers play exactly as before, and the parity test passes at 1e-5.
 - [ ] **2.5 [S]** **Keep the bot loaded.** Today every "Play again" terminates the worker and downloads, hashes and compiles everything again. Reuse the worker and model across matches of the same tier, preload the selected tier while the player is on the home screen, replace a crashed worker instead of waiting out the 15 s timeout, and add a timeout to the manifest fetch. *Done when:* an e2e test shows "Play again" makes no network requests, and a killed worker recovers on the next try.
 - [ ] **2.1 [L]** **Depth-1 search in the browser.** The Python version (`search.py`) has existed since 1.8; this task is the TS side. At each decision:
@@ -186,7 +187,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 ## 5. Execution order and models
 
-**Done:** 0.1–0.4, 1.1–1.6, 1.8, all of Phase 3, and 4.2–4.5. See `docs/PROGRESS.md` for the log.
+**Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, all of Phase 3, and 4.2–4.5. See `docs/PROGRESS.md` for the log.
 
 The open tasks in §3 are already in this order; `/next` and Control Center take the first unchecked one. Exception: while a long training run is going in the background, take the next task that doesn't need the CPU (a UI task) instead.
 
@@ -194,18 +195,17 @@ The open tasks in §3 are already in this order; `/next` and Control Center take
 
 | # | Task | Size | Model | Why |
 |---|---|---|---|---|
-| 1 | **2.0** Keep the release candidates | S | `haiku` | Copy files, a `.gitignore` exception and a README |
-| 2 | **2.4** Pure-TS MLP | M | `sonnet` | A well-specified port with a parity test |
-| 3 | **2.5** Keep the bot loaded | S | `sonnet` | Small, but worker lifecycle races are easy to get wrong |
-| 4 | **2.1** Depth-1 search in the browser | L | `opus` | Algorithms, a performance budget, Python/TS parity |
-| 5 | **2.2** Exact endgame solver | M | `opus` | Solver correctness in two languages |
-| 6 | **2.6** An Expert that punishes weak play | M | `opus` | Open-ended research, tuned against the league and the probe |
-| 7 | **2.3** Persona tiers and calibration | M | `opus` | Design calls and reading league results |
-| 8 | **1.7** Release pipeline and gates | M | `sonnet` | Pipeline plumbing once 2.3 has settled the tiers |
-| 9 | **4.1** Tier personas | M | `sonnet` | UI and copy |
-| 10 | **5.5** Skip decided rounds | S | `sonnet` | Touches the reveal flow and stats recording |
-| 11 | **5.4** Start from the first screen on phones | S | `haiku` | A button and some CSS |
-| 12 | **5.1** Guided first match | M | `sonnet` | UI flow |
-| 13 | **5.2** Results page | M | `sonnet` | UI, a chart, a recap |
-| 14 | **5.3** Stats by tier | S | `haiku` | Derived numbers from stored matches |
-| 15 | **6.x** Phase 6: ask the user first. Suggested order and models: 6.4 `haiku`, 6.8 `sonnet`, 6.1 `opus`, 6.3 `sonnet`, 6.2 `sonnet`, 6.9 `haiku`, 6.6 `sonnet`, 6.5 `opus`, 6.7 `opus` | | | 6.1, 6.5 and 6.7 reuse the search or need new training |
+| 1 | **2.4** Pure-TS MLP | M | `sonnet` | A well-specified port with a parity test |
+| 2 | **2.5** Keep the bot loaded | S | `sonnet` | Small, but worker lifecycle races are easy to get wrong |
+| 3 | **2.1** Depth-1 search in the browser | L | `opus` | Algorithms, a performance budget, Python/TS parity |
+| 4 | **2.2** Exact endgame solver | M | `opus` | Solver correctness in two languages |
+| 5 | **2.6** An Expert that punishes weak play | M | `opus` | Open-ended research, tuned against the league and the probe |
+| 6 | **2.3** Persona tiers and calibration | M | `opus` | Design calls and reading league results |
+| 7 | **1.7** Release pipeline and gates | M | `sonnet` | Pipeline plumbing once 2.3 has settled the tiers |
+| 8 | **4.1** Tier personas | M | `sonnet` | UI and copy |
+| 9 | **5.5** Skip decided rounds | S | `sonnet` | Touches the reveal flow and stats recording |
+| 10 | **5.4** Start from the first screen on phones | S | `haiku` | A button and some CSS |
+| 11 | **5.1** Guided first match | M | `sonnet` | UI flow |
+| 12 | **5.2** Results page | M | `sonnet` | UI, a chart, a recap |
+| 13 | **5.3** Stats by tier | S | `haiku` | Derived numbers from stored matches |
+| 14 | **6.x** Phase 6: ask the user first. Suggested order and models: 6.4 `haiku`, 6.8 `sonnet`, 6.1 `opus`, 6.3 `sonnet`, 6.2 `sonnet`, 6.9 `haiku`, 6.6 `sonnet`, 6.5 `opus`, 6.7 `opus` | | | 6.1, 6.5 and 6.7 reuse the search or need new training |

@@ -12,6 +12,7 @@ training/runs/
 training/checkpoints/
 *.pt
 *.pth
+!training/releases/*.pt
 .DS_Store
 .env
 

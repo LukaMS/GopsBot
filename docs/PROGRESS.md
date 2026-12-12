@@ -4,11 +4,11 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-12)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
-- **Next:** **2.0** (keep the release candidates), then 2.4 → 2.5 → 2.1 → 2.2 → 2.6 → 2.3 → 1.7.
+- **Next:** **2.4** (pure-TS MLP), then 2.5 → 2.1 → 2.2 → 2.6 → 2.3 → 1.7.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 16 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
+- **Not pushed:** 17 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -526,6 +526,17 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - **Gotcha:** the dashboard matches plan tasks by the full checkbox line, since `1.7`-style IDs aren't recognised as IDs (it needs a letter prefix like `P1.7`). Rewording a line creates a new dashboard task and leaves the old one open. CLAUDE.md and `/next` now say to put outcome notes on an indented `- ✅` line.
   - After this revision the stale dashboard tasks for the rewritten lines (1.7, 2.1, 2.3, 2.4, 2.5) were deleted.
 - **Not verified:** real Safari/iOS (only Chromium runs here), and the live site. It's 16 commits behind, so these fixes aren't deployed yet.
+
+### 2.0 Release candidates in git (2026-12-12)
+- **What changed:**
+  - `training/releases/` holds unchanged copies of the five 13-card checkpoints from 1.6: `value-deck13-i120.pt`, `ppo-deck13-u350.pt`, `ppo-deck13-u2000.pt`, `ppo-deck13-baseline-u825.pt` and `ppo-deck13-baseline-u1050.pt`.
+  - `training/releases/README.md` records each file's source run, update, SHA-256, git revision (where `run.json` has one) and the league numbers.
+  - `.gitignore` has `!training/releases/*.pt` after `*.pt`. `git add -n` confirms the five files and the README would be tracked.
+- **Source check:** `value-deck13/best.pt` has the same weights as `checkpoints/checkpoint-0120.pt` (its `update` field is 120), so it's iteration 120 as the 1.8 and 1.6 entries say.
+- **Smoke test:** a league of the five files plus the seven default heuristics, at 40 games per seat, ran from the working tree in 44 s. All five loaded.
+- **Gotchas:**
+  - `league` takes `--agent SPEC`, repeatable. It has no `--agents` flag.
+  - `league` already includes all seven heuristics by default, so `--agent match-prize` on top of that fails with "Agent names must be unique". Use `--heuristics NAME …` to choose a subset.
 
 ## Working notes for future sessions
 
