@@ -4,11 +4,11 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-12)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.4, 2.5, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.4, 2.5, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
-- **Next:** **2.1** (depth-1 search in the browser), then 2.2 → 2.6 → 2.3 → 1.7.
+- **Next:** **2.2** (exact endgame solver in TS and Python), then 2.6 → 2.3 → 1.7.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 18 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
+- **Not pushed:** 20 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -559,6 +559,30 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Changed e2e:** the "can't load, nothing is forfeited" check in `flows.spec.ts` used to abort the manifest. Both the catalogue and Beginner are cached by then, so it now blocks `casual-v1.gmlp` and picks Casual.
 - **Not verified:** a worker killed from outside the page (no error event) still waits out the 15 s timeout before being replaced. There's no browser-level test of crash recovery.
 - **Gotcha:** the manifest is cached for the visit, so a deploy that changes model hashes during a long session shows an integrity error until the page reloads.
+
+### 2.1 Depth-1 search in the browser
+- **Engine (`web/src/bot/`):**
+  - `search.ts`: `positionFromObservation` reads the position back out of a v1/v2 observation, so the worker API is unchanged. `payoffMatrix` builds every (own bid, rival bid, next prize) child as an observation, matching `VectorGOPSEnvironment.observe` including float32 rounding (`Math.fround`), runs them in one batch, and averages over the reveal. The last round uses the exact reward (`shapeReward`). `searchStrategy` solves the matrix, and `chooseSearchBid` samples from the result.
+  - `matrixGame.ts`: `solveMatrixGame` ports `solve_matrix_game`, with the same saddle check (first index on ties), tableau and Bland's rule, so both sides pick the same equilibrium. If the simplex fails or returns something degenerate, it falls back to regret matching+ (5,000 iterations, within about 5e-3 on 13×13).
+  - `mlp.ts`: `values(observations, count)` runs whole layers as 2-row × 4-output register-blocked products on float64 copies of the weights, and computes tanh as `1 − 2/(e^2x + 1)`. Each change was about 3× and 1.5× faster in V8 respectively. `forward` is unchanged.
+  - **Which engine runs:** a `.gmlp` whose header has a `search` block (`reward`, `deckSize`, the 13 `openings`, `openingValues`) is played by search; any other model samples its policy head. The worker's `choice` reply now has `engine: 'policy' | 'search'`, and `App` shows it as `data-bot-engine` on `main.game-shell`.
+- **Python:** `encode_gmlp(model, search=None)`, `search.opening_positions`/`opening_strategies`/`export_search_model`, and the CLI `export-search` (defaults: `training/releases/value-deck13-i120.pt` → `.gmlp`, 606 KB, parity 7e-7). Re-running it reproduces the committed file byte for byte.
+- **Fixture:** `contracts/fixtures/search-parity.json` (`write-fixtures`) has 50 positions from seeded deals with random bids, a quarter of them forced ties. It covers every round (2 openings, 5 last rounds), 8 carried pots and 9 pure strategies. Each position stores the observation, the matrix, the strategy and the value. The web test decodes each observation, re-encodes it exactly, and searches without the opening table. Worst differences: **matrix 4.2e-7 and strategy 1.0e-4** (limits 1e-4 and 1e-3). The shipped openings equal the computed round-1 strategies.
+- **Latency** (`node web/scripts/bench-search.mjs [model] --games 30`: esbuild bundle, Chromium, search vs a random bidder, 390 decisions):
+
+  | Where | p50 | p95 | Max | Round 2 p95 |
+  |---|---:|---:|---:|---:|
+  | Worker, no throttle | 20 ms | 171 ms | 259 ms | 246 ms |
+  | Main thread, no throttle | 19 ms | 163 ms | 197 ms | 186 ms |
+  | Main thread, 4× throttle | 83 ms | **715 ms** | 1,067 ms | 1,020 ms |
+
+  - **Gotcha:** DevTools' `Emulation.setCPUThrottlingRate` doesn't slow a dedicated Worker (the 4× Worker run matched 1×), so the throttled number comes from the main thread. Runs vary by about ±30% on this machine; an earlier run before the tanh change gave a throttled p95 of 1.0 s (max 1.4 s).
+  - Round 1 costs nothing (table lookup). Round 2 is the worst (1,584 children), and from round 8 on a decision takes under 30 ms.
+- **Tests:** `src/test/search.test.ts` (14 tests): simplex certificates on 200 random games, saddle points, matching pennies, the regret-matching fallback, malformed input, the batched pass against `forward` for both architectures and odd/even batches, the fixture, the opening table, sampling, and the last-round reward. `e2e/search.spec.ts` swaps the search model in as Expert by rewriting the manifest in the browser, plays a full match on desktop and phone, and checks `data-bot-engine="search"` every round. `game.spec.ts` checks `policy`. Python: `test_exported_search_model_carries_the_openings` and `test_search_fixture_is_up_to_date`. Cross-machine tolerances are 1e-6 for values and 1e-4 for strategies, because CI runs on Linux.
+- **Totals:** 117 Python tests, lint, 67 unit tests, the build, and 16 e2e tests pass.
+- **Gotcha:** a Node patch script that matched multi-line strings silently failed on a CRLF file (`bot.worker.ts`), so the worker kept sampling the value net's untrained policy head while the e2e test still passed. Only the 1–6 ms "search" latencies gave it away, and the new `data-bot-engine` check now catches it. Normalise `\r\n` before matching, or use the Edit tool.
+- **For 2.3 / 1.7:** to ship search as a tier, point a manifest entry at the `.gmlp` with `observationVersion` 2 and `observationSize` 60; nothing else changes. The Python league can't yet load a search `.gmlp` (`search:` takes the `.pt`), so 1.7 needs an agent for it to evaluate the shipped file. 2.2's endgame solver will replace the last rounds of this search.
+- **Not verified:** real phones (only Chromium with throttling), Safari, and the strength of the TS bot in play. The fixture shows it matches Python's search, whose league numbers are in 1.6.
 
 ## Working notes for future sessions
 

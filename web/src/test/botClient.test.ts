@@ -30,7 +30,7 @@ class FakeWorker {
         this.onmessage?.({ data: { type: 'error', requestId: message.requestId, message: 'not loaded' } } as MessageEvent<WorkerResponse>)
       } else {
         this.onmessage?.({
-          data: { type: 'choice', requestId: message.requestId, rank: message.legalRanks[0], latencyMs: 1 },
+          data: { type: 'choice', requestId: message.requestId, rank: message.legalRanks[0], engine: 'policy', latencyMs: 1 },
         } as MessageEvent<WorkerResponse>)
       }
     })

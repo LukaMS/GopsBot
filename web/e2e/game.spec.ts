@@ -49,6 +49,7 @@ test('a player can enter the table and complete a full match', async ({ page }) 
     if (round === 12) {
       const latency = await page.locator('main.game-shell').getAttribute('data-last-inference-ms')
       expect(Number(latency)).toBeLessThan(100)
+      await expect(page.locator('main.game-shell')).toHaveAttribute('data-bot-engine', 'policy')
     }
   }
   await expect(page.getByText(/Match complete/)).toBeVisible({ timeout: 10000 })

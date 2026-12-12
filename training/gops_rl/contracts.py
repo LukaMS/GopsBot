@@ -19,12 +19,17 @@ import torch
 from .environment import LATEST_OBSERVATION_VERSION, OBSERVATION_SIZES, GOPSEnvironment, observation_size
 from .mlp_format import encode_gmlp
 from .model import ActorCritic
+from .vector_env import VectorGOPSEnvironment
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 FIXTURES = CONTRACTS / "fixtures"
 MATCH_FIXTURE = FIXTURES / "seed-42-match.json"
 OBSERVATION_FIXTURE = FIXTURES / "observation-v2.json"
 MLP_FIXTURE = FIXTURES / "mlp-parity.json"
+SEARCH_FIXTURE = FIXTURES / "search-parity.json"
+RELEASES = CONTRACTS.parent / "training" / "releases"
+SEARCH_CHECKPOINT = RELEASES / "value-deck13-i120.pt"
+SEARCH_MODEL = RELEASES / "value-deck13-i120.gmlp"
 
 V2_FEATURES = [
     "Features 0-55 are observation v1. With own/opponent scores and P = 91 - own - opponent (points in play):",
@@ -118,7 +123,74 @@ def mlp_fixture() -> dict[str, Any]:
     }
 
 
+# Rounds of the 50 search positions: a few openings and last rounds, four of every round between.
+SEARCH_ROUNDS = (1, 1, 2, 2, 2, *[r for r in range(3, 13) for _ in range(4)], 13, 13, 13, 13, 13)
+
+
+def search_positions(seed: int = 2101) -> list[VectorGOPSEnvironment]:
+    """One-game environments at the fixture's positions: seeded deals played with random bids,
+    where about a quarter of the rounds are forced ties so carried pots are covered."""
+    random = np.random.default_rng(seed)
+    positions = []
+    for round_number in SEARCH_ROUNDS:
+        environment = VectorGOPSEnvironment()
+        environment.reset(np.asarray([random.integers(1, 2**31)], dtype=np.uint64))
+        for _ in range(round_number - 1):
+            own, rival = (np.nonzero(environment.hands[0, seat])[0] + 1 for seat in (0, 1))
+            bid = int(random.choice(own))
+            answer = bid if bid in rival and random.random() < 0.25 else int(random.choice(rival))
+            environment.step(np.asarray([bid]), np.asarray([answer]))
+        positions.append(environment)
+    return positions
+
+
+def search_fixture() -> dict[str, Any]:
+    """Depth-1 search on 50 positions with the release value network (plan 2.1).
+
+    The bot is seat 0. The web search decodes each observation, builds the same child
+    positions, runs the shipped ``.gmlp`` and solves the matrix game; its strategies must match
+    to 1e-3 and its payoff matrices to 1e-4.
+    """
+    from .export import _sha256
+    from .search import ValueSearchAgent
+
+    agent = ValueSearchAgent.from_checkpoint(SEARCH_CHECKPOINT, torch.device("cpu"))
+    cases = []
+    for environment in search_positions():
+        observation = environment.observe(0, agent.observation_version)
+        state = environment.view()
+        cards, matrices = agent.payoff_matrices(observation, state, 0)
+        strategies, values = agent.solve(observation, environment.legal_mask(0), state, 0)
+        hands = environment.hands[0]
+        cases.append({
+            "round": int(state.round_number),
+            "own": (np.nonzero(hands[0])[0] + 1).tolist(),
+            "rival": (np.nonzero(hands[1])[0] + 1).tolist(),
+            "unrevealed": (np.nonzero(environment.unrevealed_prizes[0])[0] + 1).tolist(),
+            "prize": int(state.current_prize[0]),
+            "carried": int(state.carried_pot[0]),
+            "ownScore": int(state.scores[0, 0]),
+            "rivalScore": int(state.scores[0, 1]),
+            "observation": [float(value) for value in observation[0]],
+            "cards": cards[0].tolist(),
+            "matrix": matrices[0].tolist(),
+            "strategy": strategies[0].tolist(),
+            "value": float(values[0]),
+        })
+    return {
+        "schemaVersion": 1,
+        "description": "Depth-1 search (training/gops_rl/search.py) with the release value network on 50 positions; the bot is seat 0.",
+        "model": SEARCH_MODEL.relative_to(CONTRACTS.parent).as_posix(),
+        "sha256": _sha256(SEARCH_MODEL),
+        "reward": agent.reward,
+        "strategyTolerance": 1e-3,
+        "matrixTolerance": 1e-4,
+        "cases": cases,
+    }
+
+
 def write_fixtures() -> Path:
     OBSERVATION_FIXTURE.write_text(json.dumps(observation_fixture(), indent=1) + "\n", encoding="utf-8")
     MLP_FIXTURE.write_text(json.dumps(mlp_fixture(), indent=1) + "\n", encoding="utf-8")
+    SEARCH_FIXTURE.write_text(json.dumps(search_fixture()) + "\n", encoding="utf-8")
     return OBSERVATION_FIXTURE

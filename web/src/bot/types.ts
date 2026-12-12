@@ -25,11 +25,14 @@ export interface ModelManifest {
   readonly models: readonly ModelEntry[]
 }
 
+/** How the worker picked the bid: by sampling a policy head, or by depth-1 search over a value network. */
+export type BotEngine = 'policy' | 'search'
+
 export type WorkerRequest =
   | { type: 'init'; requestId: number; modelUrl: string; sha256: string }
   | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[] }
 
 export type WorkerResponse =
   | { type: 'ready'; requestId: number }
-  | { type: 'choice'; requestId: number; rank: Rank; latencyMs: number }
+  | { type: 'choice'; requestId: number; rank: Rank; engine: BotEngine; latencyMs: number }
   | { type: 'error'; requestId: number; message: string }

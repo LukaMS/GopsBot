@@ -15,6 +15,16 @@ interface Layer {
   readonly outputSize: number
 }
 
+/** Present on value networks that the bot plays with depth-1 search (see `search.ts`). */
+export interface SearchHeader {
+  /** What the values measure: `win_loss` is +1/0/-1, `margin` the final margin / 91, `mixed` both. */
+  readonly reward: 'win_loss' | 'margin' | 'mixed'
+  readonly deckSize: number
+  /** Round-1 strategy over bids 1-13 for each first prize (row p - 1 for prize p), precomputed in Python. */
+  readonly openings: readonly (readonly number[])[]
+  readonly openingValues?: readonly number[]
+}
+
 export interface MlpHeader {
   readonly formatVersion: number
   readonly architecture: Architecture
@@ -24,6 +34,7 @@ export interface MlpHeader {
   readonly hiddenSize: number
   readonly hiddenLayers: number
   readonly layerNormEps: number
+  readonly search?: SearchHeader
 }
 
 export interface MlpOutput {
@@ -32,6 +43,27 @@ export interface MlpOutput {
 }
 
 const MAGIC = [0x47, 0x4d, 0x4c, 0x50] // "GMLP"
+
+/** A layer's weights widened to float64 for the batched pass, so the inner loops read one array type. */
+interface WideLayer {
+  readonly weight: Float64Array
+  readonly bias: Float64Array
+  readonly gain?: Float64Array
+  readonly shift?: Float64Array
+  readonly inputSize: number
+  readonly outputSize: number
+}
+
+function widen(layer: Layer): WideLayer {
+  return {
+    inputSize: layer.inputSize,
+    outputSize: layer.outputSize,
+    weight: Float64Array.from(layer.weight),
+    bias: Float64Array.from(layer.bias),
+    gain: layer.gain && Float64Array.from(layer.gain),
+    shift: layer.shift && Float64Array.from(layer.shift),
+  }
+}
 
 export class Mlp {
   private readonly buffers: Float32Array[]
@@ -74,6 +106,117 @@ export class Mlp {
     const value = new Float32Array(1)
     affine(this.valueHead, input, value)
     return { logits, value: value[0] }
+  }
+
+  private wide: { layers: WideLayer[]; value: WideLayer } | null = null
+  private scratch: [Float64Array, Float64Array] = [new Float64Array(0), new Float64Array(0)]
+
+  /**
+   * Value-head outputs for `count` observations stored row after row in `observations`. This is
+   * the search bot's hot loop (up to 1,584 positions through a 256x3 net per decision), so it
+   * runs whole layers as register-blocked matrix products in float64.
+   */
+  values(observations: Float64Array, count: number): Float64Array {
+    const size = this.header.observationSize
+    if (observations.length < count * size) throw new Error(`Expected ${count} observations of ${size} features.`)
+    if (!this.wide) this.wide = { layers: this.layers.map(widen), value: widen(this.valueHead) }
+    const needed = count * this.header.hiddenSize
+    if (this.scratch[0].length < needed) this.scratch = [new Float64Array(needed), new Float64Array(needed)]
+    let input = observations
+    this.wide.layers.forEach((layer, index) => {
+      const output = this.scratch[index % 2]
+      denseBatch(layer, input, count, output)
+      const width = layer.outputSize
+      if (this.header.architecture === 'tanh') {
+        // tanh(x) = 1 - 2 / (e^2x + 1): within 4e-16 of Math.tanh and about a third faster in V8.
+        for (let i = 0, end = count * width; i < end; i += 1) output[i] = 1 - 2 / (Math.exp(2 * output[i]) + 1)
+      } else {
+        for (let row = 0; row < count; row += 1) layerNormReluRow(layer, output, row * width, this.header.layerNormEps)
+      }
+      input = output
+    })
+    const { weight, bias, inputSize } = this.wide.value
+    const values = new Float64Array(count)
+    for (let row = 0; row < count; row += 1) {
+      let sum = 0
+      const base = row * inputSize
+      for (let i = 0; i < inputSize; i += 1) sum += input[base + i] * weight[i]
+      values[row] = sum + bias[0]
+    }
+    return values
+  }
+}
+
+/**
+ * output[r][o] = bias[o] + sum_i input[r][i] * weight[o][i] for `count` rows, two rows by four
+ * outputs at a time so each loaded value is used several times (about 3x the naive loop in V8).
+ */
+function denseBatch(layer: WideLayer, input: Float64Array, count: number, output: Float64Array): void {
+  const { weight, bias, inputSize: n, outputSize: m } = layer
+  const evenRows = count - (count % 2)
+  const blockedOutputs = m - (m % 4)
+  for (let r = 0; r < evenRows; r += 2) {
+    const x0 = r * n
+    const x1 = x0 + n
+    const y0 = r * m
+    const y1 = y0 + m
+    for (let o = 0; o < blockedOutputs; o += 4) {
+      const w0 = o * n
+      const w1 = w0 + n
+      const w2 = w1 + n
+      const w3 = w2 + n
+      let s00 = 0, s01 = 0, s02 = 0, s03 = 0, s10 = 0, s11 = 0, s12 = 0, s13 = 0
+      for (let i = 0; i < n; i += 1) {
+        const a0 = input[x0 + i]
+        const a1 = input[x1 + i]
+        const c0 = weight[w0 + i]
+        const c1 = weight[w1 + i]
+        const c2 = weight[w2 + i]
+        const c3 = weight[w3 + i]
+        s00 += a0 * c0
+        s01 += a0 * c1
+        s02 += a0 * c2
+        s03 += a0 * c3
+        s10 += a1 * c0
+        s11 += a1 * c1
+        s12 += a1 * c2
+        s13 += a1 * c3
+      }
+      output[y0 + o] = s00 + bias[o]
+      output[y0 + o + 1] = s01 + bias[o + 1]
+      output[y0 + o + 2] = s02 + bias[o + 2]
+      output[y0 + o + 3] = s03 + bias[o + 3]
+      output[y1 + o] = s10 + bias[o]
+      output[y1 + o + 1] = s11 + bias[o + 1]
+      output[y1 + o + 2] = s12 + bias[o + 2]
+      output[y1 + o + 3] = s13 + bias[o + 3]
+    }
+  }
+  // Leftover outputs of the paired rows, then a possible last unpaired row.
+  for (let r = 0; r < count; r += 1) {
+    const start = r < evenRows ? blockedOutputs : 0
+    const x = r * n
+    for (let o = start; o < m; o += 1) {
+      let sum = 0
+      const w = o * n
+      for (let i = 0; i < n; i += 1) sum += input[x + i] * weight[w + i]
+      output[r * m + o] = sum + bias[o]
+    }
+  }
+}
+
+function layerNormReluRow(layer: WideLayer, values: Float64Array, offset: number, eps: number): void {
+  const { gain, shift, outputSize: size } = layer
+  if (!gain || !shift) throw new Error('The model is missing its LayerNorm weights.')
+  let mean = 0
+  for (let i = 0; i < size; i += 1) mean += values[offset + i]
+  mean /= size
+  let variance = 0
+  for (let i = 0; i < size; i += 1) variance += (values[offset + i] - mean) ** 2
+  variance /= size
+  const scale = 1 / Math.sqrt(variance + eps)
+  for (let i = 0; i < size; i += 1) {
+    values[offset + i] = Math.max(0, (values[offset + i] - mean) * scale * gain[i] + shift[i])
   }
 }
 

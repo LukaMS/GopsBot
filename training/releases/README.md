@@ -25,6 +25,8 @@ Use them from the repo root with the venv, for example:
 
 `value-deck13-i120.pt` contains optimizer state as well as weights, as the trainer writes it. The weights are the same as the run's `checkpoints/checkpoint-0120.pt`.
 
+`value-deck13-i120.gmlp` (SHA-256 `bd00f3fcabfe6f6974dd78a7c2d44889e536cea767317a0ee707b9ab14129966`) is the same value network as a browser search model (plan 2.1): the weights plus a `search` header with the reward and the 13 precomputed opening strategies. It's derived, so regenerate it with `python -m training.gops_rl export-search`, which reproduces it byte for byte, then run `write-fixtures`, because `contracts/fixtures/search-parity.json` names it by hash.
+
 ## League numbers (from `docs/PROGRESS.md`, plan 1.6)
 
 Scores are the agent's score rate against each opponent, on the league's deals. The targets are in parentheses. The Elo figures come from different leagues, so compare the head-to-heads instead.

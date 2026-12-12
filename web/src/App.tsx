@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { loadManifest } from './bot/catalogue'
 import { BotClient } from './bot/client'
-import type { ModelEntry } from './bot/types'
+import type { BotEngine, ModelEntry } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { usePrefersReducedMotion, useTicker } from './components/motion'
@@ -125,6 +125,7 @@ export function App() {
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const reducedMotion = usePrefersReducedMotion()
   const [lastInferenceMs, setLastInferenceMs] = useState<number | null>(null)
+  const [lastEngine, setLastEngine] = useState<BotEngine | null>(null)
   /** Below 920 px the ledger is a bottom sheet; this tracks whether it is open. */
   const [ledgerOpen, setLedgerOpen] = useState(false)
   const ledgerToggleRef = useRef<HTMLButtonElement | null>(null)
@@ -303,6 +304,7 @@ export function App() {
       setResumable(null)
       setSelectedBid(null)
       setLastInferenceMs(null)
+      setLastEngine(null)
       setLoadState('ready')
       setScreen('game')
       sound('deal')
@@ -327,6 +329,7 @@ export function App() {
       ])
       if (matchTokenRef.current !== token) return
       setLastInferenceMs(choice.latencyMs)
+      setLastEngine(choice.engine)
       const next = applyBidPair(stateBeforeBid, selectedBid, choice.rank)
       const result = next.history[next.history.length - 1]
       if (next.phase === 'complete') {
@@ -425,7 +428,7 @@ export function App() {
     const handCount = match.remainingHumanBids.length
     const handRow = handCount > 7 ? Math.ceil(handCount / 2) : Math.max(1, handCount)
     return withLabels(
-      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
+      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} data-bot-engine={lastEngine ?? undefined} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
         <header className="game-topbar">
           <button className="brand-button" type="button" onClick={returnHome} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
           <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>

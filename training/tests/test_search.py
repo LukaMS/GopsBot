@@ -123,3 +123,33 @@ def test_payoff_matrices_do_not_depend_on_chunking():
     assert cards.shape == (40, 5) and whole.shape == (40, 5, 5)
     np.testing.assert_array_equal(cards, same_cards)
     np.testing.assert_allclose(whole, chunked, atol=1e-6)
+
+
+def test_exported_search_model_carries_the_openings(tmp_path: Path):
+    from training.gops_rl.contracts import SEARCH_CHECKPOINT, SEARCH_MODEL
+    from training.gops_rl.mlp_format import read_gmlp
+    from training.gops_rl.search import export_search_model, opening_positions, opening_strategies
+
+    output = tmp_path / "search.gmlp"
+    summary = export_search_model(SEARCH_CHECKPOINT, output)
+    assert summary["parityMaxDifference"] < 1e-5 and summary["observationVersion"] == 2
+    exported, shipped = read_gmlp(output), read_gmlp(SEARCH_MODEL)
+    search = exported.header["search"]
+    assert search["reward"] == "win_loss" and search["deckSize"] == 13
+    openings = np.asarray(search["openings"])
+    assert openings.shape == (13, 13)
+    np.testing.assert_allclose(openings.sum(axis=1), 1.0, atol=1e-9)
+    agent = ValueSearchAgent.from_checkpoint(SEARCH_CHECKPOINT, torch.device("cpu"))
+    strategies, values = opening_strategies(agent)
+    np.testing.assert_allclose(openings, strategies, atol=1e-12)
+    np.testing.assert_allclose(search["openingValues"], values, atol=1e-12)
+    # Each opening position has the prize face up, every other card face down and full hands.
+    observations, masks, state = opening_positions()
+    assert state.round_number == 1 and masks.sum() == 13 * 13
+    np.testing.assert_array_equal(observations[:, 39:52], np.eye(13))
+    # The committed release file holds the same weights and openings.
+    for fresh, committed in zip(exported.layers, shipped.layers, strict=True):
+        np.testing.assert_array_equal(fresh["weight"], committed["weight"])
+    np.testing.assert_array_equal(exported.value[0], shipped.value[0])
+    # Loose enough for float32 BLAS differences between machines (CI runs on Linux).
+    np.testing.assert_allclose(np.asarray(shipped.header["search"]["openings"]), openings, atol=1e-4)

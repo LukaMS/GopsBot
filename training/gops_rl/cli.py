@@ -112,6 +112,13 @@ def build_parser() -> argparse.ArgumentParser:
     probe_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
     probe_parser.add_argument("--output", type=Path, default=Path("training/reports/probe"))
 
+    search_export_parser = commands.add_parser(
+        "export-search",
+        help="Write a value-iteration checkpoint as a browser search model (.gmlp with precomputed openings)",
+    )
+    search_export_parser.add_argument("--checkpoint", type=Path, default=Path("training/releases/value-deck13-i120.pt"))
+    search_export_parser.add_argument("--output", type=Path, default=Path("training/releases/value-deck13-i120.gmlp"))
+
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
@@ -210,6 +217,10 @@ def main() -> None:
         result = _run_exploitability_command(args)
     elif args.command == "probe":
         result = _run_probe_command(args)
+    elif args.command == "export-search":
+        from .search import export_search_model
+
+        result = json.dumps(export_search_model(args.checkpoint, args.output), indent=2)
     elif args.command == "write-fixtures":
         result = write_fixtures()
     elif args.command == "bench-env":

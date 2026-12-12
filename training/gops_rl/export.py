@@ -22,8 +22,10 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _export_checkpoint(checkpoint: Path, output: Path) -> tuple[float, int, int]:
+def _export_checkpoint(checkpoint: Path, output: Path, search: dict | None = None) -> tuple[float, int, int]:
     """Write one checkpoint as a ``.gmlp`` file; returns (parity error, update, observation version).
+
+    ``search`` is the optional search header of a value network (see ``mlp_format.encode_gmlp``).
 
     The parity check reads the file back with the same arithmetic the browser uses and compares
     logits and values with PyTorch on a spread of observations.
@@ -32,7 +34,7 @@ def _export_checkpoint(checkpoint: Path, output: Path) -> tuple[float, int, int]
     model = ActorCritic.from_config(payload["config"])
     model.load_state_dict(payload["model_state"])
     model.eval()
-    write_gmlp(model, output)
+    write_gmlp(model, output, search)
     generator = torch.Generator().manual_seed(0)
     sample = torch.cat([
         torch.linspace(0, 1, model.observation_size, dtype=torch.float32).unsqueeze(0),

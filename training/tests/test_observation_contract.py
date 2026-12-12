@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from training.gops_rl.contracts import MATCH_FIXTURE, OBSERVATION_FIXTURE, observation_fixture
 from training.gops_rl.environment import GOPSEnvironment, clinch_need, observation_size
@@ -51,3 +52,24 @@ def test_clinch_need():
     assert clinch_need(46, 0, 45) == 0  # already clinched
     assert clinch_need(40, 10, 41) == 6  # 46 vs at most 45
     assert clinch_need(0, 50, 41) == 46  # more than the 41 left: cannot clinch
+
+
+def test_search_fixture_is_up_to_date():
+    # The web search must reproduce these strategies (plan 2.1). Regenerate with `write-fixtures`.
+    # The fixture names the committed .gmlp by hash, so re-exporting it means regenerating this.
+    from training.gops_rl.contracts import SEARCH_FIXTURE, search_fixture
+
+    committed = json.loads(SEARCH_FIXTURE.read_text(encoding="utf-8"))
+    fresh = search_fixture()
+    assert {key: value for key, value in fresh.items() if key != "cases"} == {key: value for key, value in committed.items() if key != "cases"}
+    assert len(fresh["cases"]) == len(committed["cases"]) == 50
+    assert {case["round"] for case in committed["cases"]} == set(range(1, 14))
+    assert any(case["carried"] > 0 for case in committed["cases"])
+    for new, old in zip(fresh["cases"], committed["cases"], strict=True):
+        for key in ("round", "own", "rival", "unrevealed", "prize", "carried", "ownScore", "rivalScore", "observation", "cards"):
+            assert new[key] == old[key]
+        # Loose enough for float32 BLAS differences between machines (CI runs on Linux).
+        np.testing.assert_allclose(new["matrix"], old["matrix"], atol=1e-6)
+        np.testing.assert_allclose(new["strategy"], old["strategy"], atol=1e-4)
+        assert abs(new["value"] - old["value"]) < 1e-6
+        assert sum(new["strategy"]) == pytest.approx(1.0)

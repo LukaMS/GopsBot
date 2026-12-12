@@ -147,3 +147,47 @@ def sample_bids(probabilities: np.ndarray, legal_masks: np.ndarray, random: np.r
     bids = (draws[:, None] < cumulative).argmax(axis=1) + 1
     fallback = legal.argmax(axis=1) + 1
     return np.where(legal[np.arange(bids.shape[0]), bids - 1] > 0, bids, fallback)
+
+
+def opening_positions(deck_size: int = 13, version: int = 2) -> tuple[np.ndarray, np.ndarray, BatchState]:
+    """Every round-1 position, one per first prize (prize p is row p - 1), seen from seat 0."""
+    prizes = np.arange(1, deck_size + 1)
+    hands = np.zeros((deck_size, 2, 13), dtype=bool)
+    hands[:, :, :deck_size] = True
+    unrevealed = np.zeros((deck_size, 13), dtype=bool)
+    unrevealed[:, :deck_size] = True
+    unrevealed[prizes - 1, prizes - 1] = False
+    environment = VectorGOPSEnvironment.from_positions(
+        deck_size, 1, hands, unrevealed, prizes, np.zeros(deck_size, dtype=np.int64), np.zeros((deck_size, 2), dtype=np.int64)
+    )
+    return environment.observe(0, version), environment.legal_mask(0), environment.view()
+
+
+def opening_strategies(agent: ValueSearchAgent, deck_size: int = 13) -> tuple[np.ndarray, np.ndarray]:
+    """The search bot's round-1 strategy (deck_size, 13) and game value (deck_size,) for each first prize.
+
+    Round 1 is the costliest search (13 x 13 x 12 child positions) and depends only on the
+    prize, so the browser ships these instead of computing them.
+    """
+    observations, masks, state = opening_positions(deck_size, agent.observation_version)
+    return agent.solve(observations, masks, state, 0)
+
+
+def export_search_model(checkpoint: Path, output: Path) -> dict:
+    """Write a value-iteration checkpoint as a browser search model (a ``.gmlp`` with a ``search`` header).
+
+    The header carries the reward the values are measured in and the 13 opening strategies.
+    Returns a summary with the parity error and the file's SHA-256.
+    """
+    from .export import _export_checkpoint, _sha256
+
+    agent = ValueSearchAgent.from_checkpoint(checkpoint, torch.device("cpu"))
+    strategies, values = opening_strategies(agent)
+    search = {
+        "reward": agent.reward,
+        "deckSize": 13,
+        "openings": [[float(p) for p in row] for row in strategies],
+        "openingValues": [float(v) for v in values],
+    }
+    parity, update, version = _export_checkpoint(checkpoint, output, search)
+    return {"file": str(output), "sha256": _sha256(output), "update": update, "observationVersion": version, "parityMaxDifference": parity}

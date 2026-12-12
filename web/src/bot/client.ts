@@ -1,5 +1,5 @@
 import type { Rank } from '../game/engine'
-import type { WorkerRequest, WorkerResponse } from './types'
+import type { BotEngine, WorkerRequest, WorkerResponse } from './types'
 
 type WorkerRequestPayload =
   | { type: 'init'; modelUrl: string; sha256: string }
@@ -119,7 +119,7 @@ export class BotClient {
     this.active = model
   }
 
-  async choose(observation: Float32Array, legalRanks: readonly Rank[]): Promise<{ rank: Rank; latencyMs: number }> {
+  async choose(observation: Float32Array, legalRanks: readonly Rank[]): Promise<{ rank: Rank; engine: BotEngine; latencyMs: number }> {
     const model = this.active
     if (!model) throw new Error('The bot model has not loaded.')
     // After a crash the worker is gone; this brings it back from the browser cache.
