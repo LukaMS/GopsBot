@@ -1,4 +1,4 @@
-import { applyBidPair, startMatch } from '../game/engine'
+import { applyBidPair, startMatch, type Rank } from '../game/engine'
 import { rankFromKey } from '../game/keys'
 import {
   clearMatchInProgress,
@@ -7,6 +7,7 @@ import {
   loadPlayerData,
   markTutorialSeen,
   recordForfeit,
+  recordMatch,
   saveMatchInProgress,
   savePreference,
   saveSettings,
@@ -72,6 +73,32 @@ describe('match in progress', () => {
     const data = recordForfeit(applyBidPair(startMatch(3), 13, 1), 'beginner', 'v')
     expect(data.matches[0]).toMatchObject({ result: 'bot', forfeit: true, difficulty: 'beginner' })
     clearMatchInProgress()
+  })
+
+  it('drops malformed match records instead of failing to load', () => {
+    const good = { id: '1', playedAt: '2026-01-01', difficulty: 'expert', modelVersion: 'v', humanScore: 50, botScore: 41, result: 'human' }
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, matches: [null, 7, { result: 'won' }, good] }))
+    expect(loadPlayerData().matches).toEqual([good])
+  })
+
+  it('keeps working when storage throws (blocked or full)', () => {
+    const fail = () => { throw new DOMException('blocked', 'SecurityError') }
+    const spies = [
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(fail),
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(fail),
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(fail),
+    ]
+    try {
+      expect(loadMatchInProgress()).toBeNull()
+      expect(() => clearMatchInProgress()).not.toThrow()
+      expect(clearPlayerData().preferredDifficulty).toBe('casual')
+      // Finishing a match still returns the record in memory, so the results screen appears.
+      let state = startMatch(4)
+      for (let rank = 1; rank <= 13; rank += 1) state = applyBidPair(state, rank as Rank, rank as Rank)
+      expect(recordMatch(state, 'casual', 'v').matches[0]).toMatchObject({ result: 'draw' })
+    } finally {
+      spies.forEach((spy) => spy.mockRestore())
+    }
   })
 })
 

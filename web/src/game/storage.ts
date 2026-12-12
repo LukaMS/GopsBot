@@ -54,6 +54,22 @@ function isDifficulty(value: unknown): value is Difficulty {
   return value === 'beginner' || value === 'casual' || value === 'skilled' || value === 'expert'
 }
 
+function isMatchSummary(value: unknown): value is MatchSummary {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Partial<MatchSummary>
+  return (item.result === 'human' || item.result === 'bot' || item.result === 'draw') && isDifficulty(item.difficulty)
+    && typeof item.humanScore === 'number' && typeof item.botScore === 'number'
+}
+
+/** Storage can be full, blocked or disabled. Writes are best effort, so the game keeps working in memory. */
+function storageWrite(write: () => void): void {
+  try {
+    write()
+  } catch {
+    // Ignore: the in-memory state is still correct for this session.
+  }
+}
+
 function parseSettings(value: unknown): Settings {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Settings>
   return {
@@ -74,7 +90,8 @@ export function loadPlayerData(): PlayerData {
       preferredDifficulty: isDifficulty(parsed.preferredDifficulty) ? parsed.preferredDifficulty : 'casual',
       tutorialSeen: parsed.tutorialSeen === true,
       settings: parseSettings(parsed.settings),
-      matches: Array.isArray(parsed.matches) ? parsed.matches.slice(0, MAX_MATCHES) : [],
+      // A malformed entry (another build, or edited storage) is dropped rather than crashing the record.
+      matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES) : [],
     }
   } catch {
     return defaults
@@ -82,7 +99,7 @@ export function loadPlayerData(): PlayerData {
 }
 
 export function savePlayerData(data: PlayerData): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  storageWrite(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(data)))
 }
 
 export function savePreference(difficulty: Difficulty): PlayerData {
@@ -137,8 +154,8 @@ export function recordForfeit(state: MatchState, difficulty: Difficulty, modelVe
 }
 
 export function clearPlayerData(): PlayerData {
-  localStorage.removeItem(STORAGE_KEY)
-  localStorage.removeItem(MATCH_KEY)
+  storageWrite(() => localStorage.removeItem(STORAGE_KEY))
+  storageWrite(() => localStorage.removeItem(MATCH_KEY))
   return defaults
 }
 
@@ -201,5 +218,5 @@ export function loadMatchInProgress(): SavedMatch | null {
 }
 
 export function clearMatchInProgress(): void {
-  localStorage.removeItem(MATCH_KEY)
+  storageWrite(() => localStorage.removeItem(MATCH_KEY))
 }

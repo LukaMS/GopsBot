@@ -256,8 +256,12 @@ export function App() {
     setError(null)
   }
 
-  /** Load the bot and enter the table, either with a fresh deal or a saved match. */
-  async function startGame(resume?: SavedMatch) {
+  /**
+   * Load the bot and enter the table, either with a fresh deal or a saved match.
+   * `forfeiting` is a saved match the player chose to give up; it is only recorded once the new
+   * match has loaded, so a failed load leaves the saved match (and the record) untouched.
+   */
+  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch) {
     const tier = resume?.difficulty ?? difficulty
     setError(null)
     setLoadTarget(resume ? 'resume' : 'new')
@@ -280,6 +284,7 @@ export function App() {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
       await bot.initialize(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256)
+      if (forfeiting) forfeitSavedMatch(forfeiting)
       setModelEntry(entry)
       setDifficulty(tier)
       setMatch(resume?.state ?? startMatch(createSeed()))
@@ -348,8 +353,8 @@ export function App() {
     else void startGame()
   }
 
-  function forfeitSavedMatch() {
-    if (resumable) setPlayerData(recordForfeit(resumable.state, resumable.difficulty, resumable.modelVersion))
+  function forfeitSavedMatch(saved: SavedMatch | null = resumable) {
+    if (saved) setPlayerData(recordForfeit(saved.state, saved.difficulty, saved.modelVersion))
     clearMatchInProgress()
     setResumable(null)
   }
@@ -670,7 +675,7 @@ export function App() {
           <div><dt>Draws</dt><dd>{totals.draws}</dd></div>
           <div><dt>Win rate</dt><dd>{totals.games ? `${Math.round((totals.wins / totals.games) * 100)}%` : '—'}</dd></div>
         </dl>
-        {(totals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')}>Reset local data</button>}
+        {(totals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
       </section>
 
       <footer>
@@ -684,7 +689,7 @@ export function App() {
           title="Start a new match?"
           confirmLabel="Forfeit and start"
           secondary={{ label: 'Resume instead', onClick: () => { setConfirm(null); void startGame(resumable) } }}
-          onConfirm={() => { setConfirm(null); forfeitSavedMatch(); void startGame() }}
+          onConfirm={() => { setConfirm(null); void startGame(undefined, resumable) }}
           onCancel={() => setConfirm(null)}
           tone="danger"
         >

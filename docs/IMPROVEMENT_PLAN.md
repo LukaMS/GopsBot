@@ -1,6 +1,6 @@
 # GOPS Bot — Review & Improvement Plan
 
-_Review date: 2026-11-04. Tasks are ordered so each phase unblocks the next. Check items off as they land._
+_Review date: 2026-11-04; second review 2026-12-12 (§2b), which reordered the open tasks and added 2.0, 2.6, 5.4 and 5.5. Check items off as they land._
 
 ---
 
@@ -51,13 +51,90 @@ Round-1 policy entropy: Beginner 2.52 nats (uniform over 13 cards is 2.56), Expe
 - "Change difficulty" lands at the top of home instead of on the difficulty picker.
 - Stats aren't split by difficulty and don't show streaks or recent form.
 
+## 2b. Second review (2026-12-12)
+
+**Health.** Every check passes: 108 Python tests, 39 unit tests, the build, and 14 e2e tests on desktop and phone. A full match against Expert plays cleanly at 1366×860 and 390×844 with no console errors.
+
+**Findings that changed the plan**
+- **Players still get the v1 bots.** None of the training work (0.3, 0.4, 1.1–1.8) has reached the site, and the shipped Expert still loses to `match-prize`. So the open tasks now start with getting strong bots into the browser: 2.0 → 2.4 → 2.5 → 2.1 → 2.2 → 2.6 → 2.3 → 1.7.
+- **15 commits aren't pushed** (1.x, 0.3, 0.4, 4.2–4.5), so the motion, sound, share-image and contrast work isn't live either. Pushing is the user's call.
+- **1.7 as written gated checkpoint tiers** (`tier_updates`), which 2.3 replaces. It's now the release pipeline for engine tiers and comes after 2.3.
+- **Expert has a design gap.** Search is robust but barely exploits weak play: 0.54 against `noisy-match`, where PPO scores 0.70. Built as planned, Expert could feel easier than Skilled. Hence the new **2.6**, and 2.3 now also calibrates against the human proxy.
+- **Search is expensive in the browser.** Round 1 means up to 2,028 child positions through a 256×3 net. 2.1 gets a time budget, precomputed openings and a parity fixture.
+- **The release candidates exist only on this machine**, because `training/runs/` is gitignored. Hence **2.0**.
+- **The deploy is 29 MB,** because the 14 MB WASM runtime ships twice (in `public/ort/` and as a hashed copy in `assets/`). 2.4's done-when now checks `dist/`.
+- **New UX tasks:** on phones the first screen has no way to start a match (**5.4**), and clinched matches drag on for several pointless rounds (**5.5**).
+
+**Bugs fixed during the review** (same commit as this revision)
+- With site storage blocked, the page went blank on load. Clearing a save now never throws.
+- A failed save on the final round deleted the save and left the player stuck on round 13. Storage writes are now best effort.
+- "Forfeit and start" recorded a loss even when the new match then failed to load. Now the forfeit is recorded only after the new match loads (e2e test).
+- "Reset local data" could be pressed while a resumed match was loading, and the match came back. The button is now disabled while loading.
+- A malformed match record in storage crashed the home screen. Such records are now dropped (unit test).
+
+**Left for the tasks they belong to:** a rematch reloads everything, a crashed worker is never replaced, and the manifest fetch has no timeout (all 2.5). A manifest-wide `observationSize` stops v1 and v2 models being listed together (2.4). The tier blurbs oversell the bots (4.1 rewrites them).
+
+**Control Center.** The dashboard keys these tasks by their line text, so editing a task line orphans it; see "Keep task lines stable" in §3. Each task's model is set in the dashboard and listed in §5.
+
 ---
 
 ## 3. Task plan
 
 Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days). Every task has a done-when check.
 
-### Phase 0 — Foundations
+**Order.** Open tasks are listed in the order to do them. Control Center and `/next` both take the first unchecked one, and §5 gives the same order with the model for each task. Done tasks are kept below, by phase.
+
+**Keep task lines stable.** Control Center matches tasks by their checkbox line, because IDs like `1.7` have no letter prefix. If a line's text changes, the dashboard creates a new task and leaves the old one open, without its model. So when finishing a task, tick the box and put any outcome note on an indented `- ✅ …` line under it, not on the checkbox line.
+
+### Next — strong bots in the browser (Phase 2, plus 1.7)
+- [ ] **2.0 [S]** **Keep the release candidates.** `training/runs/` is gitignored, so the only copies of the 13-card value net (`value-deck13/best.pt`, iteration 120, 1.8 MB) and the PPO picks (`ppo-deck13` updates 350 and 2000, `ppo-deck13-baseline` updates 825 and 1050, about 325 KB each) are on this machine. Copy them into a tracked `training/releases/` folder (add a `!training/releases/*.pt` exception to `.gitignore`) with a README giving each file's source run, update, SHA-256 and league numbers from `docs/PROGRESS.md`. *Done when:* a fresh clone can run `league` with `search:training/releases/<value net>.pt` and the PPO picks.
+- [ ] **2.4 [M]** Replace onnxruntime-web with a pure-TS MLP: export the weights as a small binary/JSON plus the SHA-256 in the manifest, and keep the Python-vs-TS parity test. Support both the tanh nets and `relu-layernorm` (eps 1e-5), and value heads as well as policy heads, since 2.1 needs the value net. Check the observation size per model entry instead of the manifest-wide `observationSize`, so v1 and v2 models can be listed together. *Done when:* the build ships no `.wasm` (today `dist/` is 29 MB because the 14 MB runtime ships twice, in `public/ort/` and as a hashed copy in `assets/`), the v1 tiers play exactly as before, and the parity test passes at 1e-5.
+- [ ] **2.5 [S]** **Keep the bot loaded.** Today every "Play again" terminates the worker and downloads, hashes and compiles everything again. Reuse the worker and model across matches of the same tier, preload the selected tier while the player is on the home screen, replace a crashed worker instead of waiting out the 15 s timeout, and add a timeout to the manifest fetch. *Done when:* an e2e test shows "Play again" makes no network requests, and a killed worker recovers on the next try.
+- [ ] **2.1 [L]** **Depth-1 search in the browser.** The Python version (`search.py`) has existed since 1.8; this task is the TS side. At each decision:
+  - for every (my bid, rival bid) pair, take the immediate pot change plus V averaged over the next reveal, batched through the TS MLP from 2.4;
+  - solve the matrix game exactly (port the small simplex from `solver.py`, falling back to regret matching) and sample from the equilibrium mix.
+  Round 1 is the costliest (up to 2,028 child positions through a 256×3 net) and depends only on the first prize, so ship the 13 opening strategies precomputed with the model. *Done when:* a fixture of Python search strategies on 50 positions matches TS within 1e-3, and a decision takes under 400 ms on desktop and under 1.5 s with 4× CPU throttling (p95).
+- [ ] **2.2 [M]** **Exact endgame solver** (last ≤ 5 rounds) in TS and Python. The state space is tiny, so the bot never misplays the end. That's where humans notice mistakes most.
+- [ ] **2.6 [M]** **An Expert that punishes weak play.** Search alone is an equilibrium bot: nothing the probe tried could exploit it (0.467), but it scores only 0.54 against `noisy-match` and 0.82 against random, where PPO scores 0.70 and 0.86–0.90. Players would likely find Skilled (PPO) harder than Expert. Add safe exploitation on top of the search payoff matrix:
+  - a prior model of human bidding (near the prize, with noise), updated from the bids seen in the current match;
+  - play a restricted best response, for example an ε-mix of the equilibrium and the best response to the model, or the best expected value against the model subject to losing at most δ in the worst case;
+  - tune ε or δ with the league and the 0.3 probe. The prior must not simply be `noisy-match`, so the test isn't circular; also report the heuristics it wasn't tuned on.
+  *Done when:* Expert scores ≥ 0.70 vs `noisy-match` and ≥ 0.90 vs random, still ≥ 0.50 vs plain search, and the probe scores ≤ 0.55 against it. If the targets prove out of reach, record the measured frontier and agree new ones with the user, as in 1.6.
+- [ ] **2.3 [M]** **Redefine the tiers by play style, not old checkpoints.** Starting point, from the 1.6 and 0.3 results:
+  | Tier | Engine | How it feels |
+  |---|---|---|
+  | Beginner | noisy match-prize persona (bids near the prize, sometimes wastes high cards) | readable and beatable |
+  | Casual | PPO policy at T = 1.5, mixed 30% with the heuristic | plausible but exploitable plays |
+  | Skilled | best PPO pick from a sweep (`ppo-deck13` update 350 so far), T = 1 | punishes simple habits, no search |
+  | Expert | search + exact endgame + the exploitation from 2.6 | hard to beat over many games |
+  Each engine needs a Python agent for the league and a TS twin in the worker, checked by a shared fixture. Calibrate with the league: ≥ 150 Elo between adjacent tiers head to head, **and** each tier scores higher than the one below against `noisy-match` (the human proxy). Head to head alone would rank pure search above PPO, even though PPO beats human-like play far more often. The adaptive tier stays in 6.5. *Done when:* a league report shows the four tiers pass both checks, and all four play in the browser.
+- [ ] **1.7 [M]** **Release pipeline and gates for engine tiers.** The old gates in `arena.py`/`export.py` pick checkpoints of one run (`tier_updates`), and 2.3 replaces that. Add a `release` command that takes a tier file (tier → agent spec, such as a persona, `ppo:<ckpt>` with a temperature, or search with the endgame solver), runs the league and the gates, and writes the web models and manifest. Gates: ≥ 150 Elo between adjacent tiers head to head; a rising score against `noisy-match`; the probe's score against Expert at most 0.55; and the report goes to `training/reports/release-<name>/`. *Done when:* `release` refuses a tier set that fails a gate, and produces the v2 manifest for the 2.3 tiers, which then ship.
+
+### Then — personas, flow and polish (Phases 4 and 5)
+- [ ] **4.1 [M]** Give each tier a persona: name, small avatar or crest, accent colour, and a one-line style ("Mirrors the prize", "Hoards Kings", "Plays the equilibrium"). Use it on the cards, in-game header and results. This reinforces the difference the new engines create.
+- [ ] **5.5 [S]** **Skip rounds that can't change the result.** Once someone has clinched (46 or more points), the remaining rounds are busywork: in a review match against Expert the bot clinched in round 8, leaving five rounds to click through. When the result is decided, offer "Finish now". It plays your remaining cards automatically (lowest first) without the reveal animations, then shows the results. The recorded winner doesn't change. *Done when:* an e2e test clinches early, uses "Finish now", and the record shows the same winner.
+- [ ] **5.4 [S]** **Start a match from the first screen on phones.** At 390×844 the hero fills the whole first screen, so the tier picker and the Play button sit below the fold, and a new player sees no way to start. Add a "Choose your rival" button in the hero that scrolls to the picker, or move the picker up on phones. *Done when:* a 390×844 screenshot of the home page shows a way to start a match without scrolling.
+- [ ] **5.1 [M]** First run: replace the auto-popup with a **guided first match** against Beginner, with inline coach tips for the first 3 rounds. Keep "How to play" available any time.
+- [ ] **5.2 [M]** Results page:
+  - a score-over-rounds chart;
+  - round-by-round recap;
+  - key moments (biggest pot, most wasteful bid, longest carry);
+  - "Rematch same deal" (same seed);
+  - "Try next tier" after a win, and "Change difficulty" scrolling straight to the picker.
+- [ ] **5.3 [S]** Stats: break down by tier, show current and best streaks and last-10 form.
+
+### Later — new features (Phase 6). Ask the user which to build first; this order is only a suggestion
+- [ ] **6.4 [S] Challenge links.** URL `?seed=…&tier=…` to send a friend the exact deal.
+- [ ] **6.8 [M] PWA/offline install** (web manifest + service worker; the app is fully static).
+- [ ] **6.1 [L] Coach / post-game analysis.** Use Expert's value net and search to grade each of your bids (expected-value loss vs best play) and highlight your 2–3 biggest mistakes. In-game "hint" button on Beginner/Casual.
+- [ ] **6.3 [M] Daily Deal.** Date-seeded prize order that's the same for everyone, played vs Expert, with a local streak and a shareable emoji result grid.
+- [ ] **6.2 [M] Your rating.** Estimate a player Elo from results against calibrated tiers ("You play at about Skilled level").
+- [ ] **6.9 [S] Achievements** (beat each tier, win without ties, win the final pot, etc.).
+- [ ] **6.6 [M] Watch mode.** Bot vs bot with commentary, to learn by watching Expert play.
+- [ ] **6.5 [L] Adaptive opponent** (see 2.3): track your bid-vs-prize tendencies across matches (locally) and best-respond.
+- [ ] **6.7 [L] Variants.** Quick game (7 or 9 cards; needs deck size in the observation or per-size models), "ties discard" rule, and open-hand mode.
+
+### Done — Phase 0: Foundations
 - [x] **0.1 [S]** Make an initial commit and rename `master` → `main` (or point CI at `master`). Stop tracking `.venv`/checkpoints (already in `.gitignore`; verify). *Done when:* `git log` shows the baseline and CI triggers on the right branch.
 - [x] **0.2 [M]** Build an evaluation harness, `training/gops_rl/league_eval.py`:
   - round robin between any set of agents (checkpoints, heuristics, search bots), both seats;
@@ -68,7 +145,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [x] **0.3 [M]** Add a best-response probe: train a fresh PPO agent for a fixed budget against a **frozen** policy and report its score rate as the real exploitability number. Replace the mislabeled `exploitabilityProbe`. ✅ `gops_rl/probe.py` and the `probe` command. On 5 cards it stays below the exact value and misses 0.0–0.15. At 13 cards, 154k training games score 0.88–0.99 against every PPO bot and 0.96 against old Expert, but only **0.467 against search**. It's a lower bound, so that's no proof search is unexploitable. The old field is now `worstBaselineShortfall`.
 - [x] **0.4 [L]** Add an exact solver for small decks (n ≤ 6–7): backward induction with a zero-sum matrix-game LP at each state. Use it to measure **true exploitability** and to sanity-check the PPO pipeline on small decks before spending compute on 13 cards. ✅ `gops_rl/solver.py` adds `solve` and `exploitability` commands. Solving takes 0.2 s at 5 cards and 10–26 s at 7; an exact best response takes 2 s at 5 cards and 40 s at 6. **The sanity check failed:** on 5 cards, PPO's exploitability *rises* during training, from 0.79 to 0.999 (win/loss), even though it scores 0.45 against the exact solver. Entropy, LR and opponent-mix ablations don't fix it (see `docs/PROGRESS.md`).
 
-### Phase 1 — Training pipeline upgrades
+### Done — Phase 1: Training pipeline
 - [x] **1.1 [M]** Vectorize the environment (NumPy batched state arrays instead of per-game frozen dataclasses). Keep `GOPSEnvironment` as the reference and add a parity test on random games plus the seed-42 fixture. *Done when:* games/sec is up ≥ 20× over the current env. ✅ `VectorGOPSEnvironment` is 60–95× faster (≈ 1.5k → 100–150k games/s). The arena, league and PPO rollouts use it, and the heuristics are vectorized. The full release league takes 7 s instead of 278 s. PPO rollouts are now bound by the network at ≈ 14k games/s (12× faster).
 - [x] **1.2 [S]** Make the reward configurable: `win_loss` (+1/0/−1), `margin` (current), or `win_loss + 0.1·margin`. Default to the mix. ✅ `reward:` in the config (`mixed` is the default). `metrics.jsonl` now logs `scoreRate`/`meanMargin`. After 51k games all three rewards are within 12 Elo of each other, and all beat v1 Expert.
 - [x] **1.3 [M]** Opponent league:
@@ -79,30 +156,9 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [x] **1.4 [S]** Schedules: linear LR decay, entropy coefficient annealed 0.02 → 0.002, and GAE (γ = 1, λ = 0.95) instead of the raw final-reward baseline. ✅ GAE and entropy annealing are on by default; both help. **LR decay is implemented but off by default** (`final_learning_rate: null`): decaying to 0 cost about 100 Elo in the 51k-game A/B. Revisit with a late decay in 1.6.
 - [x] **1.5 [M]** Observation v2 (version-bumped in Python **and** TS, plus a fixture test): add score difference, remaining prize total, pot ÷ remaining prize total, and "points needed to clinch." Try a ReLU/LayerNorm MLP at 256×3. Shared fixture: `contracts/fixtures/observation-v2.json`. ✅ v2 = 60 features (score difference, points in play, pot share, clinch need). It's on in Python and TS, with the fixture at `contracts/fixtures/observation-v2.json`. The web reads each model's `observationVersion`, so the v1 models keep working. New runs default to v2 (0.54 head to head vs v1). `relu-layernorm` is available, but the 256×3 net was inconclusive at 51k games, so tanh 128×2 stays the default.
 - [x] **1.6 [L]** Scale up: roughly 2k–5k updates × 1,024 games (millions of games). Log to `metrics.jsonl` and run the eval harness every N updates. *Done when:* the new policy scores ≥ 0.75 vs match-prize, ≥ 0.95 vs random, and beats old Expert ≥ 0.85. ✅ **Closed with the targets only partly met; no bot reached all three.** The 13-card value-iteration run (stopped by hand at iteration 135, flat from about iteration 40) scores 0.545 / 0.822 / 0.571 vs match-prize / random / old Expert. PPO at 2.05M games cycles rather than improves: its best checkpoint, update 350, scores 0.788 / 0.860 / 0.750, so only match-prize is met. Search still beats every PPO checkpoint tested (0.53–0.56). See `docs/PROGRESS.md`.
-- [ ] **1.7 [M]** Update the release gates in `arena.py`/`export.py`: use head-to-head Elo between tiers (≥ 150 between adjacent tiers), the best-response probe for Expert, and a minimum score vs `noisy-match`. Drop the hand-picked `tier_updates`.
-
 - [x] **1.8 [M]** *(added after 0.4)* Make training converge toward the equilibrium. *Done when:* 5-card exploitability < 0.2 with no loss of strength against the exact solver (PPO: 0.44). ✅ Policy-side fixes all failed: entropy, a uniform or moving KL magnet, checkpoint averaging and more diverse opponents stayed at 0.65–0.99. What works is **equilibrium value iteration plus depth-1 matrix-game search** (`value_iteration.py`, `search.py`, `train-value`). On 5 cards it reaches exploitability **0.076** after 30 iterations (2 min) and scores **0.502** against the exact solver (PPO 0.44) and 0.533 head to head against PPO. 6 cards (30 iterations, 6.7 s each): the search bot scores 0.499 against the 6-card exact solver (random scores 0.222) and 0.576 against match-prize. An exact best response against search bots isn't practical at 6 cards yet. This is the Python side of 2.1.
 
-### Phase 2 — Search and difficulty redesign
-- [ ] **2.1 [L]** **Depth-1 search for strong play.** At each decision:
-  - for all 13×13 (my bid, opponent bid) pairs, compute immediate pot change plus V(next state), batched as 169 forward passes;
-  - solve the matrix game (regret matching in TS: ~200 iterations, < 5 ms);
-  - sample from the equilibrium mix.
-  This gives the bot principled mixed strategies instead of a noisy policy head. It needs a well-trained value head, which comes from Phase 1.
-- [ ] **2.2 [M]** **Exact endgame solver** (last ≤ 5 rounds) in TS and Python. The state space is tiny, so the bot never misplays the end. That's where humans notice mistakes most.
-- [ ] **2.3 [M]** **Redefine the tiers by play style, not old checkpoints.** Proposed:
-  | Tier | Engine | How it feels |
-  |---|---|---|
-  | Beginner | noisy match-prize persona (bids near the prize, sometimes wastes high cards) | readable and beatable |
-  | Casual | strong policy at T = 1.5, mixed 30% with the heuristic | makes plausible but exploitable plays |
-  | Skilled | strong policy head, T = 1 | solid, no search |
-  | Expert | policy + depth-1 search + exact endgame | hard to beat over many games |
-  | *(new)* Adaptive | Expert + opponent model of *your* bidding habits | punishes patterns |
-  Calibrate with the 0.2 harness and target ≥ 150 Elo between adjacent tiers. Update the README's "no injected mistakes" rule to match. *(Decision point, see §4.)*
-- [ ] **2.4 [M]** Replace onnxruntime-web with a pure-TS MLP: export the weights as a small binary/JSON plus the SHA-256 in the manifest, and keep the Python-vs-TS parity test. This removes the 14 MB WASM and makes 169-way search cheap. *Done when:* the bundle no longer ships `public/ort/` and the parity test passes at 1e-5.
-- [ ] **2.5 [S]** Cache the loaded bot per difficulty and preload the selected tier while the user is on the home screen.
-
-### Phase 3 — In-game fixes and QoL
+### Done — Phase 3: In-game fixes and QoL
 - [x] **3.1 [M]** **Equal information.** Show the bot's remaining cards face-up (dim the played ones) and a remaining-prizes strip (dim the revealed ones). Add a "points left in play" counter and a "clinched / can't win" indicator.
 - [x] **3.2 [M]** **Proper reveal sequence.** Keep the round's prize on screen, flip both bid cards together, slide the pot to the winner (or stack it on a tie), then deal the next prize. Make the duration configurable and respect reduced motion. ✅ Two beats (flip 750 ms, settle 1050 ms), tap the table to skip; duration setting moves to 3.10.
 - [x] **3.3 [S]** Add the prize to each ledger row (`R3 · ♦Q · You K vs Bot 9 · +12`).
@@ -114,33 +170,11 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [x] **3.9 [S]** Add a small randomized "thinking" delay (250–700 ms, scaled by tier) so the bot doesn't feel instant or mechanical.
 - [x] **3.10 [M]** Settings panel: animation speed, sound on/off, card labels (A/J/Q/K vs 1/11/12/13), tap-to-play, show helpers. ✅ Reveal speed (relaxed/normal/fast, scales timers and CSS), card labels, tap-again, counting aids. **Sound toggle deferred to 4.3** (no sound exists yet).
 
-### Phase 4 — Styling polish
-- [ ] **4.1 [M]** Give each tier a persona: name, small avatar or crest, accent colour, and a one-line style ("Mirrors the prize", "Hoards Kings", "Plays the equilibrium"). Use it on the cards, in-game header and results. This reinforces the difference the new engines create.
+### Done — Phase 4: Styling polish
 - [x] **4.2 [M]** Motion pass: card flip, pot sweep, carry-stack growth, and a score ticker. All behind `prefers-reduced-motion`. ✅ Done while the 1.6 run trains: bids and prizes arrive face down and turn over, carried prizes fan out behind the current one and sweep away with the pot, and scores count up with a floating +N. With reduced motion everything lands at its end state at once.
 - [x] **4.3 [S]** Optional subtle sound effects (deal, flip, win, carry), muted by default. ✅ Synthesized with Web Audio (no audio files), plus a low note when the bot takes the pot; a "Sound effects" switch in Settings, off by default.
 - [x] **4.4 [S]** Compress `og.png` (< 300 KB), use an absolute `og:image` URL, and add favicon/apple-touch icons. ✅ The share image is now `og.jpg`, 1200×630 and 157 KB; a JPEG suits its paper and felt texture far better than a PNG.
 - [x] **4.5 [S]** Contrast audit of the felt and amber palette (WCAG AA). Make sure Won/Lost/Carry never relies on colour alone. ✅ 61 failing text styles fixed with named muted-text tokens. The prize strip was the colour-only case: prizes are now filled (you), outlined (bot) or dashed (carried). Adds `axe-core` as a dev dependency for an e2e guard.
-
-### Phase 5 — Flow improvements
-- [ ] **5.1 [M]** First run: replace the auto-popup with a **guided first match** against Beginner, with inline coach tips for the first 3 rounds. Keep "How to play" available any time.
-- [ ] **5.2 [M]** Results page:
-  - a score-over-rounds chart;
-  - round-by-round recap;
-  - key moments (biggest pot, most wasteful bid, longest carry);
-  - "Rematch same deal" (same seed);
-  - "Try next tier" after a win, and "Change difficulty" scrolling straight to the picker.
-- [ ] **5.3 [S]** Stats: break down by tier, show current and best streaks and last-10 form.
-
-### Phase 6 — New features (pick in order of appeal)
-- [ ] **6.1 [L] Coach / post-game analysis.** Use Expert's value net and search to grade each of your bids (expected-value loss vs best play) and highlight your 2–3 biggest mistakes. In-game "hint" button on Beginner/Casual.
-- [ ] **6.2 [M] Your rating.** Estimate a player Elo from results against calibrated tiers ("You play at about Skilled level").
-- [ ] **6.3 [M] Daily Deal.** Date-seeded prize order that's the same for everyone, played vs Expert, with a local streak and a shareable emoji result grid.
-- [ ] **6.4 [S] Challenge links.** URL `?seed=…&tier=…` to send a friend the exact deal.
-- [ ] **6.5 [L] Adaptive opponent** (see 2.3): track your bid-vs-prize tendencies across matches (locally) and best-respond.
-- [ ] **6.6 [M] Watch mode.** Bot vs bot with commentary, to learn by watching Expert play.
-- [ ] **6.7 [L] Variants.** Quick game (7 or 9 cards; needs deck size in the observation or per-size models), "ties discard" rule, and open-hand mode.
-- [ ] **6.8 [M] PWA/offline install** (web manifest + service worker; the app is fully static).
-- [ ] **6.9 [S] Achievements** (beat each tier, win without ties, win the final pot, etc.).
 
 ---
 
@@ -150,24 +184,28 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 3. **Drop ONNX in the browser (2.4):** ✅ Yes, move to a pure-TS MLP.
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
-## 5. Execution order
-**Done:** 0.1–0.4, 1.1–1.6, 1.8, 4.2–4.5, and all of Phase 3 (3.1–3.10). See `docs/PROGRESS.md` for the log.
+## 5. Execution order and models
 
-**Remaining, in order.** `/next` takes the first unchecked item in this list.
-1. ~~**1.1** Vectorized environment~~ ✅
-2. ~~**1.2** Configurable reward~~ ✅
-3. ~~**1.3** Opponent league (PFSP + heuristic opponents)~~ ✅
-4. ~~**1.4** LR/entropy schedules + GAE~~ ✅
-5. ~~**1.5** Observation v2 (Python **and** TS, with a shared fixture)~~ ✅
-6. ~~**0.4** Exact solver for small decks. Use it to sanity-check the pipeline before the long run.~~ ✅ PPO self-play doesn't converge to the equilibrium (see 0.4)
-7. ~~**1.8** Converge toward the equilibrium (added after 0.4)~~ ✅ value iteration + depth-1 search
-8. ~~**1.6** Long training run~~ ✅ targets only partly met; see the plan entry
-9. ~~**0.3** Best-response probe~~ ✅ search has no edge the probe can find; every PPO bot does
-10. **1.7** New release gates
-11. **2.4** Pure-TS MLP (drop onnxruntime-web)
-12. **2.2** Exact endgame solver
-13. **2.1** Depth-1 search (the Python version exists since 1.8; this is the TS/browser side)
-14. **2.3** Persona tiers + calibration, together with **4.1** personas
-15. **2.5** Cache/preload bot per tier
-16. **4.2 → 4.5**, then **5.1 → 5.3**
-17. **Phase 6**: ask which features to build first.
+**Done:** 0.1–0.4, 1.1–1.6, 1.8, all of Phase 3, and 4.2–4.5. See `docs/PROGRESS.md` for the log.
+
+The open tasks in §3 are already in this order; `/next` and Control Center take the first unchecked one. Exception: while a long training run is going in the background, take the next task that doesn't need the CPU (a UI task) instead.
+
+**Model** is the Claude model a task runs on in Control Center. It's set on each task in the dashboard (Task → Model). Control Center doesn't read it from this file, so if a task is ever re-created, set it again from this table. The rule of thumb: `opus` for open-ended research and algorithm work where a subtle mistake costs days, `sonnet` for well-specified features and UI, and `haiku` for small, mechanical changes.
+
+| # | Task | Size | Model | Why |
+|---|---|---|---|---|
+| 1 | **2.0** Keep the release candidates | S | `haiku` | Copy files, a `.gitignore` exception and a README |
+| 2 | **2.4** Pure-TS MLP | M | `sonnet` | A well-specified port with a parity test |
+| 3 | **2.5** Keep the bot loaded | S | `sonnet` | Small, but worker lifecycle races are easy to get wrong |
+| 4 | **2.1** Depth-1 search in the browser | L | `opus` | Algorithms, a performance budget, Python/TS parity |
+| 5 | **2.2** Exact endgame solver | M | `opus` | Solver correctness in two languages |
+| 6 | **2.6** An Expert that punishes weak play | M | `opus` | Open-ended research, tuned against the league and the probe |
+| 7 | **2.3** Persona tiers and calibration | M | `opus` | Design calls and reading league results |
+| 8 | **1.7** Release pipeline and gates | M | `sonnet` | Pipeline plumbing once 2.3 has settled the tiers |
+| 9 | **4.1** Tier personas | M | `sonnet` | UI and copy |
+| 10 | **5.5** Skip decided rounds | S | `sonnet` | Touches the reveal flow and stats recording |
+| 11 | **5.4** Start from the first screen on phones | S | `haiku` | A button and some CSS |
+| 12 | **5.1** Guided first match | M | `sonnet` | UI flow |
+| 13 | **5.2** Results page | M | `sonnet` | UI, a chart, a recap |
+| 14 | **5.3** Stats by tier | S | `haiku` | Derived numbers from stored matches |
+| 15 | **6.x** Phase 6: ask the user first. Suggested order and models: 6.4 `haiku`, 6.8 `sonnet`, 6.1 `opus`, 6.3 `sonnet`, 6.2 `sonnet`, 6.9 `haiku`, 6.6 `sonnet`, 6.5 `opus`, 6.7 `opus` | | | 6.1, 6.5 and 6.7 reuse the search or need new training |

@@ -2,11 +2,13 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-11-05)
+## Status (2026-12-12)
 
 - **Done:** 0.1–0.4, 1.1–1.6, 1.8, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
-- **Next:** **1.7** (new release gates), then 2.4 and 2.2. 1.6 closed with its targets only partly met (see its slice 3 entry).
-- See §5 of the plan for the full order.
+- **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
+- **Next:** **2.0** (keep the release candidates), then 2.4 → 2.5 → 2.1 → 2.2 → 2.6 → 2.3 → 1.7.
+- In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
+- **Not pushed:** 16 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -506,6 +508,24 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - 37 unit tests and 14 e2e pass, and the new spec passed 24/24 with `--repeat-each=6`. It waits 500 ms before axe runs.
   - The scratch audit, which measures sooner after a change, still got 3 axe hits on the phone: two on the "10" slots and one on `.table-status`. The settled colours pass, the spec doesn't see them, and the exact cause wasn't pinned down. Look there first if the spec ever turns flaky.
 - **Not verified:** real screen readers, real colour-blind players, and the non-Chromium browsers. Non-text contrast (WCAG 1.4.11) was checked only for the focus rings and the switch.
+
+### Second review of the plan and the app (2026-12-12)
+- **Checks:** all green before and after: 108 Python tests, lint, 39 unit tests (37 before), the build, and 14 e2e tests. A scripted full match against Expert at 1366×860 and 390×844 had no console errors; the bot loads in about 0.85 s locally, and again on every "Play again".
+- **Bugs fixed** (`web/src/game/storage.ts`, `App.tsx`):
+  - all storage writes and clears go through `storageWrite`, which swallows errors. Blocked storage used to blank the page on load, and a failed save on the last round left the player stuck on round 13 with the save deleted;
+  - `startGame(resume, forfeiting)` records the forfeit only after the new match has loaded. The e2e forfeit test now aborts the manifest request and checks that the saved match and the record are unchanged;
+  - "Reset local data" is disabled while a bot loads;
+  - `loadPlayerData` drops malformed match records (`isMatchSummary`) instead of crashing the home screen.
+- **Plan changes** (details in §2b of the plan):
+  - The open tasks are reordered so strong bots reach the browser first: 2.0, 2.4, 2.5, 2.1, 2.2, 2.6, 2.3, 1.7. After those come 4.1 and Phase 5, then Phase 6.
+  - 1.7 is now the release pipeline for engine tiers.
+  - New tasks: 2.6 (an Expert that exploits, since search scores only 0.54 vs `noisy-match`), 2.0 (keep checkpoints that exist only on this machine), 5.4 (a way to start a match from the phone's first screen) and 5.5 ("Finish now" once a match is decided).
+- **Control Center:**
+  - Each task has a model (`opus`, `sonnet` or `haiku`), set in the dashboard through its local API, `PATCH http://127.0.0.1:4317/api/tasks/<id>` with `{"model": …}`. The §5 table is the record.
+  - The dashboard picks a "run next" task's model from its own first ready task (file order), then runs plain `/next`. So the plan file has to list the open tasks in execution order, or a run would start one task on another's model.
+  - **Gotcha:** the dashboard matches plan tasks by the full checkbox line, since `1.7`-style IDs aren't recognised as IDs (it needs a letter prefix like `P1.7`). Rewording a line creates a new dashboard task and leaves the old one open. CLAUDE.md and `/next` now say to put outcome notes on an indented `- ✅` line.
+  - After this revision the stale dashboard tasks for the rewritten lines (1.7, 2.1, 2.3, 2.4, 2.5) were deleted.
+- **Not verified:** real Safari/iOS (only Chromium runs here), and the live site. It's 16 commits behind, so these fixes aren't deployed yet.
 
 ## Working notes for future sessions
 

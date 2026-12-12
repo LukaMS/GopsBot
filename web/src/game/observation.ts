@@ -13,7 +13,7 @@ import { pointsInPlay, TOTAL_POINTS } from './table'
 export const OBSERVATION_SIZES = { 1: 56, 2: 60 } as const
 export type ObservationVersion = keyof typeof OBSERVATION_SIZES
 export const LATEST_OBSERVATION_VERSION: ObservationVersion = 2
-/** The version the currently shipped models use; v2 models arrive with plan task 1.6. */
+/** The version the currently shipped (v1) models use; the new tiers in plan tasks 2.3 and 1.7 ship v2. */
 export const OBSERVATION_VERSION: ObservationVersion = 1
 export const OBSERVATION_SIZE = OBSERVATION_SIZES[OBSERVATION_VERSION]
 

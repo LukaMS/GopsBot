@@ -114,6 +114,15 @@ test('resumes after a reload and confirms before forfeiting', async ({ page }) =
   await expect(replace).toBeHidden()
   await expect(page.getByRole('button', { name: 'Play Beginner' })).toBeFocused()
 
+  // If the new match can't load, nothing is forfeited: the saved match and the record stay as they were.
+  await page.route('**/models/manifest.json', (route) => route.abort())
+  await page.getByRole('button', { name: 'Play Beginner' }).click()
+  await replace.getByRole('button', { name: 'Forfeit and start' }).click()
+  await expect(page.getByText('The bot couldn’t take its seat.')).toBeVisible()
+  await expect(banner).toBeVisible()
+  await expect(page.locator('.record-grid')).toContainText('Losses0')
+  await page.unroute('**/models/manifest.json')
+
   await banner.getByRole('button', { name: 'Forfeit' }).click()
   await page.getByRole('alertdialog', { name: 'Forfeit this match?' }).getByRole('button', { name: 'Forfeit' }).click()
   await expect(banner).toBeHidden()
