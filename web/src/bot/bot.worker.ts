@@ -3,7 +3,8 @@ import type { Rank } from '../game/engine'
 import { Mlp, parseMlp } from './mlp'
 import type { WorkerRequest, WorkerResponse } from './types'
 
-let model: Mlp | null = null
+/** Verified models by URL, so several tiers can be loaded at once and kept for the whole visit. */
+const models = new Map<string, Mlp>()
 
 function post(message: WorkerResponse): void {
   self.postMessage(message)
@@ -38,10 +39,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const message = event.data
   try {
     if (message.type === 'init') {
-      model = parseMlp(await fetchVerifiedModel(message.modelUrl, message.sha256))
+      if (!models.has(message.modelUrl)) models.set(message.modelUrl, parseMlp(await fetchVerifiedModel(message.modelUrl, message.sha256)))
       post({ type: 'ready', requestId: message.requestId })
       return
     }
+    const model = models.get(message.modelUrl)
     if (!model) throw new Error('The bot model has not loaded.')
     if (message.legalRanks.length === 0) throw new Error('The bot has no legal bid.')
     const started = performance.now()

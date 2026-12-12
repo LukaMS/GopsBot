@@ -4,11 +4,11 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-12)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.4, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.4, 2.5, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
-- **Next:** **2.5** (keep the bot loaded), then 2.1 → 2.2 → 2.6 → 2.3 → 1.7.
+- **Next:** **2.1** (depth-1 search in the browser), then 2.2 → 2.6 → 2.3 → 1.7.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 17 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
+- **Not pushed:** 18 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -548,6 +548,17 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Checks:** 115 Python tests, lint, 44 unit tests, build, and 14 e2e (desktop and phone) pass. The e2e match plays through the new worker.
 - **Not verified:** that move choices are statistically identical to ONNX in the browser (only the logits were compared, which is stronger but not a play test); Safari.
 - **Gotcha:** `tsconfig.app.json` now includes the `node` types, because the shipped-model test reads the files with `node:fs`.
+
+### 2.5 Keep the bot loaded
+- **`bot/client.ts`:** `BotClient` creates its worker lazily and keeps it, with a set of loaded model keys (url + SHA) and in-flight loads. `initialize` loads and selects a model; `preload` loads without selecting and swallows errors. Asking for a model that is loaded or loading costs nothing.
+  - The worker now keeps a `Map` of verified models by URL, and `choose` carries `modelUrl`. So a preloaded tier and the active tier can't race each other.
+  - Worker `error` events and 15 s `choose` timeouts discard the worker straight away: it's terminated, its state is forgotten and waiting requests fail. `choose` first calls `ensureLoaded` for the active model, so the next bid starts a fresh worker and reloads from the HTTP cache. `terminate()` has the same effect, so React StrictMode's unmount/remount is harmless.
+- **`bot/catalogue.ts`:** `loadManifest` fetches the manifest once per visit with a 15 s abort timeout. A failure isn't cached.
+- **`App.tsx`:** a single `BotClient` ref for the visit, and an effect on the home screen that preloads the selected tier whenever it changes. `startGame` no longer creates or terminates a client.
+- **Tests:** `src/test/botClient.test.ts` (9, fake `Worker`): loads once, keeps preloaded tiers, recovers from a crash or a stuck worker, fresh worker after `terminate`, manifest caching, failure not cached, timeout. `game.spec.ts` counts `/models/` requests during "Play again" (none). 53 unit tests and 14 e2e pass.
+- **Changed e2e:** the "can't load, nothing is forfeited" check in `flows.spec.ts` used to abort the manifest. Both the catalogue and Beginner are cached by then, so it now blocks `casual-v1.gmlp` and picks Casual.
+- **Not verified:** a worker killed from outside the page (no error event) still waits out the 15 s timeout before being replaced. There's no browser-level test of crash recovery.
+- **Gotcha:** the manifest is cached for the visit, so a deploy that changes model hashes during a long session shows an integrity error until the page reloads.
 
 ## Working notes for future sessions
 

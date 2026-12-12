@@ -115,13 +115,15 @@ test('resumes after a reload and confirms before forfeiting', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Play Beginner' })).toBeFocused()
 
   // If the new match can't load, nothing is forfeited: the saved match and the record stay as they were.
-  await page.route('**/models/manifest.json', (route) => route.abort())
-  await page.getByRole('button', { name: 'Play Beginner' }).click()
+  // (Beginner and the catalogue are already cached, so block a tier that hasn't been fetched yet.)
+  await page.route('**/models/casual-v1.gmlp', (route) => route.abort())
+  await page.getByRole('button', { name: /Casual A thoughtful/i }).click()
+  await page.getByRole('button', { name: 'Play Casual' }).click()
   await replace.getByRole('button', { name: 'Forfeit and start' }).click()
   await expect(page.getByText('The bot couldn’t take its seat.')).toBeVisible()
   await expect(banner).toBeVisible()
   await expect(page.locator('.record-grid')).toContainText('Losses0')
-  await page.unroute('**/models/manifest.json')
+  await page.unroute('**/models/casual-v1.gmlp')
 
   await banner.getByRole('button', { name: 'Forfeit' }).click()
   await page.getByRole('alertdialog', { name: 'Forfeit this match?' }).getByRole('button', { name: 'Forfeit' }).click()

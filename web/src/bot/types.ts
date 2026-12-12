@@ -27,7 +27,7 @@ export interface ModelManifest {
 
 export type WorkerRequest =
   | { type: 'init'; requestId: number; modelUrl: string; sha256: string }
-  | { type: 'choose'; requestId: number; observation: number[]; legalRanks: Rank[] }
+  | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[] }
 
 export type WorkerResponse =
   | { type: 'ready'; requestId: number }

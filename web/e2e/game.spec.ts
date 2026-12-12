@@ -53,4 +53,14 @@ test('a player can enter the table and complete a full match', async ({ page }) 
   }
   await expect(page.getByText(/Match complete/)).toBeVisible({ timeout: 10000 })
   await expect(page.getByRole('button', { name: /Play again/i })).toBeVisible()
+
+  // The bot stays loaded between matches: a rematch downloads nothing.
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (/\/models\//.test(request.url())) requests.push(request.url())
+  })
+  await page.getByRole('button', { name: /Play again/i }).click()
+  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 10000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('01')
+  expect(requests).toEqual([])
 })

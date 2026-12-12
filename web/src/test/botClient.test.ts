@@ -1,0 +1,168 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BotClient } from '../bot/client'
+import { forgetManifest, loadManifest } from '../bot/catalogue'
+import type { WorkerRequest, WorkerResponse } from '../bot/types'
+
+class FakeWorker {
+  static instances: FakeWorker[] = []
+  /** Models each worker fetched, to count downloads. */
+  readonly fetched: string[] = []
+  readonly loadedModels = new Set<string>()
+  terminated = false
+  silent = false
+  onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null = null
+  onerror: ((event: ErrorEvent) => void) | null = null
+
+  constructor() {
+    FakeWorker.instances.push(this)
+  }
+
+  postMessage(message: WorkerRequest) {
+    if (this.terminated || this.silent) return
+    queueMicrotask(() => {
+      if (message.type === 'init') {
+        if (!this.loadedModels.has(message.modelUrl)) {
+          this.fetched.push(message.modelUrl)
+          this.loadedModels.add(message.modelUrl)
+        }
+        this.onmessage?.({ data: { type: 'ready', requestId: message.requestId } } as MessageEvent<WorkerResponse>)
+      } else if (!this.loadedModels.has(message.modelUrl)) {
+        this.onmessage?.({ data: { type: 'error', requestId: message.requestId, message: 'not loaded' } } as MessageEvent<WorkerResponse>)
+      } else {
+        this.onmessage?.({
+          data: { type: 'choice', requestId: message.requestId, rank: message.legalRanks[0], latencyMs: 1 },
+        } as MessageEvent<WorkerResponse>)
+      }
+    })
+  }
+
+  terminate() {
+    this.terminated = true
+  }
+
+  crash() {
+    this.onerror?.({ message: 'boom' } as ErrorEvent)
+  }
+}
+
+const observation = new Float32Array(60)
+
+describe('BotClient', () => {
+  beforeEach(() => {
+    FakeWorker.instances = []
+    vi.stubGlobal('Worker', FakeWorker)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('loads a model once, however many matches ask for it', async () => {
+    const bot = new BotClient()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    await bot.initialize('/m/a.gmlp', 'aa')
+    await Promise.all([bot.initialize('/m/a.gmlp', 'aa'), bot.preload('/m/a.gmlp', 'aa')])
+    expect(FakeWorker.instances).toHaveLength(1)
+    expect(FakeWorker.instances[0].fetched).toEqual(['/m/a.gmlp'])
+    expect((await bot.choose(observation, [3, 5])).rank).toBe(3)
+  })
+
+  it('keeps a preloaded tier alongside the active one', async () => {
+    const bot = new BotClient()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    await bot.preload('/m/b.gmlp', 'bb')
+    await bot.initialize('/m/b.gmlp', 'bb')
+    await bot.initialize('/m/a.gmlp', 'aa')
+    expect(FakeWorker.instances[0].fetched).toEqual(['/m/a.gmlp', '/m/b.gmlp'])
+  })
+
+  it('replaces a crashed worker at once and reloads the model on the next bid', async () => {
+    const bot = new BotClient()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    FakeWorker.instances[0].crash()
+    expect(FakeWorker.instances[0].terminated).toBe(true)
+    expect((await bot.choose(observation, [7])).rank).toBe(7)
+    expect(FakeWorker.instances).toHaveLength(2)
+    expect(FakeWorker.instances[1].fetched).toEqual(['/m/a.gmlp'])
+  })
+
+  it('fails the waiting request when the worker crashes, then recovers', async () => {
+    const bot = new BotClient()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    FakeWorker.instances[0].silent = true
+    const waiting = bot.choose(observation, [2])
+    await Promise.resolve()
+    await Promise.resolve()
+    FakeWorker.instances[0].crash()
+    await expect(waiting).rejects.toThrow('boom')
+    expect((await bot.choose(observation, [2])).rank).toBe(2)
+  })
+
+  it('replaces a worker that stops answering instead of reusing it', async () => {
+    vi.useFakeTimers()
+    const bot = new BotClient()
+    const loading = bot.initialize('/m/a.gmlp', 'aa')
+    await vi.advanceTimersByTimeAsync(0)
+    await loading
+    FakeWorker.instances[0].silent = true
+    const stuck = bot.choose(observation, [4])
+    const rejection = expect(stuck).rejects.toThrow('too long')
+    await vi.advanceTimersByTimeAsync(15001)
+    await rejection
+    expect(FakeWorker.instances[0].terminated).toBe(true)
+    const again = bot.choose(observation, [4])
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await again).rank).toBe(4)
+    expect(FakeWorker.instances).toHaveLength(2)
+  })
+
+  it('starts a fresh worker after terminate', async () => {
+    const bot = new BotClient()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    bot.terminate()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    expect(FakeWorker.instances).toHaveLength(2)
+  })
+})
+
+describe('loadManifest', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    forgetManifest()
+  })
+
+  const manifest = { schemaVersion: 1, actionSize: 13, models: [] }
+
+  it('downloads once and shares the result', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(manifest)))
+    vi.stubGlobal('fetch', fetchMock)
+    await Promise.all([loadManifest('/manifest.json'), loadManifest('/manifest.json')])
+    await loadManifest('/manifest.json')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not remember a failure', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('no', { status: 500 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(manifest)))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(loadManifest('/manifest.json')).rejects.toThrow('could not be downloaded')
+    await expect(loadManifest('/manifest.json')).resolves.toMatchObject({ schemaVersion: 1 })
+  })
+
+  it('gives up on a catalogue that never arrives', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+      ),
+    )
+    const result = expect(loadManifest('/manifest.json')).rejects.toThrow('took too long')
+    await vi.advanceTimersByTimeAsync(15001)
+    await result
+  })
+})

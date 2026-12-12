@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { loadManifest } from './bot/catalogue'
 import { BotClient } from './bot/client'
-import type { ModelEntry, ModelManifest } from './bot/types'
+import type { ModelEntry } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { usePrefersReducedMotion, useTicker } from './components/motion'
@@ -133,7 +134,8 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false)
   /** Which home-screen action the current load (and any load error) belongs to. */
   const [loadTarget, setLoadTarget] = useState<'new' | 'resume'>('new')
-  const botRef = useRef<BotClient | null>(null)
+  /** One client for the whole visit; it keeps its worker and loaded models between matches. */
+  const botRef = useRef<BotClient>(new BotClient())
   /** Bumped whenever a match starts or is abandoned, so stale reveal timers do nothing. */
   const matchTokenRef = useRef(0)
   const skipWaitRef = useRef<(() => void) | null>(null)
@@ -151,7 +153,25 @@ export function App() {
     setPlayerData(saveSettings(changes))
   }
 
-  useEffect(() => () => botRef.current?.terminate(), [])
+  useEffect(() => {
+    const bot = botRef.current
+    return () => bot.terminate()
+  }, [])
+
+  // While the player is choosing a rival, fetch that tier in the background so Play starts at once.
+  useEffect(() => {
+    if (screen !== 'home') return
+    let cancelled = false
+    void loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
+      .then((manifest) => {
+        const entry = manifest.models.find((item) => item.difficulty === difficulty)
+        if (!cancelled && entry) return botRef.current.preload(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [screen, difficulty])
 
   // Every change to a live match is saved, so a refresh or a trip home never loses it.
   useEffect(() => {
@@ -267,17 +287,9 @@ export function App() {
     setLoadTarget(resume ? 'resume' : 'new')
     setLoadState('loading')
     abandonReveal()
-    botRef.current?.terminate()
-    const bot = new BotClient()
-    botRef.current = bot
+    const bot = botRef.current
     try {
-      const manifestUrl = `${import.meta.env.BASE_URL}models/manifest.json`
-      const response = await fetch(manifestUrl)
-      if (!response.ok) throw new Error('The model catalogue could not be downloaded.')
-      const manifest = (await response.json()) as ModelManifest
-      if (manifest.schemaVersion !== 1 || manifest.actionSize !== 13) {
-        throw new Error('The model catalogue uses an unsupported contract version.')
-      }
+      const manifest = await loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
       const entry = manifest.models.find((item) => item.difficulty === tier)
       if (!entry) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the model catalogue.`)
       if (!isObservationVersion(entry.observationVersion) || entry.observationSize !== observationSize(entry.observationVersion)) {
@@ -295,15 +307,14 @@ export function App() {
       setScreen('game')
       sound('deal')
     } catch (caught) {
-      bot.terminate()
-      if (botRef.current === bot) botRef.current = null
       setLoadState('error')
       setError(caught instanceof Error ? caught.message : 'The bot could not be loaded.')
     }
   }
 
   async function playSelectedBid() {
-    if (!match || selectedBid === null || thinking || revealing || !botRef.current) return
+    if (!match || selectedBid === null || thinking || revealing) return
+    const bot = botRef.current
     const stateBeforeBid = match
     const token = matchTokenRef.current
     const observationVersion = isObservationVersion(modelEntry?.observationVersion) ? modelEntry.observationVersion : 1
@@ -311,7 +322,7 @@ export function App() {
     setError(null)
     try {
       const [choice] = await Promise.all([
-        botRef.current.choose(encodeBotObservation(stateBeforeBid, observationVersion), stateBeforeBid.remainingBotBids),
+        bot.choose(encodeBotObservation(stateBeforeBid, observationVersion), stateBeforeBid.remainingBotBids),
         delay(thinkingPause(difficulty)),
       ])
       if (matchTokenRef.current !== token) return
