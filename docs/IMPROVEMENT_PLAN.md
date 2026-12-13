@@ -100,11 +100,12 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - ✅ `web/src/bot/search.ts` and `matrixGame.ts` (simplex port plus a regret-matching fallback); a batched, register-blocked value pass in `mlp.ts`. A `.gmlp` with a `search` header (reward plus the 13 openings) plays by search; `export-search` writes `training/releases/value-deck13-i120.gmlp`. Parity on 50 positions (`contracts/fixtures/search-parity.json`): matrices within 4.2e-7, strategies within 1.0e-4. Chromium, 30 games: p95 171 ms in a Worker; with 4× throttling p95 715 ms (max 1.07 s), measured on the main thread because DevTools throttling doesn't slow dedicated workers (`web/scripts/bench-search.mjs`). Not a shipped tier yet: 2.3 and 1.7 decide that.
 - [x] **2.2 [M]** **Exact endgame solver** (last ≤ 5 rounds) in TS and Python. The state space is tiny, so the bot never misplays the end. That's where humans notice mistakes most.
   - ✅ `web/src/bot/endgame.ts` ports `ExactSolver`; `ValueSearchAgent(endgame_cards=5)` and the agent spec `search-endgame:<ckpt>` in Python. The search `.gmlp` header gains `endgame` (`cards` 5, `tiebreak` 0.001: + 0.001 × margin/91, so a decided game is still played for points, at most 0.002 of win/loss value). Parity on 45 positions (`contracts/fixtures/endgame-parity.json`, all reward kinds, up to 6 cards): bit-identical. Round 9 takes p95 12 ms in a Worker (85 ms at 4× throttle), and rounds 10–13 are memo lookups. From 3,000 identical round-9 positions it scores 0.502 ± 0.004 against plain search (control 0.496) and gains +2.3 points per game. It also fixed a simplex round-off bug: equal payoff rows made it pivot on 1e-12 noise (NaN, or no convergence).
-- [ ] **2.6 [M]** **An Expert that punishes weak play.** Search alone is an equilibrium bot: nothing the probe tried could exploit it (0.467), but it scores only 0.54 against `noisy-match` and 0.82 against random, where PPO scores 0.70 and 0.86–0.90. Players would likely find Skilled (PPO) harder than Expert. Add safe exploitation on top of the search payoff matrix:
+- [x] **2.6 [M]** **An Expert that punishes weak play.** Search alone is an equilibrium bot: nothing the probe tried could exploit it (0.467), but it scores only 0.54 against `noisy-match` and 0.82 against random, where PPO scores 0.70 and 0.86–0.90. Players would likely find Skilled (PPO) harder than Expert. Add safe exploitation on top of the search payoff matrix:
   - a prior model of human bidding (near the prize, with noise), updated from the bids seen in the current match;
   - play a restricted best response, for example an ε-mix of the equilibrium and the best response to the model, or the best expected value against the model subject to losing at most δ in the worst case;
   - tune ε or δ with the league and the 0.3 probe. The prior must not simply be `noisy-match`, so the test isn't circular; also report the heuristics it wasn't tuned on.
   *Done when:* Expert scores ≥ 0.70 vs `noisy-match` and ≥ 0.90 vs random, still ≥ 0.50 vs plain search, and the probe scores ≤ 0.55 against it. If the targets prove out of reach, record the measured frontier and agree new ones with the user, as in 1.6.
+  - ✅ `training/gops_rl/exploit.py`, spec `exploit:<ckpt>[@p[,safety]]`. A Bayesian opponent model (prize and rank matchers, uniform, and an "equilibrium player") feeds a restricted Nash response on the search and endgame matrices, under a Ganzfried–Sandholm risk budget. The default is p = 1 with δ₀ = 0.1. All targets are met: 0.751 vs noisy-match, 0.903 vs random, 0.509 vs search-endgame (2,000 deals per seat) and probe **0.472**. Without the budget, a fixed p is exploitable from about 0.75 up (probe 0.594 at p = 0.75 and 0.898 at p = 1). Report: `training/reports/exploit-deck13-sweep/`. The TS twin is left for 2.3.
 - [ ] **2.3 [M]** **Redefine the tiers by play style, not old checkpoints.** Starting point, from the 1.6 and 0.3 results:
   | Tier | Engine | How it feels |
   |---|---|---|
@@ -113,6 +114,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   | Skilled | best PPO pick from a sweep (`ppo-deck13` update 350 so far), T = 1 | punishes simple habits, no search |
   | Expert | search + exact endgame + the exploitation from 2.6 | hard to beat over many games |
   Each engine needs a Python agent for the league and a TS twin in the worker, checked by a shared fixture. Calibrate with the league: ≥ 150 Elo between adjacent tiers head to head, **and** each tier scores higher than the one below against `noisy-match` (the human proxy). Head to head alone would rank pure search above PPO, even though PPO beats human-like play far more often. The adaptive tier stays in 6.5. *Done when:* a league report shows the four tiers pass both checks, and all four play in the browser.
+- [ ] **2.7 [M]** **Make probing an endgame bot affordable.** A default-budget probe of `exploit:` or `search-endgame:` takes 5.5–7 h, because each game makes about 1,150 small pure-Python LP solves in fresh 5-card endgames (about 70% of the time). 1.7's probe gate needs it to be practical. Options: solve decided positions (where the win/loss result is already fixed) as a margin-only game that ignores the margin key, a closed form for 2×2 games, or a batched endgame across games. Rule changes in the TS port are mirrored with refreshed fixtures. *Done when:* the default probe of the 2.6 Expert takes under 1.5 h on this machine and its score stays within the CI of 0.472.
 - [ ] **1.7 [M]** **Release pipeline and gates for engine tiers.** The old gates in `arena.py`/`export.py` pick checkpoints of one run (`tier_updates`), and 2.3 replaces that. Add a `release` command that takes a tier file (tier → agent spec, such as a persona, `ppo:<ckpt>` with a temperature, or search with the endgame solver), runs the league and the gates, and writes the web models and manifest. Gates: ≥ 150 Elo between adjacent tiers head to head; a rising score against `noisy-match`; the probe's score against Expert at most 0.55; and the report goes to `training/reports/release-<name>/`. *Done when:* `release` refuses a tier set that fails a gate, and produces the v2 manifest for the 2.3 tiers, which then ship.
 
 ### Then — personas, flow and polish (Phases 4 and 5)
@@ -191,7 +193,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 ## 5. Execution order and models
 
-**Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.4, 2.5, all of Phase 3, and 4.2–4.5. See `docs/PROGRESS.md` for the log.
+**Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.2, 2.4, 2.5, 2.6, all of Phase 3, and 4.2–4.5. See `docs/PROGRESS.md` for the log.
 
 The open tasks in §3 are already in this order; `/next` and Control Center take the first unchecked one. Exception: while a long training run is going in the background, take the next task that doesn't need the CPU (a UI task) instead.
 
@@ -205,11 +207,12 @@ The open tasks in §3 are already in this order; `/next` and Control Center take
 | 4 | **2.2** Exact endgame solver | M | `opus` | Solver correctness in two languages |
 | 5 | **2.6** An Expert that punishes weak play | M | `opus` | Open-ended research, tuned against the league and the probe |
 | 6 | **2.3** Persona tiers and calibration | M | `opus` | Design calls and reading league results |
-| 7 | **1.7** Release pipeline and gates | M | `sonnet` | Pipeline plumbing once 2.3 has settled the tiers |
-| 8 | **4.1** Tier personas | M | `sonnet` | UI and copy |
-| 9 | **5.5** Skip decided rounds | S | `sonnet` | Touches the reveal flow and stats recording |
-| 10 | **5.4** Start from the first screen on phones | S | `haiku` | A button and some CSS |
-| 11 | **5.1** Guided first match | M | `sonnet` | UI flow |
-| 12 | **5.2** Results page | M | `sonnet` | UI, a chart, a recap |
-| 13 | **5.3** Stats by tier | S | `haiku` | Derived numbers from stored matches |
-| 14 | **6.x** Phase 6: ask the user first. Suggested order and models: 6.4 `haiku`, 6.8 `sonnet`, 6.1 `opus`, 6.3 `sonnet`, 6.2 `sonnet`, 6.9 `haiku`, 6.6 `sonnet`, 6.5 `opus`, 6.7 `opus` | | | 6.1, 6.5 and 6.7 reuse the search or need new training |
+| 7 | **2.7** Affordable endgame probe | M | `opus` | Solver speed-ups that must keep Python/TS parity |
+| 8 | **1.7** Release pipeline and gates | M | `sonnet` | Pipeline plumbing once 2.3 has settled the tiers |
+| 9 | **4.1** Tier personas | M | `sonnet` | UI and copy |
+| 10 | **5.5** Skip decided rounds | S | `sonnet` | Touches the reveal flow and stats recording |
+| 11 | **5.4** Start from the first screen on phones | S | `haiku` | A button and some CSS |
+| 12 | **5.1** Guided first match | M | `sonnet` | UI flow |
+| 13 | **5.2** Results page | M | `sonnet` | UI, a chart, a recap |
+| 14 | **5.3** Stats by tier | S | `haiku` | Derived numbers from stored matches |
+| 15 | **6.x** Phase 6: ask the user first. Suggested order and models: 6.4 `haiku`, 6.8 `sonnet`, 6.1 `opus`, 6.3 `sonnet`, 6.2 `sonnet`, 6.9 `haiku`, 6.6 `sonnet`, 6.5 `opus`, 6.7 `opus` | | | 6.1, 6.5 and 6.7 reuse the search or need new training |

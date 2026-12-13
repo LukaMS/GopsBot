@@ -4,9 +4,9 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-12)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.2, 2.4, 2.5, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.2, 2.4, 2.5, 2.6, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
-- **Next:** **2.6** (an Expert that punishes weak play), then 2.3 → 1.7.
+- **Next:** **2.3** (persona tiers; Expert = `exploit:` from 2.6, which needs its TS twin), then 2.7 (a faster Python endgame, so the probe gate is affordable) → 1.7.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
 - **Not pushed:** 21 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -606,6 +606,55 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Tests:** Python 127 (new: the tie-break on a decided position, the tie-break's exploitability bound for `win_loss` and `mixed`, zero tie-break changes nothing, whole-game endgame search unexploitable, the switch at 5 cards matching the solver, the spec and memo limit, the export header, the endgame fixture, equal rows, the regret-matching fallback). Web: lint, 78 unit tests (new `endgame.test.ts`: fixture parity and coverage, last round, the tie-break, an equilibrium certificate, input validation, memo reuse, the shipped header, network before 5 cards and endgame after, the switch off), the build, and 16 e2e (the search e2e now plays its last 5 rounds through the solver).
 - **Not verified:** real phones and Safari; strength against people.
 - **For 2.6:** exploitation should sit on top of the network search (rounds 2–8). In the endgame an exploiting bot can best-respond against the opponent model inside the exact tree (the solver's matrices are exact), with the same δ-safety idea. Use `search-endgame:` as the baseline, not `search:`.
+
+### 2.6 An Expert that punishes weak play
+- **New `training/gops_rl/exploit.py`.** `ExploitingSearchAgent` extends `ValueSearchAgent`. It uses the same matrices (network search in rounds 1–8, the exact 5-card endgame after) and plays a different strategy on them:
+  - **Opponent model** (`OpponentModel`, `default_hypotheses`): a Bayesian mixture updated after every rival bid of the current match.
+    - 81 face-value matchers: aim `a·prize + c·carry + b`, with a ∈ {0.75, 1, 1.25}, c ∈ {0, 0.5, 1}, b ∈ {−1, 0, 1} and Gaussian noise sd ∈ {0.6, 1.25, 2.5}. Each plays the legal card nearest the aim.
+    - 9 rank matchers: the prize's rank among the prizes left, plus b, with noise in hand ranks.
+    - Uniform play.
+    - An **equilibrium player**, whose prediction is this round's equilibrium column strategy.
+    - Family priors 0.45 / 0.15 / 0.1 / 0.3, plus a 2% lapse on every hypothesis.
+    - `noisy-match` (a 1, c 0.5, b 0, sd 1.5) isn't a grid point. Only it was used for tuning; the other opponents in the tables were not.
+  - **Restricted Nash response** (`restricted_response`): solve `(1 − p)·A + p·(A q)·1ᵀ`, where q is the model's prediction. p = 0 is the equilibrium and p = 1 the best response to the model. If q is an equilibrium of the rival, the result is an equilibrium too (tested).
+  - **Risk budget** (`safety`, Ganzfried–Sandholm safe exploitation):
+    - each game starts with δ₀ of win/loss value;
+    - the budget grows by `x·A[:, rival bid] − v*` every round;
+    - each decision takes the largest fraction of p (`EXPLOITATION_LEVELS` 1 / 0.75 / 0.5 / 0.3 / 0.15) whose worst case `v* − min_j x·A[:, j]` fits the budget.
+
+    It can't go negative against any opponent (tested against three), so in the network's values a flawless opponent wins at most δ₀.
+  - **Defaults:** `DEFAULT_EXPLOITATION` 1.0, `DEFAULT_SAFETY` 0.1. The league spec is `exploit:<ckpt>[@p[,safety]]`, with `none` for no budget; for example `exploit:training/releases/value-deck13-i120.pt` is the tuned Expert.
+  - **The agent is stateful.** It infers each rival bid from the rival's hand shrinking between calls. A batch that doesn't continue the previous one (round 1, another size, a skipped round, an impossible hand change) restarts from the prior. The exact `best_response` assumes a position-only policy, so it only applies at p = 0.
+- **`ExactSolver.payoff`** returns the exact endgame matrix that `strategy` solves (the old `_solve` body, factored out). `value` skips the forced last-round 1×1 game; the result is bit-identical (the endgame fixture still matches) but only about 10% faster.
+- **Results** (`training/reports/exploit-deck13-sweep/README.md` has every table and the raw JSON lines):
+
+  | Expert setting | noisy-match (≥ 0.70) | random (≥ 0.90) | search-endgame (≥ 0.50) | probe (≤ 0.55) |
+  |---|---:|---:|---:|---:|
+  | p = 0 (plain search-endgame) | 0.552 | 0.802 | 0.494 | 0.467 (plain search, 0.3) |
+  | p = 0.5, no budget | 0.723 | 0.890 | 0.509 | 0.463 |
+  | p = 0.75, no budget | 0.883 | 0.924 | 0.495 | 0.594 at u150, rising (stopped) |
+  | p = 1, no budget | 0.938 | 0.912 | 0.509 | 0.898 at u50 (stopped) |
+  | **p = 1, δ₀ = 0.1 (default)** | **0.751** | **0.903** | **0.509** | **0.472** (0.458–0.489) |
+
+  - The p = 0.5 and default rows use 2,000 deals per seat (about ±0.016); the others use 500 for noisy-match and random.
+  - Untuned opponents, for the default (500 deals per seat): match-prize 1.000, PPO u350 0.580, old Expert 0.707. At p = 0.75 without a budget: hoarder 0.93, aggressor 0.98, pot-aware 1.00, match-prize+1 1.00.
+  - **The frontier:** a fixed p is exploitable from about 0.75 up, because the probe learns to look like a prize matcher and then punish. The budget lets p = 1 run safely, but against noisy-match it costs about 0.19 (0.938 → 0.751), because noisy-match's mistakes are small in the value net's terms and the budget grows slowly. δ₀ 0.02 / 0.05 / 0.1 gave 0.64 / 0.71 / 0.75 vs noisy-match.
+  - **The equilibrium hypothesis:** dropping it changes the league scores only within noise (0.479 vs search, against 0.507 with it). Its job is safety against strong rivals, so the league can't show its worth.
+- **Speed:** about 10 games/s per process, which is all search-endgame cost. Fresh 5-card endgame solves are about 70% of the time, in about 1,150 small pure-Python LPs per game. One default-budget probe of an endgame bot takes 5.5–7 h with three running at once. That's why 2.7 is added before 1.7's probe gate.
+- **Tests:** `training/tests/test_exploit.py` (13 tests):
+  - the payoff matrix against the strategy (two rewards);
+  - restricted-response monotonicity and safety;
+  - predictions as distributions;
+  - the posterior reading a prize matcher and an equilibrium player;
+  - exploitation gains on 5 cards, with and without the budget;
+  - restarts;
+  - p = 0 equal to search-endgame (and unexploitable on 4 cards);
+  - the budget never negative against three opponents;
+  - specs and defaults.
+
+  140 Python tests pass.
+- **Not done here (2.3):** the TS twin. The browser needs the opponent model, the restricted response, the budget, and round-1 matrices. Round 1 is a table lookup today, so ship the 13 opening matrices (13×13 each), not only the strategies. A shared fixture should pin Python and TS together.
+- **Not verified:** play against real people, and whether `noisy-match` resembles them. The probe is a lower bound. Every number is from one seed.
 
 ## Working notes for future sessions
 

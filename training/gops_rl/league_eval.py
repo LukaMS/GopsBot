@@ -54,7 +54,8 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
     Kinds: any heuristic name (``random``, ``match-prize``, ...), ``ckpt:<path.pt>``,
     ``onnx:<path.onnx>``, ``mlp:<path.gmlp>``, ``search:<path.pt>`` (depth-1 matrix-game search over the checkpoint's
     value head), ``search-endgame:<path.pt>`` (the same, with the last 5 rounds solved exactly, as the browser
-    plays it), or ``release:<models dir>`` (expands to every tier in the manifest).
+    plays it), ``exploit:<path.pt>[@p[,safety]]`` (search-endgame playing a restricted Nash response to an opponent
+    model, with exploitation weight ``p`` and a risk budget ``safety``; plan 2.6), or ``release:<models dir>`` (expands to every tier in the manifest).
     """
     label: str | None = None
     body = spec.strip()
@@ -96,6 +97,21 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
 
         endgame = ENDGAME_CARDS if kind == "search-endgame" else 0
         return [ValueSearchAgent.from_checkpoint(path, device, seed, label or f"{kind}:{path.stem}", endgame_cards=endgame)]
+    if kind == "exploit":
+        from .exploit import DEFAULT_EXPLOITATION, DEFAULT_SAFETY, ExploitingSearchAgent
+
+        # For this kind the '@' suffix is ``p`` or ``p,safety`` (``none`` for no risk limit), not a temperature.
+        exploitation, safety = DEFAULT_EXPLOITATION, DEFAULT_SAFETY
+        if "@" in argument:
+            argument, settings = argument.rsplit("@", 1)
+            path = Path(argument)
+            weight, _, limit = settings.partition(",")
+            exploitation = float(weight)
+            if limit:
+                safety = None if limit.strip().lower() == "none" else float(limit)
+        elif "@" in spec:
+            exploitation = temperature
+        return [ExploitingSearchAgent.from_checkpoint(path, device, seed, label, exploitation=exploitation, safety=safety)]
     if kind == "release":
         agents = release_agents(path, seed, temperature)
         if temperature != 1.0:

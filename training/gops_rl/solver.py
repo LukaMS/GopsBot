@@ -210,6 +210,10 @@ class ExactSolver:
             offset, margin = self._utility[margin], 0
         elif self.reward == "win_loss" and not self.tiebreak and abs(margin) > self._sums[prizes] + carried:
             return self._utility[margin]
+        if own & (own - 1) == 0:
+            # One card each: the last bid is forced, so skip the 1x1 matrix game (same value, bit for bit).
+            pot = carried + self._sums[prizes]
+            return self._utility[margin + pot if own > opponent else margin - pot if own < opponent else margin] + offset
         own, opponent = self._relabel(own, opponent)
         key = (own, opponent, prizes, carried, margin)
         cached = self._values.get(key)
@@ -256,23 +260,38 @@ class ExactSolver:
             cached = self._relabelled[key] = (relabelled_own, relabelled_opponent)
         return cached
 
+    def payoff(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> np.ndarray:
+        """After a reveal: the exact value of every (own bid, opponent bid) pair, rows and columns in
+        ascending card order. This is the matrix game that ``strategy`` solves (plan 2.6 plays
+        other strategies on it)."""
+        if own == 0 or opponent == 0 or own.bit_count() != opponent.bit_count():
+            raise ValueError("Both hands must hold the same, non-zero number of cards")
+        offset = 0.0
+        if self.reward == "margin":
+            offset, margin = self._utility[margin], 0
+        # Relabelling keeps the order of the cards, so rows and columns still ascend.
+        return self._payoff(*self._relabel(own, opponent), prizes, pot, margin) + offset
+
+    def _payoff(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> np.ndarray:
+        own_cards, opponent_cards = self._cards[own], self._cards[opponent]
+        payoff = np.empty((len(own_cards), len(opponent_cards)))
+        for row, bid in enumerate(own_cards):
+            own_left = _without(own, bid)
+            for column, rival_bid in enumerate(opponent_cards):
+                opponent_left = _without(opponent, rival_bid)
+                if bid > rival_bid:
+                    payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin + pot)
+                elif bid < rival_bid:
+                    payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin - pot)
+                else:
+                    payoff[row, column] = self.value(own_left, opponent_left, prizes, pot, margin)
+        return payoff
+
     def _solve(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> tuple[float, np.ndarray]:
         key = (own, opponent, prizes, pot, margin)
         cached = self._games.get(key)
         if cached is None:
-            own_cards, opponent_cards = self._cards[own], self._cards[opponent]
-            payoff = np.empty((len(own_cards), len(opponent_cards)))
-            for row, bid in enumerate(own_cards):
-                own_left = _without(own, bid)
-                for column, rival_bid in enumerate(opponent_cards):
-                    opponent_left = _without(opponent, rival_bid)
-                    if bid > rival_bid:
-                        payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin + pot)
-                    elif bid < rival_bid:
-                        payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin - pot)
-                    else:
-                        payoff[row, column] = self.value(own_left, opponent_left, prizes, pot, margin)
-            value, row_strategy, _ = solve_matrix_game(payoff)
+            value, row_strategy, _ = solve_matrix_game(self._payoff(own, opponent, prizes, pot, margin))
             cached = self._games[key] = (value, row_strategy)
         return cached
 

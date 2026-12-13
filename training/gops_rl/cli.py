@@ -41,7 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
             "Play every pair of agents on identical deals from both seats and fit Elo ratings. "
             "Agent specs look like [label=]kind[:path][@temperature], where kind is a heuristic "
             f"({', '.join(HEURISTICS)}), ckpt:<file.pt>, onnx:<file.onnx>, mlp:<file.gmlp>, search:<file.pt>, "
-            "search-endgame:<file.pt> (search with the last 5 rounds solved exactly), or release:<models dir>."
+            "search-endgame:<file.pt> (search with the last 5 rounds solved exactly), exploit:<file.pt>[@p[,safety]] "
+            "(search-endgame exploiting an opponent model with weight p and a risk budget), or release:<models dir>."
         ),
     )
     league_parser.add_argument("--agent", dest="agents", action="append", default=[], metavar="SPEC", help="Add an agent (repeatable)")
