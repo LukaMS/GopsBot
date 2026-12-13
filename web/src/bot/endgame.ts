@@ -132,6 +132,31 @@ export class EndgameSolver {
     return { cards: CARDS[ownMask] as Rank[], strategy: Float64Array.from(game.strategy), value: game.value + offset }
   }
 
+  /**
+   * After a reveal: the exact value of every (own bid, rival bid) pair, rows and columns in
+   * ascending card order. This is the matrix game `solve` solves; the Expert (`exploit.ts`) plays
+   * other strategies on it. Mirrors `ExactSolver.payoff`.
+   */
+  payoff(own: readonly number[], rival: readonly number[], unrevealed: readonly number[], pot: number, margin: number): number[][] {
+    const ownMask = maskOf(own)
+    const rivalMask = maskOf(rival)
+    const prizes = maskOf(unrevealed)
+    const cards = popcount(ownMask)
+    if (cards === 0 || cards !== own.length || cards !== popcount(rivalMask) || rival.length !== cards) {
+      throw new Error('Both hands must hold the same, non-zero number of distinct cards.')
+    }
+    if (cards > MAX_ENDGAME_CARDS) throw new Error(`The endgame solver takes at most ${MAX_ENDGAME_CARDS} cards per hand.`)
+    if (popcount(prizes) !== cards - 1 || unrevealed.length !== cards - 1) throw new Error('There must be one face-down prize fewer than cards in hand.')
+    let offset = 0
+    if (this.reward === 'margin') {
+      offset = this.utility(margin)
+      margin = 0
+    }
+    // Relabelling keeps the order of the cards, so rows and columns still ascend.
+    const [relabelledOwn, relabelledRival] = this.relabel(ownMask, rivalMask)
+    return this.payoffOf(relabelledOwn, relabelledRival, prizes, pot, margin).map((row) => row.map((value) => value + offset))
+  }
+
   /** Equilibrium value for `own` before the next prize (drawn from `prizes`) is revealed. */
   private value(own: number, rival: number, prizes: number, carried: number, margin: number): number {
     if (own === 0) return this.utility(margin)
@@ -159,22 +184,25 @@ export class EndgameSolver {
     const id = key(own, rival, prizes, pot, margin)
     let cached = this.games.get(id)
     if (cached === undefined) {
-      const ownCards = CARDS[own]
-      const rivalCards = CARDS[rival]
-      const payoff = ownCards.map((bid) => {
-        const ownLeft = without(own, bid)
-        return rivalCards.map((rivalBid) => {
-          const rivalLeft = without(rival, rivalBid)
-          if (bid > rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin + pot)
-          if (bid < rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin - pot)
-          return this.value(ownLeft, rivalLeft, prizes, pot, margin)
-        })
-      })
-      const solution = solveMatrixGame(payoff)
+      const solution = solveMatrixGame(this.payoffOf(own, rival, prizes, pot, margin))
       cached = { value: solution.value, strategy: solution.row }
       this.games.set(id, cached)
     }
     return cached
+  }
+
+  private payoffOf(own: number, rival: number, prizes: number, pot: number, margin: number): number[][] {
+    const ownCards = CARDS[own]
+    const rivalCards = CARDS[rival]
+    return ownCards.map((bid) => {
+      const ownLeft = without(own, bid)
+      return rivalCards.map((rivalBid) => {
+        const rivalLeft = without(rival, rivalBid)
+        if (bid > rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin + pot)
+        if (bid < rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin - pot)
+        return this.value(ownLeft, rivalLeft, prizes, pot, margin)
+      })
+    })
   }
 
   /** Bids only matter through comparisons, so relabel both hands by rank in their union. */

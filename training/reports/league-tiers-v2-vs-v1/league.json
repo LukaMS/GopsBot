@@ -1,0 +1,764 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-13T04:46:43.289103+00:00",
+  "seed": 9182,
+  "deckSize": 13,
+  "gamesPerSeat": 1000,
+  "ratingModel": "bradley-terry, draws = half win, elo scale",
+  "anchor": "random",
+  "bootstrapSamples": 200,
+  "ratings": [
+    {
+      "name": "expert",
+      "elo": 500.4,
+      "elo95CI": [
+        490.2,
+        509.7
+      ],
+      "meanScoreRate": 0.8162,
+      "games": 18000
+    },
+    {
+      "name": "skilled",
+      "elo": 427.4,
+      "elo95CI": [
+        418.8,
+        436.9
+      ],
+      "meanScoreRate": 0.7417,
+      "games": 18000
+    },
+    {
+      "name": "noisy-match",
+      "elo": 376.9,
+      "elo95CI": [
+        368.9,
+        385.7
+      ],
+      "meanScoreRate": 0.6842,
+      "games": 18000
+    },
+    {
+      "name": "v1-expert",
+      "elo": 355.2,
+      "elo95CI": [
+        345.8,
+        363.3
+      ],
+      "meanScoreRate": 0.6583,
+      "games": 18000
+    },
+    {
+      "name": "casual",
+      "elo": 247.6,
+      "elo95CI": [
+        239.2,
+        256.1
+      ],
+      "meanScoreRate": 0.5223,
+      "games": 18000
+    },
+    {
+      "name": "v1-skilled",
+      "elo": 194.2,
+      "elo95CI": [
+        185.7,
+        201.8
+      ],
+      "meanScoreRate": 0.4531,
+      "games": 18000
+    },
+    {
+      "name": "v1-casual",
+      "elo": 108.1,
+      "elo95CI": [
+        99.5,
+        117.1
+      ],
+      "meanScoreRate": 0.3441,
+      "games": 18000
+    },
+    {
+      "name": "beginner",
+      "elo": 94.6,
+      "elo95CI": [
+        86.6,
+        102.4
+      ],
+      "meanScoreRate": 0.3277,
+      "games": 18000
+    },
+    {
+      "name": "v1-beginner",
+      "elo": 9.5,
+      "elo95CI": [
+        1.5,
+        18.6
+      ],
+      "meanScoreRate": 0.2311,
+      "games": 18000
+    },
+    {
+      "name": "random",
+      "elo": 0.0,
+      "elo95CI": [
+        0.0,
+        0.0
+      ],
+      "meanScoreRate": 0.2212,
+      "games": 18000
+    }
+  ],
+  "matrix": {
+    "beginner": {
+      "casual": {
+        "scoreRate": 0.2402,
+        "meanMargin": -16.39,
+        "wins": 479,
+        "losses": 1518,
+        "draws": 3
+      },
+      "skilled": {
+        "scoreRate": 0.097,
+        "meanMargin": -27.52,
+        "wins": 192,
+        "losses": 1804,
+        "draws": 4
+      },
+      "expert": {
+        "scoreRate": 0.1022,
+        "meanMargin": -19.75,
+        "wins": 202,
+        "losses": 1793,
+        "draws": 5
+      },
+      "v1-beginner": {
+        "scoreRate": 0.6322,
+        "meanMargin": 6.84,
+        "wins": 1264,
+        "losses": 735,
+        "draws": 1
+      },
+      "v1-casual": {
+        "scoreRate": 0.5165,
+        "meanMargin": 0.45,
+        "wins": 1032,
+        "losses": 966,
+        "draws": 2
+      },
+      "v1-skilled": {
+        "scoreRate": 0.4068,
+        "meanMargin": -4.61,
+        "wins": 812,
+        "losses": 1185,
+        "draws": 3
+      },
+      "v1-expert": {
+        "scoreRate": 0.1735,
+        "meanMargin": -19.29,
+        "wins": 347,
+        "losses": 1653,
+        "draws": 0
+      },
+      "random": {
+        "scoreRate": 0.67,
+        "meanMargin": 8.89,
+        "wins": 1337,
+        "losses": 657,
+        "draws": 6
+      },
+      "noisy-match": {
+        "scoreRate": 0.111,
+        "meanMargin": -25.96,
+        "wins": 219,
+        "losses": 1775,
+        "draws": 6
+      }
+    },
+    "casual": {
+      "beginner": {
+        "scoreRate": 0.7598,
+        "meanMargin": 16.39,
+        "wins": 1518,
+        "losses": 479,
+        "draws": 3
+      },
+      "skilled": {
+        "scoreRate": 0.259,
+        "meanMargin": -15.57,
+        "wins": 503,
+        "losses": 1467,
+        "draws": 30
+      },
+      "expert": {
+        "scoreRate": 0.2175,
+        "meanMargin": -14.15,
+        "wins": 429,
+        "losses": 1559,
+        "draws": 12
+      },
+      "v1-beginner": {
+        "scoreRate": 0.7738,
+        "meanMargin": 15.05,
+        "wins": 1546,
+        "losses": 451,
+        "draws": 3
+      },
+      "v1-casual": {
+        "scoreRate": 0.684,
+        "meanMargin": 9.47,
+        "wins": 1365,
+        "losses": 629,
+        "draws": 6
+      },
+      "v1-skilled": {
+        "scoreRate": 0.5597,
+        "meanMargin": 3.25,
+        "wins": 1117,
+        "losses": 878,
+        "draws": 5
+      },
+      "v1-expert": {
+        "scoreRate": 0.3387,
+        "meanMargin": -8.74,
+        "wins": 674,
+        "losses": 1319,
+        "draws": 7
+      },
+      "random": {
+        "scoreRate": 0.8027,
+        "meanMargin": 16.63,
+        "wins": 1604,
+        "losses": 393,
+        "draws": 3
+      },
+      "noisy-match": {
+        "scoreRate": 0.3058,
+        "meanMargin": -12.32,
+        "wins": 598,
+        "losses": 1375,
+        "draws": 27
+      }
+    },
+    "skilled": {
+      "beginner": {
+        "scoreRate": 0.903,
+        "meanMargin": 27.52,
+        "wins": 1804,
+        "losses": 192,
+        "draws": 4
+      },
+      "casual": {
+        "scoreRate": 0.741,
+        "meanMargin": 15.57,
+        "wins": 1467,
+        "losses": 503,
+        "draws": 30
+      },
+      "expert": {
+        "scoreRate": 0.2507,
+        "meanMargin": -12.0,
+        "wins": 461,
+        "losses": 1458,
+        "draws": 81
+      },
+      "v1-beginner": {
+        "scoreRate": 0.9137,
+        "meanMargin": 24.24,
+        "wins": 1826,
+        "losses": 171,
+        "draws": 3
+      },
+      "v1-casual": {
+        "scoreRate": 0.8442,
+        "meanMargin": 18.01,
+        "wins": 1687,
+        "losses": 310,
+        "draws": 3
+      },
+      "v1-skilled": {
+        "scoreRate": 0.7867,
+        "meanMargin": 14.91,
+        "wins": 1573,
+        "losses": 426,
+        "draws": 1
+      },
+      "v1-expert": {
+        "scoreRate": 0.659,
+        "meanMargin": 8.48,
+        "wins": 1317,
+        "losses": 681,
+        "draws": 2
+      },
+      "random": {
+        "scoreRate": 0.9283,
+        "meanMargin": 25.38,
+        "wins": 1856,
+        "losses": 143,
+        "draws": 1
+      },
+      "noisy-match": {
+        "scoreRate": 0.6488,
+        "meanMargin": 9.57,
+        "wins": 1218,
+        "losses": 623,
+        "draws": 159
+      }
+    },
+    "expert": {
+      "beginner": {
+        "scoreRate": 0.8978,
+        "meanMargin": 19.75,
+        "wins": 1793,
+        "losses": 202,
+        "draws": 5
+      },
+      "casual": {
+        "scoreRate": 0.7825,
+        "meanMargin": 14.15,
+        "wins": 1559,
+        "losses": 429,
+        "draws": 12
+      },
+      "skilled": {
+        "scoreRate": 0.7492,
+        "meanMargin": 12.0,
+        "wins": 1458,
+        "losses": 461,
+        "draws": 81
+      },
+      "v1-beginner": {
+        "scoreRate": 0.9035,
+        "meanMargin": 22.37,
+        "wins": 1807,
+        "losses": 193,
+        "draws": 0
+      },
+      "v1-casual": {
+        "scoreRate": 0.8395,
+        "meanMargin": 16.51,
+        "wins": 1679,
+        "losses": 321,
+        "draws": 0
+      },
+      "v1-skilled": {
+        "scoreRate": 0.7732,
+        "meanMargin": 11.64,
+        "wins": 1546,
+        "losses": 453,
+        "draws": 1
+      },
+      "v1-expert": {
+        "scoreRate": 0.7342,
+        "meanMargin": 11.34,
+        "wins": 1466,
+        "losses": 529,
+        "draws": 5
+      },
+      "random": {
+        "scoreRate": 0.9055,
+        "meanMargin": 22.63,
+        "wins": 1810,
+        "losses": 188,
+        "draws": 2
+      },
+      "noisy-match": {
+        "scoreRate": 0.7602,
+        "meanMargin": 13.92,
+        "wins": 1472,
+        "losses": 431,
+        "draws": 97
+      }
+    },
+    "v1-beginner": {
+      "beginner": {
+        "scoreRate": 0.3678,
+        "meanMargin": -6.84,
+        "wins": 735,
+        "losses": 1264,
+        "draws": 1
+      },
+      "casual": {
+        "scoreRate": 0.2262,
+        "meanMargin": -15.05,
+        "wins": 451,
+        "losses": 1546,
+        "draws": 3
+      },
+      "skilled": {
+        "scoreRate": 0.0863,
+        "meanMargin": -24.24,
+        "wins": 171,
+        "losses": 1826,
+        "draws": 3
+      },
+      "expert": {
+        "scoreRate": 0.0965,
+        "meanMargin": -22.37,
+        "wins": 193,
+        "losses": 1807,
+        "draws": 0
+      },
+      "v1-casual": {
+        "scoreRate": 0.3615,
+        "meanMargin": -6.78,
+        "wins": 720,
+        "losses": 1274,
+        "draws": 6
+      },
+      "v1-skilled": {
+        "scoreRate": 0.2482,
+        "meanMargin": -13.53,
+        "wins": 494,
+        "losses": 1501,
+        "draws": 5
+      },
+      "v1-expert": {
+        "scoreRate": 0.1128,
+        "meanMargin": -22.52,
+        "wins": 225,
+        "losses": 1774,
+        "draws": 1
+      },
+      "random": {
+        "scoreRate": 0.4898,
+        "meanMargin": 0.01,
+        "wins": 976,
+        "losses": 1017,
+        "draws": 7
+      },
+      "noisy-match": {
+        "scoreRate": 0.091,
+        "meanMargin": -24.9,
+        "wins": 181,
+        "losses": 1817,
+        "draws": 2
+      }
+    },
+    "v1-casual": {
+      "beginner": {
+        "scoreRate": 0.4835,
+        "meanMargin": -0.45,
+        "wins": 966,
+        "losses": 1032,
+        "draws": 2
+      },
+      "casual": {
+        "scoreRate": 0.316,
+        "meanMargin": -9.47,
+        "wins": 629,
+        "losses": 1365,
+        "draws": 6
+      },
+      "skilled": {
+        "scoreRate": 0.1558,
+        "meanMargin": -18.01,
+        "wins": 310,
+        "losses": 1687,
+        "draws": 3
+      },
+      "expert": {
+        "scoreRate": 0.1605,
+        "meanMargin": -16.51,
+        "wins": 321,
+        "losses": 1679,
+        "draws": 0
+      },
+      "v1-beginner": {
+        "scoreRate": 0.6385,
+        "meanMargin": 6.78,
+        "wins": 1274,
+        "losses": 720,
+        "draws": 6
+      },
+      "v1-skilled": {
+        "scoreRate": 0.3613,
+        "meanMargin": -6.95,
+        "wins": 721,
+        "losses": 1276,
+        "draws": 3
+      },
+      "v1-expert": {
+        "scoreRate": 0.1845,
+        "meanMargin": -17.28,
+        "wins": 368,
+        "losses": 1630,
+        "draws": 2
+      },
+      "random": {
+        "scoreRate": 0.6485,
+        "meanMargin": 8.09,
+        "wins": 1293,
+        "losses": 699,
+        "draws": 8
+      },
+      "noisy-match": {
+        "scoreRate": 0.1485,
+        "meanMargin": -19.43,
+        "wins": 295,
+        "losses": 1701,
+        "draws": 4
+      }
+    },
+    "v1-skilled": {
+      "beginner": {
+        "scoreRate": 0.5933,
+        "meanMargin": 4.61,
+        "wins": 1185,
+        "losses": 812,
+        "draws": 3
+      },
+      "casual": {
+        "scoreRate": 0.4403,
+        "meanMargin": -3.25,
+        "wins": 878,
+        "losses": 1117,
+        "draws": 5
+      },
+      "skilled": {
+        "scoreRate": 0.2133,
+        "meanMargin": -14.91,
+        "wins": 426,
+        "losses": 1573,
+        "draws": 1
+      },
+      "expert": {
+        "scoreRate": 0.2268,
+        "meanMargin": -11.64,
+        "wins": 453,
+        "losses": 1546,
+        "draws": 1
+      },
+      "v1-beginner": {
+        "scoreRate": 0.7518,
+        "meanMargin": 13.53,
+        "wins": 1501,
+        "losses": 494,
+        "draws": 5
+      },
+      "v1-casual": {
+        "scoreRate": 0.6387,
+        "meanMargin": 6.95,
+        "wins": 1276,
+        "losses": 721,
+        "draws": 3
+      },
+      "v1-expert": {
+        "scoreRate": 0.2457,
+        "meanMargin": -13.15,
+        "wins": 490,
+        "losses": 1507,
+        "draws": 3
+      },
+      "random": {
+        "scoreRate": 0.759,
+        "meanMargin": 14.12,
+        "wins": 1518,
+        "losses": 482,
+        "draws": 0
+      },
+      "noisy-match": {
+        "scoreRate": 0.2087,
+        "meanMargin": -15.75,
+        "wins": 417,
+        "losses": 1582,
+        "draws": 1
+      }
+    },
+    "v1-expert": {
+      "beginner": {
+        "scoreRate": 0.8265,
+        "meanMargin": 19.29,
+        "wins": 1653,
+        "losses": 347,
+        "draws": 0
+      },
+      "casual": {
+        "scoreRate": 0.6613,
+        "meanMargin": 8.74,
+        "wins": 1319,
+        "losses": 674,
+        "draws": 7
+      },
+      "skilled": {
+        "scoreRate": 0.341,
+        "meanMargin": -8.48,
+        "wins": 681,
+        "losses": 1317,
+        "draws": 2
+      },
+      "expert": {
+        "scoreRate": 0.2658,
+        "meanMargin": -11.34,
+        "wins": 529,
+        "losses": 1466,
+        "draws": 5
+      },
+      "v1-beginner": {
+        "scoreRate": 0.8872,
+        "meanMargin": 22.52,
+        "wins": 1774,
+        "losses": 225,
+        "draws": 1
+      },
+      "v1-casual": {
+        "scoreRate": 0.8155,
+        "meanMargin": 17.28,
+        "wins": 1630,
+        "losses": 368,
+        "draws": 2
+      },
+      "v1-skilled": {
+        "scoreRate": 0.7542,
+        "meanMargin": 13.15,
+        "wins": 1507,
+        "losses": 490,
+        "draws": 3
+      },
+      "random": {
+        "scoreRate": 0.891,
+        "meanMargin": 22.62,
+        "wins": 1781,
+        "losses": 217,
+        "draws": 2
+      },
+      "noisy-match": {
+        "scoreRate": 0.4825,
+        "meanMargin": -1.24,
+        "wins": 964,
+        "losses": 1034,
+        "draws": 2
+      }
+    },
+    "random": {
+      "beginner": {
+        "scoreRate": 0.33,
+        "meanMargin": -8.89,
+        "wins": 657,
+        "losses": 1337,
+        "draws": 6
+      },
+      "casual": {
+        "scoreRate": 0.1973,
+        "meanMargin": -16.63,
+        "wins": 393,
+        "losses": 1604,
+        "draws": 3
+      },
+      "skilled": {
+        "scoreRate": 0.0717,
+        "meanMargin": -25.38,
+        "wins": 143,
+        "losses": 1856,
+        "draws": 1
+      },
+      "expert": {
+        "scoreRate": 0.0945,
+        "meanMargin": -22.63,
+        "wins": 188,
+        "losses": 1810,
+        "draws": 2
+      },
+      "v1-beginner": {
+        "scoreRate": 0.5102,
+        "meanMargin": -0.01,
+        "wins": 1017,
+        "losses": 976,
+        "draws": 7
+      },
+      "v1-casual": {
+        "scoreRate": 0.3515,
+        "meanMargin": -8.09,
+        "wins": 699,
+        "losses": 1293,
+        "draws": 8
+      },
+      "v1-skilled": {
+        "scoreRate": 0.241,
+        "meanMargin": -14.12,
+        "wins": 482,
+        "losses": 1518,
+        "draws": 0
+      },
+      "v1-expert": {
+        "scoreRate": 0.109,
+        "meanMargin": -22.62,
+        "wins": 217,
+        "losses": 1781,
+        "draws": 2
+      },
+      "noisy-match": {
+        "scoreRate": 0.0855,
+        "meanMargin": -25.07,
+        "wins": 171,
+        "losses": 1829,
+        "draws": 0
+      }
+    },
+    "noisy-match": {
+      "beginner": {
+        "scoreRate": 0.889,
+        "meanMargin": 25.96,
+        "wins": 1775,
+        "losses": 219,
+        "draws": 6
+      },
+      "casual": {
+        "scoreRate": 0.6943,
+        "meanMargin": 12.32,
+        "wins": 1375,
+        "losses": 598,
+        "draws": 27
+      },
+      "skilled": {
+        "scoreRate": 0.3512,
+        "meanMargin": -9.57,
+        "wins": 623,
+        "losses": 1218,
+        "draws": 159
+      },
+      "expert": {
+        "scoreRate": 0.2398,
+        "meanMargin": -13.92,
+        "wins": 431,
+        "losses": 1472,
+        "draws": 97
+      },
+      "v1-beginner": {
+        "scoreRate": 0.909,
+        "meanMargin": 24.9,
+        "wins": 1817,
+        "losses": 181,
+        "draws": 2
+      },
+      "v1-casual": {
+        "scoreRate": 0.8515,
+        "meanMargin": 19.43,
+        "wins": 1701,
+        "losses": 295,
+        "draws": 4
+      },
+      "v1-skilled": {
+        "scoreRate": 0.7913,
+        "meanMargin": 15.75,
+        "wins": 1582,
+        "losses": 417,
+        "draws": 1
+      },
+      "v1-expert": {
+        "scoreRate": 0.5175,
+        "meanMargin": 1.24,
+        "wins": 1034,
+        "losses": 964,
+        "draws": 2
+      },
+      "random": {
+        "scoreRate": 0.9145,
+        "meanMargin": 25.07,
+        "wins": 1829,
+        "losses": 171,
+        "draws": 0
+      }
+    }
+  }
+}

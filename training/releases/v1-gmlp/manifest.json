@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-12T19:36:00.591730+00:00",
+  "actionSize": 13,
+  "calibrated": true,
+  "models": [
+    {
+      "difficulty": "beginner",
+      "label": "Beginner",
+      "file": "beginner-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "3d6167a4aba07cac6d43e0bcb3e0ee132f396f797eaeabd9cab5fb2c19dacb49",
+      "modelVersion": "1.0.0-u5",
+      "trainingRun": "release-v1",
+      "observationVersion": 1,
+      "metrics": {
+        "arenaElo": -158.56,
+        "baselineWinRate": 0.286433,
+        "games": 60000,
+        "parityMaxDifference": 1.1920928955078125e-07
+      }
+    },
+    {
+      "difficulty": "casual",
+      "label": "Casual",
+      "file": "casual-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "b969e5413f565b4160fbe52b7f1796f78e3f4fc41a66227176eed18007932e31",
+      "modelVersion": "1.0.0-u30",
+      "trainingRun": "release-v1",
+      "observationVersion": 1,
+      "metrics": {
+        "arenaElo": -49.7,
+        "baselineWinRate": 0.428967,
+        "games": 60000,
+        "parityMaxDifference": 3.5762786865234375e-07
+      }
+    },
+    {
+      "difficulty": "skilled",
+      "label": "Skilled",
+      "file": "skilled-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "b6109b333c865b8951b6694f77c0bb6c25f3292fef0988aa25effa75d9df3399",
+      "modelVersion": "1.0.0-u40",
+      "trainingRun": "release-v1",
+      "observationVersion": 1,
+      "metrics": {
+        "arenaElo": 39.46,
+        "baselineWinRate": 0.55655,
+        "games": 60000,
+        "parityMaxDifference": 7.152557373046875e-07
+      }
+    },
+    {
+      "difficulty": "expert",
+      "label": "Expert",
+      "file": "expert-v1.gmlp",
+      "observationSize": 56,
+      "sha256": "b5f2d9f4dab3b832188b4c8d1c1eb46ba00e440297ff4fc747857c5d1fc4bb2d",
+      "modelVersion": "1.0.0-u160",
+      "trainingRun": "release-v1",
+      "observationVersion": 1,
+      "metrics": {
+        "arenaElo": 179.27,
+        "baselineWinRate": 0.7373,
+        "games": 60000,
+        "parityMaxDifference": 2.86102294921875e-06
+      }
+    }
+  ]
+}

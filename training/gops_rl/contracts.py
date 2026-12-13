@@ -28,6 +28,8 @@ OBSERVATION_FIXTURE = FIXTURES / "observation-v2.json"
 MLP_FIXTURE = FIXTURES / "mlp-parity.json"
 SEARCH_FIXTURE = FIXTURES / "search-parity.json"
 ENDGAME_FIXTURE = FIXTURES / "endgame-parity.json"
+TIER_FIXTURE = FIXTURES / "tier-parity.json"
+TIER_MODELS = CONTRACTS.parent / "web" / "public" / "models"
 RELEASES = CONTRACTS.parent / "training" / "releases"
 SEARCH_CHECKPOINT = RELEASES / "value-deck13-i120.pt"
 SEARCH_MODEL = RELEASES / "value-deck13-i120.gmlp"
@@ -245,9 +247,95 @@ def endgame_fixture() -> dict[str, Any]:
     }
 
 
+# Opponents of the Expert in the tier fixture, one game each: they push its budget and its opponent
+# model in different directions (a prize matcher it reads at once, noise, a strong policy).
+TIER_EXPERT_OPPONENTS = ("match-prize", "noisy-match", "random", "skilled")
+
+
+def tier_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
+    """The shipped tiers (plan 2.3), as the browser must play them.
+
+    - ``positions``: 40 positions from seeded random games (seat 0, about a quarter forced ties),
+      with the bid distributions of the Beginner persona and the Casual and Skilled policies.
+    - ``expert``: whole games of the Expert in seat 0 against several opponents. Every round
+      records the Expert's observation, the risk budget it used and its strategy. The Expert is
+      stateful, so the web test replays each game in order with a fresh engine.
+    """
+    from .agents import HEURISTICS
+    from .export import _sha256
+    from .search import sample_bids
+    from .tiers import load_tier
+
+    manifest = json.loads((models_dir / "manifest.json").read_text(encoding="utf-8"))
+    entries = {entry["difficulty"]: entry for entry in manifest["models"]}
+    tiers = {name: load_tier(models_dir / entry["file"], seed=31, name=name) for name, entry in entries.items()}
+
+    positions = []
+    for environment in search_positions(4401, tuple(r for r in range(1, 14) for _ in range(3)) + (13,)):
+        state = environment.view()
+        mask = environment.legal_mask(0)
+        case = {
+            "round": int(state.round_number),
+            "prize": int(state.current_prize[0]),
+            "carried": int(state.carried_pot[0]),
+            "cards": (np.nonzero(mask[0])[0] + 1).tolist(),
+            "observation": [float(value) for value in environment.observe(0, 2)[0]],
+        }
+        for name in ("beginner", "casual", "skilled"):
+            agent = tiers[name]
+            probabilities = agent.action_probabilities(environment.observe(0, agent.observation_version), mask, state, np.zeros(1, dtype=np.int64))
+            case[name] = [float(probabilities[0, card - 1]) for card in case["cards"]]
+        positions.append(case)
+
+    expert = tiers["expert"]
+    opponents = [tiers["skilled"] if name == "skilled" else HEURISTICS[name](17) for name in TIER_EXPERT_OPPONENTS]
+    games = len(opponents)
+    random = np.random.default_rng(5501)
+    environment = VectorGOPSEnvironment()
+    environment.reset(np.asarray(random.integers(1, 2**31, size=games), dtype=np.uint64))
+    rounds: list[list[dict[str, Any]]] = [[] for _ in range(games)]
+    for _ in range(13):
+        state = environment.view()
+        observation = environment.observe(0, expert.observation_version)
+        mask = environment.legal_mask(0)
+        probabilities, values = expert.solve(observation, mask, state, np.zeros(games, dtype=np.int64))
+        budgets = expert._budget.copy()
+        bids = sample_bids(probabilities, mask, random)
+        answers = np.empty(games, dtype=np.int64)
+        for game, opponent in enumerate(opponents):
+            version = getattr(opponent, "observation_version", 1)
+            answers[game] = opponent.choose_batch(environment.observe(1, version), environment.legal_mask(1), state, np.ones(games, dtype=np.int64))[game]
+        for game in range(games):
+            cards = (np.nonzero(mask[game])[0] + 1).tolist()
+            rounds[game].append({
+                "round": int(state.round_number),
+                "observation": [float(value) for value in observation[game]],
+                "cards": cards,
+                "budget": float(budgets[game]),
+                "value": float(values[game]),
+                "strategy": [float(probabilities[game, card - 1]) for card in cards],
+                "bid": int(bids[game]),
+                "rivalBid": int(answers[game]),
+            })
+        environment.step(bids, answers)
+
+    return {
+        "schemaVersion": 1,
+        "description": "The shipped tiers (training/gops_rl/tiers.py): persona and policy distributions, and Expert games replayed round by round; the bot is seat 0.",
+        "files": {name: {"file": entries[name]["file"], "sha256": _sha256(models_dir / entries[name]["file"])} for name in entries},
+        "distributionTolerance": 1e-6,
+        "strategyTolerance": 1e-3,
+        "budgetTolerance": 1e-4,
+        "positions": positions,
+        "expert": [{"opponent": name, "rounds": rounds[game]} for game, name in enumerate(TIER_EXPERT_OPPONENTS)],
+    }
+
+
 def write_fixtures() -> Path:
     OBSERVATION_FIXTURE.write_text(json.dumps(observation_fixture(), indent=1) + "\n", encoding="utf-8")
     MLP_FIXTURE.write_text(json.dumps(mlp_fixture(), indent=1) + "\n", encoding="utf-8")
     SEARCH_FIXTURE.write_text(json.dumps(search_fixture()) + "\n", encoding="utf-8")
     ENDGAME_FIXTURE.write_text(json.dumps(endgame_fixture()) + "\n", encoding="utf-8")
+    if (TIER_MODELS / "manifest.json").exists():
+        TIER_FIXTURE.write_text(json.dumps(tier_fixture()) + "\n", encoding="utf-8")
     return OBSERVATION_FIXTURE

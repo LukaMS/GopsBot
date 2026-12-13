@@ -63,6 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     league_parser.add_argument("--seed", type=int, default=9182)
     league_parser.add_argument("--deck-size", type=int, default=13)
     league_parser.add_argument("--bootstrap", type=int, default=200, help="Bootstrap samples for rating intervals")
+    league_parser.add_argument("--workers", type=int, default=1, help="Play pairs in this many processes (same results as 1)")
     league_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
     league_parser.add_argument("--output", type=Path, default=Path("training/reports/league"))
 
@@ -124,6 +125,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--endgame-cards", type=int, default=5, help="Solve the rest of the game exactly from this many cards per hand (0 = never, at most 6)"
     )
 
+    tiers_parser = commands.add_parser(
+        "export-tiers",
+        help="Write the four browser tiers (persona, policy and Expert files) and manifest.json from a tier config (plan 2.3)",
+    )
+    tiers_parser.add_argument("--config", type=Path, default=Path("training/configs/tiers-v2.json"))
+    tiers_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
+
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
@@ -153,6 +161,7 @@ def _run_league_command(args: argparse.Namespace) -> Path:
         args.deck_size,
         args.bootstrap,
         progress=lambda line: print(line, flush=True),
+        workers=args.workers,
     )
 
 
@@ -226,6 +235,10 @@ def main() -> None:
         from .search import export_search_model
 
         result = json.dumps(export_search_model(args.checkpoint, args.output, args.endgame_cards), indent=2)
+    elif args.command == "export-tiers":
+        from .tiers import export_tiers
+
+        result = export_tiers(args.config, args.output)
     elif args.command == "write-fixtures":
         result = write_fixtures()
     elif args.command == "bench-env":

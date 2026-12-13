@@ -34,8 +34,8 @@ describe('pure-TS MLP', () => {
   })
 })
 
-describe('shipped release models', () => {
-  const directory = resolve(__dirname, '../../public/models')
+describe('v1 release models (shipped until plan 2.3, kept in training/releases/v1-gmlp)', () => {
+  const directory = resolve(__dirname, '../../../training/releases/v1-gmlp')
   const manifest = JSON.parse(readFileSync(resolve(directory, 'manifest.json'), 'utf-8')) as ModelManifest
 
   it('lists four tiers whose files match their checksums, widths and versions', () => {

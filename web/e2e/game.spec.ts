@@ -9,7 +9,7 @@ test('a player can enter the table and complete a full match', async ({ page }) 
   await expect(page.getByRole('heading', { name: /nothing left to chance/i })).toBeVisible()
   await page.getByRole('button', { name: /Beginner Still learning/i }).click()
   await page.getByRole('button', { name: 'Play Beginner' }).click()
-  // A cold CI runner can take a while to compile the WASM runtime; surface a load error if one appears.
+  // Surface a load error if one appears instead of timing out silently.
   try {
     await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
   } catch (cause) {
@@ -49,7 +49,7 @@ test('a player can enter the table and complete a full match', async ({ page }) 
     if (round === 12) {
       const latency = await page.locator('main.game-shell').getAttribute('data-last-inference-ms')
       expect(Number(latency)).toBeLessThan(100)
-      await expect(page.locator('main.game-shell')).toHaveAttribute('data-bot-engine', 'policy')
+      await expect(page.locator('main.game-shell')).toHaveAttribute('data-bot-engine', 'persona')
     }
   }
   await expect(page.getByText(/Match complete/)).toBeVisible({ timeout: 10000 })

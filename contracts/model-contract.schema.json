@@ -14,10 +14,11 @@
       "maxItems": 4,
       "items": {
         "type": "object",
-        "required": ["difficulty", "file", "sha256", "modelVersion", "trainingRun", "observationVersion", "observationSize", "metrics"],
+        "required": ["difficulty", "file", "sha256", "modelVersion", "trainingRun", "observationVersion", "observationSize"],
         "properties": {
           "difficulty": { "enum": ["beginner", "casual", "skilled", "expert"] },
-          "file": { "type": "string", "pattern": "\\.gmlp$" },
+          "engine": { "enum": ["persona", "policy", "search", "exploit"] },
+          "file": { "type": "string", "pattern": "\\.(gmlp|json)$" },
           "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
           "observationVersion": { "enum": [1, 2] },
           "observationSize": { "enum": [56, 60] }

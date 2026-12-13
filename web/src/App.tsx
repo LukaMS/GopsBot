@@ -85,7 +85,7 @@ const DIFFICULTIES: ReadonlyArray<{
   { id: 'beginner', number: '01', label: 'Beginner', detail: 'Still learning when to hold back.', accent: 'Open table' },
   { id: 'casual', number: '02', label: 'Casual', detail: 'A thoughtful opponent for relaxed games.', accent: 'House favourite' },
   { id: 'skilled', number: '03', label: 'Skilled', detail: 'Tracks the deck and protects leverage.', accent: 'Sharp play' },
-  { id: 'expert', number: '04', label: 'Expert', detail: 'The strongest policy from the self-play league.', accent: 'No mercy' },
+  { id: 'expert', number: '04', label: 'Expert', detail: 'Searches every bid and punishes your habits.', accent: 'No mercy' },
 ]
 
 function difficultyLabel(difficulty: Difficulty): string {
@@ -648,7 +648,7 @@ export function App() {
       <section className="difficulty-section" aria-labelledby="difficulty-title">
         <div className="section-heading">
           <div><p className="eyebrow">Choose your rival</p><h2 id="difficulty-title">How sharp should the table be?</h2></div>
-          <p>Each level is a distinct policy captured and tested during self-play training.</p>
+          <p>Each level plays its own style, and each one beats the level below it in head-to-head testing.</p>
         </div>
         <div className="difficulty-grid">
           {DIFFICULTIES.map((item) => (

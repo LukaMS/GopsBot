@@ -29,6 +29,40 @@ export interface SearchHeader {
    * win/loss outcomes are settled by the margin.
    */
   readonly endgame?: { readonly cards: number; readonly tiebreak: number }
+  /** Plan 2.3: the Expert exploits weak play on top of the search (`exploit.ts`). */
+  readonly exploit?: ExploitHeader
+  /** The 13 round-1 payoff matrices (row p - 1 for prize p; own bids x rival bids), which the Expert needs to exploit from the first bid. */
+  readonly openingMatrices?: readonly (readonly (readonly number[])[])[]
+}
+
+/** One way the opponent model thinks the rival might bid (`Hypothesis` in `training/gops_rl/exploit.py`). */
+export interface Hypothesis {
+  readonly kind: 'value' | 'rank' | 'uniform' | 'equilibrium'
+  readonly prior: number
+  readonly prizeWeight: number
+  readonly carryWeight: number
+  readonly offset: number
+  readonly noise: number
+}
+
+/** Settings of the Expert's safe exploitation (plan 2.6). */
+export interface ExploitHeader {
+  /** The weight p of the restricted Nash response: 0 is the equilibrium, 1 the best response to the model. */
+  readonly exploitation: number
+  /** The risk budget each match starts with, in win/loss value; null means no limit. */
+  readonly safety: number | null
+  /** Fractions of `exploitation` tried in turn, most exploiting first. */
+  readonly levels: readonly number[]
+  /** Every hypothesis predicts a uniformly random card with this probability. */
+  readonly lapse: number
+  readonly hypotheses: readonly Hypothesis[]
+}
+
+/** The `play` block of a policy model: sample at `temperature`, mixed with a persona (`tiers.ts`). */
+export interface PlayHeader {
+  readonly temperature: number
+  readonly persona?: { readonly noise: number; readonly carryWeight: number; readonly waste: number; readonly wasteCards: number }
+  readonly personaWeight?: number
 }
 
 export interface MlpHeader {
@@ -41,6 +75,7 @@ export interface MlpHeader {
   readonly hiddenLayers: number
   readonly layerNormEps: number
   readonly search?: SearchHeader
+  readonly play?: PlayHeader
 }
 
 export interface MlpOutput {

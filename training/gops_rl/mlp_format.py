@@ -10,7 +10,7 @@ Layout (all integers little-endian)::
 The header carries ``formatVersion``, ``architecture`` (``tanh`` or ``relu-layernorm``),
 ``observationSize``, ``observationVersion``, ``actionSize``, ``hiddenSize``, ``hiddenLayers`` and
 ``layerNormEps``, and optionally ``search`` for a value network played by depth-1 search
-(``search.export_search_model``). The weights follow in a fixed order, each tensor row-major in PyTorch's layout
+(``search.export_search_model``), or ``play`` for a policy tier's sampling settings (``tiers.py``). The weights follow in a fixed order, each tensor row-major in PyTorch's layout
 (``Linear.weight`` is ``(out, in)``): for every hidden layer its weight and bias (plus the
 LayerNorm gain and bias for ``relu-layernorm``), then the policy head, then the value head.
 ``web/src/bot/mlp.ts`` reads the same layout.
@@ -78,10 +78,12 @@ def _tensors(model: ActorCritic) -> list[np.ndarray]:
     return [tensor.detach().cpu().numpy().astype("<f4") for tensor in tensors]
 
 
-def encode_gmlp(model: ActorCritic, search: dict | None = None) -> bytes:
+def encode_gmlp(model: ActorCritic, search: dict | None = None, play: dict | None = None) -> bytes:
     """Encode a model. ``search`` marks a value network for depth-1 search (plan 2.1): the browser
     then plays it with matrix-game search instead of sampling the policy head. It holds the
-    ``reward`` the values use and ``openings``, the precomputed round-1 strategy for each prize."""
+    ``reward`` the values use and ``openings``, the precomputed round-1 strategy for each prize.
+    ``play`` sets how a policy network is sampled (plan 2.3, ``tiers.py``): a ``temperature`` and an
+    optional ``persona`` mixed in at ``personaWeight``."""
     header = {
         "formatVersion": FORMAT_VERSION,
         "architecture": model.architecture,
@@ -94,14 +96,16 @@ def encode_gmlp(model: ActorCritic, search: dict | None = None) -> bytes:
     }
     if search is not None:
         header["search"] = search
+    if play is not None:
+        header["play"] = play
     encoded = json.dumps(header, separators=(",", ":")).encode("utf-8")
     encoded += b" " * (-(8 + len(encoded)) % 4)
     body = b"".join(tensor.tobytes() for tensor in _tensors(model))
     return MAGIC + struct.pack("<I", len(encoded)) + encoded + body
 
 
-def write_gmlp(model: ActorCritic, path: Path, search: dict | None = None) -> None:
-    path.write_bytes(encode_gmlp(model, search))
+def write_gmlp(model: ActorCritic, path: Path, search: dict | None = None, play: dict | None = None) -> None:
+    path.write_bytes(encode_gmlp(model, search, play))
 
 
 def decode_gmlp(data: bytes) -> MlpWeights:

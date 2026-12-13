@@ -4,11 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-12)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0, 2.1, 2.2, 2.4, 2.5, 2.6, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0–2.6, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
-- **Next:** **2.3** (persona tiers; Expert = `exploit:` from 2.6, which needs its TS twin), then 2.7 (a faster Python endgame, so the probe gate is affordable) → 1.7.
+- **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
+- **Next:** **2.7** (a faster Python endgame, so the probe gate is affordable) → 1.7 (`release` reproducing `training/configs/tiers-v2.json` with gates).
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 21 commits are ahead of `origin/main`, so the live site still lacks 4.2–4.5. Push only when the user asks.
+- **Not pushed:** 23 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -656,6 +657,45 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Not done here (2.3):** the TS twin. The browser needs the opponent model, the restricted response, the budget, and round-1 matrices. Round 1 is a table lookup today, so ship the 13 opening matrices (13×13 each), not only the strategies. A shared fixture should pin Python and TS together.
 - **Not verified:** play against real people, and whether `noisy-match` resembles them. The probe is a lower bound. Every number is from one seed.
 
+### 2.3 Tiers by play style
+- **What ships** (`web/public/models`, written by `python -m training.gops_rl export-tiers` from `training/configs/tiers-v2.json`):
+
+  | Tier | File | Engine |
+  |---|---|---|
+  | Beginner | `beginner-v2.json` | persona: aims at prize + ½ carry with noise sd 4 and plays the nearest card; half the time it throws away one of its 3 highest cards instead |
+  | Casual | `casual-v2.gmlp` | `ppo-deck13-baseline-u1050` at T = 1.5, mixed 60% with a sloppy persona (sd 3, waste 0.3) |
+  | Skilled | `skilled-v2.gmlp` | the same PPO at T = 1, mixed 60% with a precise prize matcher (sd 0.4, no waste) |
+  | Expert | `expert-v2.gmlp` | the 2.6 Expert: search + 5-card endgame + restricted Nash response under the δ₀ = 0.1 risk budget |
+
+  The v1 files and manifest moved to `training/releases/v1-gmlp/` (`release:training/releases/v1-gmlp` still evaluates them).
+- **Tier files say how to play.** A persona is a small JSON file (`gops-persona`). A policy `.gmlp` has a `play` header (`temperature`, `persona`, `personaWeight`): the distribution is (1 − m)·softmax(logits/T) + m·persona. The Expert `.gmlp` has `search.exploit` (exploitation, safety, levels, lapse, and all 92 hypotheses, so Python stays the single source) and `search.openingMatrices`, the 13 round-1 payoff matrices, so it exploits from the first bid. The manifest gains `engine`, `settings` and `tierConfig` per entry; `metrics` is optional now.
+- **Python:** `training/gops_rl/tiers.py` has `Persona`, `PersonaAgent`, `TierPolicyAgent`, `load_tier` (builds the engine a file describes, rebuilding the torch net from the `.gmlp` for the Expert), and `export_tiers`. The `release:` spec uses `load_tier` for manifests with `engine` and refuses an `@temperature`. The new spec `tier:<file>` loads one file. `ExploitingSearchAgent` takes `levels`. `league --workers N` runs pairs in processes; every pair seeds its own streams, so the records equal a serial run (tested).
+- **Web:** `bot/tiers.ts` (persona and policy distributions, and a normal CDF good to about 1e-15: a positive-term erf series below 2.5, a continued fraction above), `bot/exploit.ts` (`OpponentModel`, `restrictedResponse`, `ExpertEngine`) and `bot/engines.ts` (the worker builds one engine per file from its bytes). `EndgameSolver.payoff` mirrors Python's. `BotEngine` is now `persona | policy | search | exploit`. The Expert follows one match at a time and reads the rival's last bid from the hand shrinking, as in Python: a resumed match or a repeated round starts again from the prior.
+- **Parity** (`contracts/fixtures/tier-parity.json`, from `write-fixtures`): 40 positions with the Beginner, Casual and Skilled distributions, and 4 whole Expert games (against match-prize, noisy-match, random and the Skilled tier) replayed round by round. Worst differences: distributions 9e-8 (float32 logits), Expert strategies 7e-7, budgets 1.6e-7. The budgets in the fixture run from 0.002 to 1.05, so exploitation and the budget check are both exercised.
+- **Calibration.** The gate is read as head to head: each tier scores ≥ 0.703 (150 Elo) against the one below. That's what a player feels, and it's the stricter reading here.
+  - The plan's starting table fails at the top. Expert beats plain PPO only 0.56–0.62 (u350, u825, u1050 and u2000 at T = 1; u350 at T = 1.5 and 2), so no plain PPO Skilled is 150 Elo below it.
+  - Mixing a persona into Skilled lets Expert's opponent model bite. A *sloppy* persona works against Expert (0.72 at 30%), but Casual carries the same persona, so Skilled then beats Casual only 0.50–0.58. A *precise* prize matcher keeps Skilled 0.72–0.76 over Casual, and Expert's edge rises with its weight: 0.62 / 0.69 / 0.73 / 0.74 at 30 / 50 / 60 / 70% (sd 0.6); sd 0.4 at 60% gave 0.736.
+  - Casual: more persona weight widens the Skilled gap but narrows the Beginner gap, so the Beginner wastes more (0.5) to make room.
+  - Scratch scripts, not in the repo; 1,000 deals per seat each.
+- **League** `training/reports/league-tiers-v2/` (4 tiers + 7 heuristics, 3,000 games per seat, 19 min with `--workers 12`):
+
+  | | Beats the tier below | Head-to-head Elo | BT Elo | vs noisy-match | vs random | vs match-prize |
+  |---|---:|---:|---:|---:|---:|---:|
+  | Expert | 0.747 | +188 | +672 | 0.763 | 0.905 | 0.998 |
+  | Skilled | 0.754 | +195 | +461 | 0.653 | 0.923 | 0.756 |
+  | Casual | 0.758 | +199 | +279 | 0.296 | 0.796 | 0.320 |
+  | Beginner | | | +91 | 0.120 | 0.652 | 0.143 |
+
+  Both checks pass under either reading of "Elo" (the Bradley–Terry gaps are +188, +182 and +211).
+- **Against v1** (`training/reports/league-tiers-v2-vs-v1/`, 1,000 games per seat): each new tier beats its v1 namesake: Beginner 0.63, Casual 0.68, Skilled 0.79, Expert 0.73. The new Beginner is level with v1 Casual (0.52).
+- **Browser:** a 2-round check on Casual and Skilled (`policy`) and a full Expert match (`exploit`, no page errors) on desktop and phone (`e2e/tiers.spec.ts`); `game.spec.ts` now expects `persona` for Beginner, and the forfeit test blocks `casual-v2.gmlp`. Expert's slowest decision in the fixture replay was 306 ms in Node, with the league loading the CPU; its cost is the 2.1 search plus a few small LPs. `dist/` is 1.5 MB (the Expert file is 660 KB, 55 KB more than the plain search model for the opening matrices and hypotheses).
+- **Copy:** the Expert blurb and the picker intro claimed "policies captured during self-play training", which is no longer true. They now say "Searches every bid and punishes your habits." and "Each level plays its own style, and each one beats the level below it in head-to-head testing." The rest of the copy is 4.1's.
+- **Tests:** Python 151 (new `test_tiers.py`, 9 tests: persona = noisy-match at zero waste, validation, the mix, net rebuild, export round trip with matching openings, the `tier:` spec, the fixture is current, the shipped Expert equals `exploit:`, and every shipped file matches its manifest hash byte for byte; plus parallel-league and engine-release tests). Web: lint, 89 unit tests (new `tiers.test.ts`, 11), the build, and 22 e2e. Screenshots of the picker at 1366×860 and 390×844.
+- **Gotcha (caught before commit):** `Path.write_text` on Windows writes CRLF, and the manifest hashed those bytes, but Git stores LF, so the deployed `beginner-v2.json` would have failed its integrity check. Tier files are now written with `write_bytes`, and `.gitattributes` marks `web/public/models/*.json` as `-text`. Any new text file that the browser hashes needs the same.
+- **Not verified:** real phones and Safari; whether the gaps feel as big to people as to the bots (noisy-match is the only human proxy); the probe was not rerun (the Expert is 2.6's, probe 0.472). Every number is from one seed.
+- **For 1.7:** `release` can reuse `export_tiers` and `league --workers`. The Expert pairs dominate a league's time (about 5 games/s per process).
+- **For 4.1:** suggested personas: Beginner "throws away high cards", Casual "half sloppy, half sharp", Skilled "mirrors the prize, precisely", Expert "reads you and punishes it".
+
 ## Working notes for future sessions
 
 - **Shell quirk (Bash tool on this machine):** heredocs whose body contains `''` (an empty string literal) fail with "unexpected EOF". Write multi-line patch scripts to the session scratchpad with the Write tool, then run them with `.venv/Scripts/python <script>`.
@@ -675,4 +715,5 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - `.venv/Scripts/python -m pytest training/tests -q` from the repo root;
   - screenshots at 1366×860 and 390×844 for any UI change.
 - Commit after every task, end the message with the `Co-Authored-By` trailer, tick the checkbox in the plan, and add an entry here.
+- **Hashed text files:** anything the browser checks by SHA-256 must be written as bytes with `\n` (Python's `write_text` gives CRLF on Windows) and be `-text` in `.gitattributes`, or the deployed copy won't match its hash.
 - **Pushing deploys the public site.** Commit locally as you go, and push to `origin main` only when the user asks. CI runs the checks, then deploys.

@@ -4,8 +4,9 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 
-// The release value network for depth-1 search (plan 2.1). It isn't a shipped tier yet (2.3 and
-// 1.7 decide that), so this test swaps it in as Expert by rewriting the catalogue in the browser.
+// The release value network for depth-1 search (plan 2.1), without the Expert's exploitation. Plain
+// search isn't a shipped tier (the Expert adds exploitation on top, plan 2.3), so this test swaps it
+// in as Expert by rewriting the catalogue in the browser.
 const searchModel = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../training/releases/value-deck13-i120.gmlp'))
 const searchSha256 = createHash('sha256').update(searchModel).digest('hex')
 

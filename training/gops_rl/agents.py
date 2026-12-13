@@ -187,11 +187,23 @@ class MlpFilePolicyAgent(_ReleasePolicyAgent):
         return self.weights.forward(observations)[0]
 
 
-def release_agents(models_dir: Path, seed: int = 0, temperature: float = 1.0) -> list[_ReleasePolicyAgent]:
-    """Load every tier listed in a web release manifest, in manifest order (.gmlp or .onnx files)."""
+def release_agents(models_dir: Path, seed: int = 0, temperature: float = 1.0) -> list:
+    """Load every tier listed in a web release manifest, in manifest order.
+
+    Entries with an ``engine`` (the plan 2.3 tiers) are built by ``tiers.load_tier`` exactly as the
+    browser plays them, and ``temperature`` must be 1. Older entries are policy networks (.gmlp or
+    .onnx) sampled at ``temperature``.
+    """
     manifest = json.loads((models_dir / "manifest.json").read_text(encoding="utf-8"))
     agents = []
     for index, entry in enumerate(manifest["models"]):
+        if "engine" in entry:
+            from .tiers import load_tier
+
+            if temperature != 1.0:
+                raise ValueError("Engine tiers set their own temperature; drop the '@' suffix")
+            agents.append(load_tier(models_dir / entry["file"], seed + index, entry["difficulty"]))
+            continue
         cls = MlpFilePolicyAgent if entry["file"].endswith(".gmlp") else OnnxPolicyAgent
         agents.append(cls(models_dir / entry["file"], seed + index, temperature, name=entry["difficulty"]))
     return agents

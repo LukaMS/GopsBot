@@ -11,11 +11,9 @@ export interface ModelEntry {
   readonly observationSize: number
   /** Which observation encoding the model reads (see game/observation.ts). */
   readonly observationVersion: number
-  readonly metrics: {
-    readonly arenaElo: number
-    readonly baselineWinRate: number
-    readonly games: number
-  }
+  /** Which engine plays the tier (plan 2.3). Absent in older manifests, whose models are all policies. */
+  readonly engine?: BotEngine
+  readonly metrics?: Readonly<Record<string, number>>
 }
 
 export interface ModelManifest {
@@ -25,8 +23,11 @@ export interface ModelManifest {
   readonly models: readonly ModelEntry[]
 }
 
-/** How the worker picked the bid: by sampling a policy head, or by depth-1 search over a value network. */
-export type BotEngine = 'policy' | 'search'
+/**
+ * How the worker picked the bid: a persona (Beginner), sampling a policy head (Casual, Skilled),
+ * depth-1 search over a value network, or that search exploiting the rival (Expert).
+ */
+export type BotEngine = 'persona' | 'policy' | 'search' | 'exploit'
 
 export type WorkerRequest =
   | { type: 'init'; requestId: number; modelUrl: string; sha256: string }

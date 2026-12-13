@@ -20,6 +20,7 @@ from training.gops_rl.league_eval import (
 )
 
 MODELS = Path(__file__).parents[2] / "web/public/models"
+V1_MODELS = Path(__file__).parents[2] / "training/releases/v1-gmlp"
 
 
 def test_bradley_terry_recovers_known_ratings():
@@ -73,18 +74,32 @@ def test_agent_spec_parsing():
         parse_agent_spec("ckpt", device)
 
 
-@pytest.mark.skipif(not (MODELS / "manifest.json").exists(), reason="release models not present")
-def test_release_spec_loads_every_tier_and_plays_legally():
-    agents = parse_agent_spec("release:" + str(MODELS) + "@0.5", torch.device("cpu"))
+@pytest.mark.skipif(not (V1_MODELS / "manifest.json").exists(), reason="v1 release models not present")
+def test_release_spec_loads_every_v1_tier_and_plays_legally():
+    agents = parse_agent_spec("release:" + str(V1_MODELS) + "@0.5", torch.device("cpu"))
     assert [agent.name for agent in agents] == ["beginner@0.5", "casual@0.5", "skilled@0.5", "expert@0.5"]
     assert all(isinstance(agent, MlpFilePolicyAgent) for agent in agents)
-    greedy = MlpFilePolicyAgent(MODELS / "expert-v1.gmlp", temperature=0)
+    greedy = MlpFilePolicyAgent(V1_MODELS / "expert-v1.gmlp", temperature=0)
     environment = VectorGOPSEnvironment()
     state = environment.reset(np.asarray([42]))
     observation = environment.observe(0)
     mask = environment.legal_mask(0)
     assert 1 <= int(greedy.choose_batch(observation, mask, state, np.zeros(1))[0]) <= 13
     result = play_matchup(agents[0], agents[3], 30, seed=2)
+    assert result.wins + result.losses + result.draws == 30
+
+
+@pytest.mark.skipif(not (MODELS / "manifest.json").exists(), reason="release models not present")
+def test_release_spec_builds_the_engine_tiers():
+    from training.gops_rl.exploit import ExploitingSearchAgent
+    from training.gops_rl.tiers import PersonaAgent, TierPolicyAgent
+
+    agents = parse_agent_spec("release:" + str(MODELS), torch.device("cpu"))
+    assert [agent.name for agent in agents] == ["beginner", "casual", "skilled", "expert"]
+    assert [type(agent) for agent in agents] == [PersonaAgent, TierPolicyAgent, TierPolicyAgent, ExploitingSearchAgent]
+    with pytest.raises(ValueError):
+        parse_agent_spec("release:" + str(MODELS) + "@0.5", torch.device("cpu"))
+    result = play_matchup(agents[0], agents[2], 30, seed=2)
     assert result.wins + result.losses + result.draws == 30
 
 
@@ -128,3 +143,13 @@ def test_vectorized_nearest_breaks_ties_like_the_original_rule():
     assert _nearest(masks, targets, prefer_higher=True).tolist() == [6, 6, 13]
     assert _lowest(masks).tolist() == [4, 4, 1]
     assert _highest(masks).tolist() == [6, 6, 13]
+
+
+def test_parallel_round_robin_matches_serial():
+    from training.gops_rl.league_eval import round_robin
+
+    device = torch.device("cpu")
+    agents = [agent for name in ("random", "noisy-match", "match-prize", "hoarder") for agent in parse_agent_spec(name, device, 4)]
+    serial = round_robin(agents, 40, seed=11, deck_size=7, progress=None)
+    parallel = round_robin(agents, 40, seed=11, deck_size=7, progress=None, workers=2)
+    assert serial == parallel

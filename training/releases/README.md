@@ -42,3 +42,20 @@ Scores are the agent's score rate against each opponent, on the league's deals. 
 Sources: `training/reports/league-value-deck13/`, `league-ppo-deck13/` and `league-search-vs-ppo*/`. The search-vs-PPO rows are head-to-heads, from which the last column comes.
 
 No bot here meets all three targets. Search is the only bot with a winning record against every PPO pick. See the plan's 1.6 entries for the details.
+
+## The browser tiers (plan 2.3)
+
+Since plan 2.3 the four tiers are engines, not checkpoints. `training/configs/tiers-v2.json` describes them, and `python -m training.gops_rl export-tiers` writes them to `web/public/models` (rerun `write-fixtures` afterwards, because `contracts/fixtures/tier-parity.json` names the files by hash):
+
+| Tier | File | Engine | Source |
+|---|---|---|---|
+| Beginner | `beginner-v2.json` | persona: a noisy prize matcher that throws away a high card half the time | no network |
+| Casual | `casual-v2.gmlp` | `ppo-deck13-baseline-u1050` at temperature 1.5, 60% mixed with a sloppy persona | `ppo-deck13-baseline-u1050.pt` |
+| Skilled | `skilled-v2.gmlp` | `ppo-deck13-baseline-u1050` at temperature 1, 60% mixed with a precise prize matcher | `ppo-deck13-baseline-u1050.pt` |
+| Expert | `expert-v2.gmlp` | search + exact endgame + safe exploitation (plan 2.6), with the 13 opening matrices | `value-deck13-i120.pt` |
+
+The league report is `training/reports/league-tiers-v2/`. Evaluate the shipped tiers with `league` (the default `release:web/public/models`) or one file with `--agent tier:<file>`.
+
+## v1 tiers
+
+`v1-gmlp/` holds the four v1 tiers as the browser shipped them from plan 2.4 until 2.3 (the same weights as the ONNX files in `v1-onnx/`), with their manifest. `release:training/releases/v1-gmlp` evaluates them, for example to compare against `training/reports/league-release-v1/`.

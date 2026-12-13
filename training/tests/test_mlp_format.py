@@ -13,7 +13,8 @@ from training.gops_rl.model import ActorCritic
 ROOT = Path(__file__).parents[2]
 FIXTURE = json.loads(MLP_FIXTURE.read_text(encoding="utf-8"))
 V1_ONNX = ROOT / "training/releases/v1-onnx"
-SHIPPED = ROOT / "web/public/models"
+# The v1 tiers as .gmlp files; the browser shipped them until plan 2.3.
+V1_GMLP = ROOT / "training/releases/v1-gmlp"
 
 
 def test_fixture_is_up_to_date():
@@ -58,16 +59,16 @@ def test_malformed_files_are_rejected():
 
 
 @pytest.mark.skipif(not (V1_ONNX / "manifest.json").exists(), reason="v1 ONNX models not present")
-def test_shipped_v1_tiers_match_their_onnx_originals():
+def test_v1_gmlp_tiers_match_their_onnx_originals():
     import onnxruntime as ort
 
-    shipped = json.loads((SHIPPED / "manifest.json").read_text(encoding="utf-8"))
+    shipped = json.loads((V1_GMLP / "manifest.json").read_text(encoding="utf-8"))
     original = json.loads((V1_ONNX / "manifest.json").read_text(encoding="utf-8"))
     observations = np.random.default_rng(1).uniform(0, 1, size=(256, 56)).astype(np.float32)
     for new, old in zip(shipped["models"], original["models"], strict=True):
         assert new["difficulty"] == old["difficulty"] and new["modelVersion"] == old["modelVersion"]
         session = ort.InferenceSession(str(V1_ONNX / old["file"]), providers=["CPUExecutionProvider"])
         logits, values = session.run(["logits", "value"], {"observation": observations})
-        mine = decode_gmlp((SHIPPED / new["file"]).read_bytes()).forward(observations)
+        mine = decode_gmlp((V1_GMLP / new["file"]).read_bytes()).forward(observations)
         assert np.max(np.abs(mine[0] - logits)) < 1e-5
         assert np.max(np.abs(mine[1] - values)) < 1e-5

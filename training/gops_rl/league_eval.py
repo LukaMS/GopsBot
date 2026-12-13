@@ -55,7 +55,8 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
     ``onnx:<path.onnx>``, ``mlp:<path.gmlp>``, ``search:<path.pt>`` (depth-1 matrix-game search over the checkpoint's
     value head), ``search-endgame:<path.pt>`` (the same, with the last 5 rounds solved exactly, as the browser
     plays it), ``exploit:<path.pt>[@p[,safety]]`` (search-endgame playing a restricted Nash response to an opponent
-    model, with exploitation weight ``p`` and a risk budget ``safety``; plan 2.6), or ``release:<models dir>`` (expands to every tier in the manifest).
+    model, with exploitation weight ``p`` and a risk budget ``safety``; plan 2.6), ``tier:<file>`` (a browser tier file,
+    played as the browser plays it; plan 2.3), or ``release:<models dir>`` (expands to every tier in the manifest).
     """
     label: str | None = None
     body = spec.strip()
@@ -112,6 +113,10 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
         elif "@" in spec:
             exploitation = temperature
         return [ExploitingSearchAgent.from_checkpoint(path, device, seed, label, exploitation=exploitation, safety=safety)]
+    if kind == "tier":
+        from .tiers import load_tier
+
+        return [load_tier(path, seed, label or path.stem)]
     if kind == "release":
         agents = release_agents(path, seed, temperature)
         if temperature != 1.0:
@@ -131,45 +136,70 @@ def _stream(*values: int) -> int:
     return int(np.random.SeedSequence([value & 0xFFFFFFFF for value in values]).generate_state(1)[0])
 
 
+def _play_pair(agents: Sequence[Agent], row: int, column: int, games_per_seat: int, seed: int, deck_size: int) -> PairRecord:
+    """Both seats of one pair, on the pair's own deals and random streams (so any order gives the same result)."""
+    deal_seed = _stream(seed, row, column)
+    reseed(agents[row], _stream(seed, row, column, 0))
+    reseed(agents[column], _stream(seed, row, column, 1))
+    first = play_matchup(agents[row], agents[column], games_per_seat, deal_seed, deck_size)
+    reseed(agents[row], _stream(seed, row, column, 2))
+    reseed(agents[column], _stream(seed, row, column, 3))
+    second = play_matchup(agents[column], agents[row], games_per_seat, deal_seed, deck_size)
+    return PairRecord(
+        row=row,
+        column=column,
+        wins=first.wins + second.losses,
+        losses=first.losses + second.wins,
+        draws=first.draws + second.draws,
+        mean_margin=(first.mean_score_difference - second.mean_score_difference) / 2,
+    )
+
+
+def _play_pair_in_worker(task: tuple) -> PairRecord:
+    torch.set_num_threads(1)
+    return _play_pair(*task)
+
+
 def round_robin(
     agents: Sequence[Agent],
     games_per_seat: int,
     seed: int,
     deck_size: int = 13,
     progress: Callable[[str], None] | None = print,
+    workers: int = 1,
 ) -> list[PairRecord]:
-    """Play every unordered pair from both seats on identical deals."""
+    """Play every unordered pair from both seats on identical deals.
+
+    With ``workers`` > 1 the pairs run in separate processes. Every pair seeds its own deals and
+    random streams, so the records are the same as a serial run.
+    """
     names = [agent.name for agent in agents]
     if len(set(names)) != len(names):
         raise ValueError(f"Agent names must be unique: {names}")
-    records: list[PairRecord] = []
-    pair_count = len(agents) * (len(agents) - 1) // 2
+    pairs = [(row, column) for row in range(len(agents)) for column in range(row + 1, len(agents))]
     started = time.perf_counter()
-    for row in range(len(agents)):
-        for column in range(row + 1, len(agents)):
-            deal_seed = _stream(seed, row, column)
-            reseed(agents[row], _stream(seed, row, column, 0))
-            reseed(agents[column], _stream(seed, row, column, 1))
-            first = play_matchup(agents[row], agents[column], games_per_seat, deal_seed, deck_size)
-            reseed(agents[row], _stream(seed, row, column, 2))
-            reseed(agents[column], _stream(seed, row, column, 3))
-            second = play_matchup(agents[column], agents[row], games_per_seat, deal_seed, deck_size)
-            record = PairRecord(
-                row=row,
-                column=column,
-                wins=first.wins + second.losses,
-                losses=first.losses + second.wins,
-                draws=first.draws + second.draws,
-                mean_margin=(first.mean_score_difference - second.mean_score_difference) / 2,
+    records: list[PairRecord] = []
+
+    def report(record: PairRecord) -> None:
+        records.append(record)
+        if progress:
+            elapsed = time.perf_counter() - started
+            progress(
+                f"[{len(records):>3}/{len(pairs)}] {names[record.row]} vs {names[record.column]}: "
+                f"{record.score_rate:.3f} ({record.mean_margin:+.1f} pts)  {elapsed:.0f}s"
             )
-            records.append(record)
-            if progress:
-                elapsed = time.perf_counter() - started
-                progress(
-                    f"[{len(records):>3}/{pair_count}] {names[row]} vs {names[column]}: "
-                    f"{record.score_rate:.3f} ({record.mean_margin:+.1f} pts)  {elapsed:.0f}s"
-                )
-    return records
+
+    if workers <= 1:
+        for row, column in pairs:
+            report(_play_pair(agents, row, column, games_per_seat, seed, deck_size))
+        return records
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_play_pair_in_worker, (agents, row, column, games_per_seat, seed, deck_size)) for row, column in pairs]
+        for future in as_completed(futures):
+            report(future.result())
+    return sorted(records, key=lambda record: (record.row, record.column))
 
 
 # --------------------------------------------------------------------------- ratings
@@ -359,10 +389,11 @@ def run_league(
     deck_size: int = 13,
     bootstrap_samples: int = 200,
     progress: Callable[[str], None] | None = print,
+    workers: int = 1,
 ) -> Path:
     if len(agents) < 2:
         raise ValueError("A league needs at least two agents")
-    records = round_robin(agents, games_per_seat, seed, deck_size, progress)
+    records = round_robin(agents, games_per_seat, seed, deck_size, progress, workers)
     report = build_report(agents, records, games_per_seat, seed, deck_size, bootstrap_samples)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "league.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
