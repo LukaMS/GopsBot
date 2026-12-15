@@ -789,6 +789,12 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Tests:** `src/test/stats.test.ts` (6: empty record, tier split with forfeits, the current streak for each outcome, the best win streak, the last ten, outcome mapping). One e2e test in `flows.spec.ts` seeds five matches and checks the streak, the strip and the tier rows. 105 unit tests, lint, build and 32 e2e (chromium and phone) pass. Screenshots at 1366×860 and 390×844 checked by eye, after the phone fix.
 - **Not verified:** real phones and Safari. The e2e run checks the text, not the layout; the layout was checked in screenshots only.
 
+### Persona copy no longer gives away strategy (2026-12-15, not a plan task)
+
+- **Why:** the user found that the tier lines ("Throws away high cards", "Mirrors the prize, precisely", "Reads you and punishes it") read as instructions for beating each bot.
+- **Change:** `web/src/game/personas.ts` now speaks to temperament and difficulty only. Pip "Still learning the ropes", Juno "Here for a good time", Mara "Cool, steady, hard to rattle", Sable "The house champion", with matching picker sentences. The doc comment says persona copy must never hint at an engine's play. The engines are unchanged.
+- **Checks:** lint, 105 unit tests, build, 32 e2e (chromium and phone) pass. Picker and in-game header checked in screenshots at 1366×860 and 390×844.
+
 ## Working notes for future sessions
 
 - **Shell quirk (Bash tool on this machine):** heredocs whose body contains `''` (an empty string literal) fail with "unexpected EOF". Write multi-line patch scripts to the session scratchpad with the Write tool, then run them with `.venv/Scripts/python <script>`.

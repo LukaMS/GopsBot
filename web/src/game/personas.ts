@@ -1,8 +1,9 @@
 import type { Difficulty } from './engine'
 
 /**
- * Who each tier is, as a person sits across the table (plan 4.1). The styles describe what the
- * engines really do (plan 2.3), so a player can recognise the difference while playing.
+ * Who each tier is, as a person sits across the table (plan 4.1). The copy speaks to temperament
+ * and difficulty only: it must not describe how the engines play (plan 2.3), or it hands the
+ * player a counter-strategy.
  */
 export interface Persona {
   readonly id: Difficulty
@@ -12,7 +13,7 @@ export interface Persona {
   readonly tier: string
   /** The name the rival goes by at the table. */
   readonly name: string
-  /** One line on how it plays. */
+  /** One line of character. Never a hint at the bot's strategy. */
   readonly style: string
   /** A sentence of colour for the picker. */
   readonly detail: string
@@ -26,8 +27,8 @@ export const PERSONAS: readonly Persona[] = [
     number: '01',
     tier: 'Beginner',
     name: 'Pip',
-    style: 'Throws away high cards',
-    detail: 'Aims near the prize, but often wastes a big card on a small one.',
+    style: 'Still learning the ropes',
+    detail: 'A friendly first rival. Wins a few, loses more.',
     accent: '#a9d6a3',
   },
   {
@@ -35,8 +36,8 @@ export const PERSONAS: readonly Persona[] = [
     number: '02',
     tier: 'Casual',
     name: 'Juno',
-    style: 'Half sloppy, half sharp',
-    detail: 'Plays sensible hands, then drifts. Good for relaxed games.',
+    style: 'Here for a good time',
+    detail: 'Plays a fair game without trying too hard. Good for relaxed matches.',
     accent: '#ecc872',
   },
   {
@@ -44,8 +45,8 @@ export const PERSONAS: readonly Persona[] = [
     number: '03',
     tier: 'Skilled',
     name: 'Mara',
-    style: 'Mirrors the prize, precisely',
-    detail: 'Matches each prize closely and rarely wastes a card.',
+    style: 'Cool, steady, hard to rattle',
+    detail: 'A seasoned player who gives little away. Expect a real contest.',
     accent: '#86c8d8',
   },
   {
@@ -53,8 +54,8 @@ export const PERSONAS: readonly Persona[] = [
     number: '04',
     tier: 'Expert',
     name: 'Sable',
-    style: 'Reads you and punishes it',
-    detail: 'Searches every bid and learns your habits, within a safe margin.',
+    style: 'The house champion',
+    detail: 'The strongest rival at the table. Few players leave with a win.',
     accent: '#e8998a',
   },
 ]
