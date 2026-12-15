@@ -143,3 +143,36 @@ test('serves the icons and a small share image at an absolute URL', async ({ pag
   expect(icons).toHaveLength(3)
   for (const icon of icons) expect((await request.get(icon)).ok(), icon).toBe(true)
 })
+
+test('"Finish now" plays out a decided match and records the same winner', async ({ page }) => {
+  // Seed 42 deals 3, 12, 1, 11, 13, 4, 9. Winning the first seven rounds (13..7 against 7, 1..6) gives 53
+  // points with only 38 left in play, so the match is clinched with six rounds still to go.
+  await page.goto('/')
+  await page.evaluate(() => {
+    const bids = [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot])
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
+  })
+  await page.reload()
+  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  if (await closeTutorial.isVisible()) await closeTutorial.click()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await expect(page.getByText('You have clinched it')).toBeVisible()
+
+  const finish = page.getByRole('button', { name: /Finish now/ })
+  await expect(finish).toContainText('6 rounds left')
+  await finish.click()
+
+  await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
+  const humanScore = Number(await page.locator('.final-score strong').first().textContent())
+  expect(humanScore).toBeGreaterThanOrEqual(53)
+  await expect(page.locator('.final-score strong').last()).toHaveText(/^\d+$/)
+  const record = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.player-data.v1') ?? 'null').matches as Array<{ result: string; humanScore: number; botScore: number; forfeit?: boolean }>)
+  expect(record).toHaveLength(1)
+  expect(record[0]).toMatchObject({ result: 'human', humanScore })
+  expect(record[0].humanScore + record[0].botScore).toBeLessThanOrEqual(91)
+  expect(await page.evaluate(() => localStorage.getItem('gops.match-in-progress.v1'))).toBeNull()
+
+  await page.getByRole('button', { name: 'Change difficulty' }).click()
+  await expect(page.locator('.record-grid')).toContainText('Wins1')
+})

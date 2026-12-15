@@ -332,6 +332,9 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 .bid-button { min-width: 180px; min-height: 44px; margin-top: 4px; padding: 0 8px 0 19px; display: flex; justify-content: space-between; align-items: center; border: 0; background: var(--red); color: #fff; font-size: .7rem; font-weight: 800; cursor: pointer; }
 .bid-button span { width: 34px; height: 32px; display: grid; place-items: center; background: rgba(255,255,255,.12); }
 .bid-button:disabled { background: rgba(247,243,233,.12); color: rgba(247,243,233,.4); cursor: not-allowed; }
+.finish-button { margin-top: 8px; min-height: 36px; padding: 6px 4px; border: 0; border-bottom: 1px solid currentColor; background: none; color: var(--felt-soft); font-size: .7rem; font-weight: 750; letter-spacing: .04em; cursor: pointer; }
+.finish-button:hover:not(:disabled) { color: var(--paper); }
+.finish-button:disabled { opacity: .5; cursor: not-allowed; }
 .key-hint { display: none; margin: 10px 0 0; color: var(--felt-soft); font-size: .62rem; }
 .key-hint kbd { padding: 1px 5px; border: 1px solid rgba(247,243,233,.4); border-radius: 4px; font-family: inherit; font-size: .6rem; }
 @media (hover: hover) and (pointer: fine) and (min-width: 921px) { .key-hint { display: block; } }

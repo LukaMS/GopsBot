@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the first open task in §3 of the plan (5.5, then 5.4, 5.1…). 4.1 is done.
+- **Next:** the first open task in §3 of the plan (5.4, then 5.1…). 5.5 is done.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 25 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5. Push only when the user asks.
+- **Not pushed:** 26 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5 and 5.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -747,6 +747,13 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Tests:** `personas.test.ts` (3). The e2e selectors that matched the old blurbs (`/Beginner Still learning/`, `/Casual A thoughtful/`) now use the persona names (`/Beginner Pip/`, `/Casual Juno/`), and the "SELF-PLAY BOT" ready marker is `.bot-zone .rival-name`. 92 unit tests, lint, the build and 22 e2e pass. Python was not touched. Screenshots checked at 1366×860 and 390×844.
 - **Gotcha:** axe flags `aria-label` on a plain span (`aria-prohibited-attr`); give it a role.
 - **Not verified:** real phones and Safari. The names and crests are my choice; change them in `personas.ts` if you want others.
+
+### 5.5 Finish now (2026-12-15)
+- **`finishNow` in `App.tsx`:** once `matchOutlook` says the match is clinched, a "Finish now · N rounds left" link-style button (`.finish-button`) shows under the bid button. It plays the player's lowest card each round against the bot's real engine (`bot.choose`, so the stateful Expert still follows the match), skips the reveals and thinking pauses, records the match, clears the saved match and opens the results. The button is hidden during a reveal and when only one card is left, and disabled while the bot is choosing. A failure keeps the state reached so far (it is saved by the normal effect) and the inline error's "Try again" retries the finish.
+- **Why the winner can't change:** a clinched lead exceeds the points left, and the total is odd, so no sequence of bids flips it. The final score is the real result of those bids, not a shortcut.
+- **Test:** `flows.spec.ts` seeds a saved match (seed 42, the player winning the first seven rounds, 53 points with 38 left), resumes, checks "You have clinched it" and "6 rounds left", finishes, and checks the results page, the stored record (winner `human`, same human score), the cleared saved match and the record count. 92 unit tests, lint, build and 24 e2e (chromium and phone) pass. Python untouched. Screenshots at 1366×860 and 390×844 checked.
+- **Gotcha:** the first seeded bids had the bot tie on 7, which carried a pot and left the match unclinched; use bids that can't tie.
+- **Not verified:** the button against the Expert in a real match, and real phones. The button is deliberately quiet (underlined text); make it louder if people miss it.
 
 ## Working notes for future sessions
 

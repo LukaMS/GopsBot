@@ -351,6 +351,40 @@ export function App() {
     }
   }
 
+  /**
+   * Once the result is decided, play out the remaining rounds without reveals: the player's cards go
+   * lowest first and the bot bids with its normal engine. The clinch guarantees the winner is unchanged.
+   */
+  async function finishNow() {
+    if (!match || thinking || revealing || matchOutlook(match.humanScore, match.botScore) === 'open') return
+    const bot = botRef.current
+    const token = matchTokenRef.current
+    const observationVersion = isObservationVersion(modelEntry?.observationVersion) ? modelEntry.observationVersion : 1
+    let state = match
+    setThinking(true)
+    setError(null)
+    setSelectedBid(null)
+    try {
+      while (state.phase !== 'complete') {
+        const choice = await bot.choose(encodeBotObservation(state, observationVersion), state.remainingBotBids)
+        if (matchTokenRef.current !== token) return
+        setLastInferenceMs(choice.latencyMs)
+        setLastEngine(choice.engine)
+        state = applyBidPair(state, Math.min(...state.remainingHumanBids), choice.rank)
+      }
+      clearMatchInProgress()
+      setPlayerData(recordMatch(state, difficulty, modelEntry?.modelVersion ?? 'unknown'))
+      setMatch(state)
+      setThinking(false)
+      setScreen('results')
+    } catch (caught) {
+      if (matchTokenRef.current !== token) return
+      setMatch(state)
+      setThinking(false)
+      setError(caught instanceof Error ? caught.message : 'The bot could not choose a bid.')
+    }
+  }
+
   /** Start a new match, asking first if that would forfeit a saved one. */
   function requestNewGame() {
     if (resumable) setConfirm('replace')
@@ -406,6 +440,7 @@ export function App() {
     const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping)
     const left = pointsInPlay(shownScores.humanScore, shownScores.botScore)
     const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore)
+    const canFinish = match.phase === 'awaiting_bid' && !revealing && matchOutlook(match.humanScore, match.botScore) !== 'open' && match.remainingHumanBids.length > 1
     const outcome = result?.winner ?? null
     // The pot's earlier tied prizes; during a reveal the round being revealed isn't carried yet.
     const carryStack = carriedPrizes(result ? match.history.slice(0, -1) : match.history)
@@ -553,8 +588,13 @@ export function App() {
                 {thinking ? 'Bid locked…' : selectedBid ? `Play ${label(selectedBid)}` : 'Choose a card'}
                 <span aria-hidden="true">↗</span>
               </button>
+              {canFinish && (
+                <button className="finish-button" type="button" disabled={thinking} onClick={() => void finishNow()}>
+                  Finish now · {match.remainingHumanBids.length} rounds left
+                </button>
+              )}
               <p className="key-hint" aria-hidden="true"><kbd>A</kbd>–<kbd>K</kbd> choose · <kbd>T</kbd> ten · <kbd>Enter</kbd> play · <kbd>Space</kbd> skip reveal</p>
-              {error && <div className="inline-error" role="alert">{error} <button type="button" onClick={playSelectedBid}>Try again</button></div>}
+              {error && <div className="inline-error" role="alert">{error} <button type="button" onClick={selectedBid === null && canFinish ? finishNow : playSelectedBid}>Try again</button></div>}
             </div>
           </section>
         </div>
