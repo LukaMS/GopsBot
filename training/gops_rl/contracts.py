@@ -29,7 +29,10 @@ MLP_FIXTURE = FIXTURES / "mlp-parity.json"
 SEARCH_FIXTURE = FIXTURES / "search-parity.json"
 ENDGAME_FIXTURE = FIXTURES / "endgame-parity.json"
 TIER_FIXTURE = FIXTURES / "tier-parity.json"
+QUICK_FIXTURE = FIXTURES / "quick-games.json"
 TIER_MODELS = CONTRACTS.parent / "web" / "public" / "models"
+# The quick games (plan 6.7): each length's tiers live in their own folder with their own manifest.
+QUICK_DECKS = (9, 7)
 RELEASES = CONTRACTS.parent / "training" / "releases"
 SEARCH_CHECKPOINT = RELEASES / "value-deck13-i120.pt"
 SEARCH_MODEL = RELEASES / "value-deck13-i120.gmlp"
@@ -263,7 +266,6 @@ def tier_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
     """
     from .agents import HEURISTICS
     from .export import _sha256
-    from .search import sample_bids
     from .tiers import load_tier
 
     manifest = json.loads((models_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -287,14 +289,32 @@ def tier_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
             case[name] = [float(probabilities[0, card - 1]) for card in case["cards"]]
         positions.append(case)
 
-    expert = tiers["expert"]
     opponents = [tiers["skilled"] if name == "skilled" else HEURISTICS[name](17) for name in TIER_EXPERT_OPPONENTS]
+    rounds = expert_games(tiers["expert"], opponents, 13, 5501)
+
+    return {
+        "schemaVersion": 1,
+        "description": "The shipped tiers (training/gops_rl/tiers.py): persona and policy distributions, and Expert games replayed round by round; the bot is seat 0.",
+        "files": {name: {"file": entries[name]["file"], "sha256": _sha256(models_dir / entries[name]["file"])} for name in entries},
+        "distributionTolerance": 1e-6,
+        "strategyTolerance": 1e-3,
+        "budgetTolerance": 1e-4,
+        "positions": positions,
+        "expert": [{"opponent": name, "rounds": rounds[game]} for game, name in enumerate(TIER_EXPERT_OPPONENTS)],
+    }
+
+
+def expert_games(expert, opponents: list, deck_size: int, seed: int) -> list[list[dict[str, Any]]]:
+    """Whole games of ``expert`` in seat 0, one against each opponent. Every round records the
+    Expert's observation, the risk budget it used and its strategy, for the web test to replay."""
+    from .search import sample_bids
+
     games = len(opponents)
-    random = np.random.default_rng(5501)
-    environment = VectorGOPSEnvironment()
+    random = np.random.default_rng(seed)
+    environment = VectorGOPSEnvironment(deck_size)
     environment.reset(np.asarray(random.integers(1, 2**31, size=games), dtype=np.uint64))
     rounds: list[list[dict[str, Any]]] = [[] for _ in range(games)]
-    for _ in range(13):
+    for _ in range(deck_size):
         state = environment.view()
         observation = environment.observe(0, expert.observation_version)
         mask = environment.legal_mask(0)
@@ -318,16 +338,82 @@ def tier_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
                 "rivalBid": int(answers[game]),
             })
         environment.step(bids, answers)
+    return rounds
+
+
+# Fixed bids for the quick-game matches: the player plays up the deck, the bot a permutation that
+# ties three rounds (so pots carry) and wins the rest of them back and forth.
+QUICK_MATCHES = {
+    9: {"seed": 42, "humanBids": [1, 2, 3, 4, 5, 6, 7, 8, 9], "botBids": [9, 2, 3, 1, 5, 8, 7, 4, 6]},
+    7: {"seed": 7, "humanBids": [1, 2, 3, 4, 5, 6, 7], "botBids": [7, 2, 1, 4, 3, 6, 5]},
+}
+QUICK_EXPERT_OPPONENTS = ("match-prize", "noisy-match", "random")
+
+
+def quick_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
+    """The quick games (plan 6.7), as the browser must play them.
+
+    - ``matches``: a seeded 9-card and 7-card match with fixed bids: the prize order, the bot's
+      observation (v1 and v2) before every round, and the final result. The web engine and encoder
+      must reproduce them.
+    - ``experts``: for each quick game whose tiers are exported (``models/quick<N>/``), the Expert's
+      file and whole games against three heuristics, replayed round by round as in ``tier_fixture``.
+    """
+    from .agents import HEURISTICS
+    from .environment import shuffled_prizes
+    from .export import _sha256
+    from .tiers import load_tier
+
+    matches = []
+    for deck_size, match in QUICK_MATCHES.items():
+        environment = GOPSEnvironment(deck_size)
+        environment.reset(match["seed"])
+        rounds = []
+        for human_bid, bot_bid in zip(match["humanBids"], match["botBids"], strict=True):
+            rounds.append({
+                "round": environment.state.round_number,
+                "bot": {f"v{version}": [float(value) for value in environment.observe(1, version)] for version in sorted(OBSERVATION_SIZES)},
+            })
+            environment.step(human_bid, bot_bid)
+        state = environment.state
+        human, bot = state.scores
+        matches.append({
+            "deckSize": deck_size,
+            **match,
+            "prizeOrder": shuffled_prizes(match["seed"], deck_size),
+            "rounds": rounds,
+            "expected": {
+                "humanScore": int(human),
+                "botScore": int(bot),
+                "carriedPot": int(state.carried_pot),
+                "winner": "draw" if human == bot else "human" if human > bot else "bot",
+            },
+        })
+
+    experts = []
+    for deck_size in QUICK_DECKS:
+        folder = models_dir / f"quick{deck_size}"
+        if not (folder / "manifest.json").exists():
+            continue
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        entry = next(item for item in manifest["models"] if item["difficulty"] == "expert")
+        expert = load_tier(folder / entry["file"], seed=31, name="expert")
+        opponents = [HEURISTICS[name](17) for name in QUICK_EXPERT_OPPONENTS]
+        rounds = expert_games(expert, opponents, deck_size, 6700 + deck_size)
+        experts.append({
+            "deckSize": deck_size,
+            "file": f"quick{deck_size}/{entry['file']}",
+            "sha256": _sha256(folder / entry["file"]),
+            "games": [{"opponent": name, "rounds": rounds[game]} for game, name in enumerate(QUICK_EXPERT_OPPONENTS)],
+        })
 
     return {
         "schemaVersion": 1,
-        "description": "The shipped tiers (training/gops_rl/tiers.py): persona and policy distributions, and Expert games replayed round by round; the bot is seat 0.",
-        "files": {name: {"file": entries[name]["file"], "sha256": _sha256(models_dir / entries[name]["file"])} for name in entries},
-        "distributionTolerance": 1e-6,
+        "description": "Quick games (plan 6.7): seeded 9- and 7-card matches with the bot's observations, and each quick Expert's games replayed round by round; the Expert is seat 0.",
         "strategyTolerance": 1e-3,
         "budgetTolerance": 1e-4,
-        "positions": positions,
-        "expert": [{"opponent": name, "rounds": rounds[game]} for game, name in enumerate(TIER_EXPERT_OPPONENTS)],
+        "matches": matches,
+        "experts": experts,
     }
 
 
@@ -338,4 +424,5 @@ def write_fixtures() -> Path:
     ENDGAME_FIXTURE.write_text(json.dumps(endgame_fixture()) + "\n", encoding="utf-8")
     if (TIER_MODELS / "manifest.json").exists():
         TIER_FIXTURE.write_text(json.dumps(tier_fixture()) + "\n", encoding="utf-8")
+    QUICK_FIXTURE.write_text(json.dumps(quick_fixture()) + "\n", encoding="utf-8")
     return OBSERVATION_FIXTURE

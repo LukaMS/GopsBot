@@ -286,14 +286,14 @@ def hypothesis_from_json(data: dict):
     return Hypothesis(data["kind"], float(data["prior"]), float(data["prizeWeight"]), float(data["carryWeight"]), float(data["offset"]), float(data["noise"]))
 
 
-def expert_header(agent) -> dict:
-    """The ``search`` header of an Expert model: the search settings, the exploitation settings, and
-    round 1 (the opening strategies, values and payoff matrices) precomputed."""
+def expert_header(agent, deck_size: int = 13) -> dict:
+    """The ``search`` header of an Expert model for ``deck_size``-card deals: the search settings, the
+    exploitation settings, and round 1 (the opening strategies, values and payoff matrices) precomputed."""
     from .search import ENDGAME_TIEBREAK, opening_positions
 
-    observations, masks, state = opening_positions(13, agent.observation_version)
-    cards, matrices = agent.payoff_matrices(observations, state, np.zeros(13, dtype=np.int64))
-    if not np.array_equal(cards, np.tile(np.arange(1, 14), (13, 1))):
+    observations, masks, state = opening_positions(deck_size, agent.observation_version)
+    cards, matrices = agent.payoff_matrices(observations, state, np.zeros(deck_size, dtype=np.int64))
+    if not np.array_equal(cards, np.tile(np.arange(1, deck_size + 1), (deck_size, 1))):
         raise RuntimeError("Unexpected opening hands")
     from .solver import solve_matrix_game
 
@@ -304,7 +304,7 @@ def expert_header(agent) -> dict:
         values.append(float(value))
     header = {
         "reward": agent.reward,
-        "deckSize": 13,
+        "deckSize": deck_size,
         "openings": openings,
         "openingValues": values,
         "openingMatrices": [[[float(x) for x in row] for row in matrix] for matrix in matrices],
@@ -328,13 +328,23 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
     ``{"engine": "policy", "checkpoint": ..., "temperature": T, "persona": {...}, "personaWeight": m}``
     or ``{"engine": "exploit", "checkpoint": ..., "exploitation": p, "safety": s, "endgameCards": 5}``.
     Every file is read back with ``load_tier`` and checked against the agent it came from.
+
+    A quick game's config (plan 6.7) adds ``"deckSize"`` (9 or 7) and ``"version"`` (the file name
+    suffix). Its Expert checkpoint must have been trained on that deck; policy networks exist only for
+    13 cards. Its manifest says ``"deckSize"``; the full game's manifest leaves it out.
     """
     from datetime import datetime, timezone
 
     from .exploit import ExploitingSearchAgent
     from .export import _export_checkpoint, _sha256
+    from .search import checkpoint_deck_size
 
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    deck_size = int(config.get("deckSize", 13))
+    if not 2 <= deck_size <= 13:
+        raise ValueError("deckSize must be between 2 and 13")
+    version = str(config.get("version", version))
+    deck_suffix = "" if deck_size == 13 else f"-deck{deck_size}"
     output_dir.mkdir(parents=True, exist_ok=True)
     entries = []
     for difficulty in TIER_ORDER:
@@ -348,6 +358,8 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
             observation_version, parity, source = 2, 0.0, "persona"
             settings = persona.to_json()
         elif engine == "policy":
+            if deck_size != 13:
+                raise ValueError("Policy tiers exist only for the 13-card game")
             file = output_dir / f"{difficulty}-{version}.gmlp"
             persona = Persona.from_json(tier["persona"]) if "persona" in tier else None
             agent = TierPolicyAgent.from_checkpoint(
@@ -357,6 +369,9 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
             parity, _, observation_version = _export_checkpoint(Path(tier["checkpoint"]), file, play=settings)
             source = Path(tier["checkpoint"]).stem
         elif engine == "exploit":
+            trained = checkpoint_deck_size(Path(tier["checkpoint"]))
+            if trained != deck_size:
+                raise ValueError(f"{tier['checkpoint']} was trained on {trained} cards, not {deck_size}")
             file = output_dir / f"{difficulty}-{version}.gmlp"
             agent = ExploitingSearchAgent.from_checkpoint(
                 Path(tier["checkpoint"]),
@@ -365,7 +380,7 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
                 exploitation=float(tier["exploitation"]),
                 safety=None if tier.get("safety") is None else float(tier["safety"]),
             )
-            parity, _, observation_version = _export_checkpoint(Path(tier["checkpoint"]), file, search=expert_header(agent))
+            parity, _, observation_version = _export_checkpoint(Path(tier["checkpoint"]), file, search=expert_header(agent, deck_size))
             source = Path(tier["checkpoint"]).stem
             settings = {"exploitation": agent.exploitation, "safety": agent.safety, "endgameCards": agent.endgame_cards}
         else:
@@ -379,7 +394,7 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
                 "observationSize": 60 if observation_version == 2 else 56,
                 "observationVersion": observation_version,
                 "sha256": _sha256(file),
-                "modelVersion": f"2.0.0-{difficulty}",
+                "modelVersion": f"2.0.0-{difficulty}{deck_suffix}",
                 "trainingRun": source,
                 "settings": settings,
                 "metrics": {"parityMaxDifference": parity},
@@ -389,6 +404,7 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
         "schemaVersion": 1,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "actionSize": 13,
+        **({"deckSize": deck_size} if deck_size != 13 else {}),
         "tierConfig": Path(config_path).as_posix(),
         "models": entries,
     }

@@ -1,0 +1,11 @@
+{
+  "description": "Plan 6.7 quick game, 9 cards. Personas calibrated on 7 and 9 cards (docs/PROGRESS.md, 6.7); league report in training/reports/league-quick9/. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-quick9.json --output web/public/models/quick9",
+  "deckSize": 9,
+  "version": "q9",
+  "tiers": {
+    "beginner": {"engine": "persona", "persona": {"noise": 4.0, "carryWeight": 0.5, "waste": 0.6, "wasteCards": 3}},
+    "casual": {"engine": "persona", "persona": {"noise": 2.0, "carryWeight": 0.5, "waste": 0.1, "wasteCards": 2}},
+    "skilled": {"engine": "persona", "persona": {"noise": 0.25, "carryWeight": 0.5, "waste": 0.0, "wasteCards": 2}},
+    "expert": {"engine": "exploit", "checkpoint": "training/releases/value-deck9-i90.pt", "exploitation": 1.0, "safety": 0.1, "endgameCards": 5}
+  }
+}

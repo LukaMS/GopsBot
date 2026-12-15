@@ -117,3 +117,14 @@ test('meets WCAG AA with Echo selected and the habits card showing', async ({ pa
   await page.getByTestId('habits').getByText('Show as a table').click()
   await expectNoViolations(page)
 })
+
+test('meets WCAG AA with a quick game chosen and at a 7-card table (plan 6.7)', async ({ page }) => {
+  await page.goto('/')
+  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  if (await closeTutorial.isVisible()) await closeTutorial.click()
+  await page.getByRole('button', { name: /^Sprint 7 cards/ }).click()
+  await expectNoViolations(page)
+  await page.getByRole('button', { name: /^Play .* · 7 cards/ }).click()
+  await expect(page.locator('main.game-shell')).toHaveAttribute('data-deck-size', '7', { timeout: 30000 })
+  await expectNoViolations(page)
+})

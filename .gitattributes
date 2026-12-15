@@ -4,3 +4,4 @@
 
 # Browser tier files are hashed in the manifest, so Git must store and check them out byte for byte.
 web/public/models/*.json -text
+web/public/models/**/*.json -text

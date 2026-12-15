@@ -9,18 +9,24 @@
  *
  * Echo (plan 6.5) is the Expert's file played by `AdaptiveEngine`, which also learns from the
  * player's earlier matches (`adaptive.ts`).
+ *
+ * Every engine plays one deal length, given when it is built: the manifest's `deckSize` (13, or a
+ * quick game's 9 or 7, plan 6.7). A search file must have been trained for that length; policy
+ * networks exist only for 13 cards.
  */
 import type { Rank } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import { PlayerProfile } from './adaptive'
 import { ExpertEngine } from './exploit'
 import { Mlp, parseMlp } from './mlp'
-import { positionFromObservation, sampleStrategy, searchStrategy } from './search'
+import { modelDeckSize, positionFromObservation, sampleStrategy, searchStrategy } from './search'
 import { parsePersonaFile, personaDistribution, playDistribution, type Persona } from './tiers'
 import type { BotEngine, EngineVariant } from './types'
 
 export interface TierEngine {
   readonly kind: BotEngine
+  /** Cards in the deals this engine plays. */
+  readonly deckSize: number
   /** The value network of a search engine, which the coach (`analysis.ts`) reads too. */
   readonly searchModel?: Mlp
   /** Pick a bid. `legalRanks` must be the bot's hand. Stateful engines expect every round of a match in order. */
@@ -33,8 +39,8 @@ function checkSize(mlp: Mlp, observation: ArrayLike<number>): void {
   if (observation.length !== mlp.observationSize) throw new Error(`The model expects ${mlp.observationSize} inputs but got ${observation.length}.`)
 }
 
-function checkHand(observation: ArrayLike<number>, legalRanks: readonly Rank[]) {
-  const position = positionFromObservation(observation)
+function checkHand(observation: ArrayLike<number>, legalRanks: readonly Rank[], deckSize: number) {
+  const position = positionFromObservation(observation, deckSize)
   const legal = new Set(legalRanks)
   if (legal.size !== position.own.length || position.own.some((card) => !legal.has(card))) {
     throw new Error('The legal bids do not match the bot hand in the observation.')
@@ -44,10 +50,10 @@ function checkHand(observation: ArrayLike<number>, legalRanks: readonly Rank[]) 
 
 class PersonaEngine implements TierEngine {
   readonly kind = 'persona'
-  constructor(private readonly persona: Persona) {}
+  constructor(private readonly persona: Persona, readonly deckSize: number) {}
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
-    const position = checkHand(observation, legalRanks)
+    const position = checkHand(observation, legalRanks, this.deckSize)
     const cards = [...position.own].sort((a, b) => a - b)
     return sampleStrategy(cards, personaDistribution(this.persona, cards, position.prize, position.carried), random)
   }
@@ -55,11 +61,12 @@ class PersonaEngine implements TierEngine {
 
 class PolicyEngine implements TierEngine {
   readonly kind = 'policy'
+  readonly deckSize = 13
   constructor(private readonly mlp: Mlp) {}
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
     checkSize(this.mlp, observation)
-    const position = checkHand(observation, legalRanks)
+    const position = checkHand(observation, legalRanks, this.deckSize)
     const cards = [...position.own].sort((a, b) => a - b)
     const { logits } = this.mlp.forward(observation)
     if (logits.length !== 13) throw new Error('The model returned an invalid action vector.')
@@ -69,7 +76,10 @@ class PolicyEngine implements TierEngine {
 
 class SearchEngine implements TierEngine {
   readonly kind = 'search'
-  constructor(private readonly mlp: Mlp) {}
+  readonly deckSize: number
+  constructor(private readonly mlp: Mlp) {
+    this.deckSize = modelDeckSize(mlp)
+  }
 
   get searchModel(): Mlp {
     return this.mlp
@@ -77,16 +87,18 @@ class SearchEngine implements TierEngine {
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
     checkSize(this.mlp, observation)
-    const { cards, strategy } = searchStrategy(this.mlp, checkHand(observation, legalRanks))
+    const { cards, strategy } = searchStrategy(this.mlp, checkHand(observation, legalRanks, this.deckSize))
     return sampleStrategy(cards, strategy, random)
   }
 }
 
 class ExploitEngine implements TierEngine {
   readonly kind = 'exploit'
+  readonly deckSize: number
   private readonly expert: ExpertEngine
   constructor(private readonly mlp: Mlp) {
     this.expert = new ExpertEngine(mlp)
+    this.deckSize = modelDeckSize(mlp)
   }
 
   get searchModel(): Mlp {
@@ -95,7 +107,7 @@ class ExploitEngine implements TierEngine {
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
     checkSize(this.mlp, observation)
-    const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks))
+    const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
     return sampleStrategy(cards, strategy, random)
   }
 }
@@ -103,6 +115,8 @@ class ExploitEngine implements TierEngine {
 /** Echo: the Expert's engine, starting each match from what the player's history says about them. */
 export class AdaptiveEngine implements TierEngine {
   readonly kind = 'adaptive'
+  /** Echo learns from full games and plays only those. */
+  readonly deckSize = 13
   private readonly expert: ExpertEngine
   private profile: PlayerProfile | null = null
 
@@ -123,7 +137,7 @@ export class AdaptiveEngine implements TierEngine {
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
     checkSize(this.mlp, observation)
-    const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks))
+    const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
     return sampleStrategy(cards, strategy, random)
   }
 }
@@ -136,14 +150,24 @@ export function engineForModel(mlp: Mlp): TierEngine {
   return new PolicyEngine(mlp)
 }
 
-/** Build the engine a downloaded tier file describes. With `variant` 'adaptive' the file must be an Expert's. */
-export function createEngine(data: ArrayBuffer, variant?: EngineVariant): TierEngine {
+/**
+ * Build the engine a downloaded tier file describes, for deals of `deckSize` cards (the manifest's).
+ * With `variant` 'adaptive' the file must be a 13-card Expert's.
+ */
+export function createEngine(data: ArrayBuffer, variant?: EngineVariant, deckSize = 13): TierEngine {
   const bytes = new Uint8Array(data)
+  const isMlp = bytes.length >= 4 && GMLP_MAGIC.every((value, index) => bytes[index] === value)
+  let engine: TierEngine
   if (variant === 'adaptive') {
-    const mlp = bytes.length >= 4 && GMLP_MAGIC.every((value, index) => bytes[index] === value) ? parseMlp(data) : null
+    const mlp = isMlp ? parseMlp(data) : null
     if (!mlp?.header.search?.exploit) throw new Error('The adaptive rival needs an Expert model.')
-    return new AdaptiveEngine(mlp)
+    if (modelDeckSize(mlp) !== 13) throw new Error('The adaptive rival plays full games only.')
+    engine = new AdaptiveEngine(mlp)
+  } else if (isMlp) {
+    engine = engineForModel(parseMlp(data))
+  } else {
+    engine = new PersonaEngine(parsePersonaFile(new TextDecoder().decode(bytes)), deckSize)
   }
-  if (bytes.length >= 4 && GMLP_MAGIC.every((value, index) => bytes[index] === value)) return engineForModel(parseMlp(data))
-  return new PersonaEngine(parsePersonaFile(new TextDecoder().decode(bytes)))
+  if (engine.deckSize !== deckSize) throw new Error(`This model plays ${engine.deckSize}-card games, not ${deckSize}.`)
+  return engine
 }

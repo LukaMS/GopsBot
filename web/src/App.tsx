@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PositionAnalysis } from './bot/analysis'
-import { loadManifest, modelFor } from './bot/catalogue'
+import { loadManifest, modelFor, modelsFolder } from './bot/catalogue'
 import { BotClient } from './bot/client'
 import type { BotEngine, ModelEntry } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
@@ -28,12 +28,14 @@ import { HabitsCard } from './components/HabitsCard'
 import { achievementStatus } from './game/achievements'
 import { estimateRating } from './game/rating'
 import { recordStats } from './game/stats'
-import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
+import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, startMatch, totalPoints, type DeckSize, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { rankFromKey } from './game/keys'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
 import {
   clearMatchInProgress,
   clearPlayerData,
+  fullGames,
+  isFullGame,
   loadMatchInProgress,
   loadPlayerData,
   markCoachSeen,
@@ -41,6 +43,7 @@ import {
   recordDaily,
   recordForfeit,
   recordMatch,
+  saveDeckPreference,
   saveMatchInProgress,
   savePreference,
   saveSettings,
@@ -57,8 +60,36 @@ import type { SearchPosition } from './bot/search'
 
 type Screen = 'home' | 'game' | 'results' | 'watch'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
-/** Which deal to play: a challenge or a rematch. Without one, the match is dealt at random. */
-type Deal = { readonly seed?: number; readonly tier?: Difficulty; /** The date key, when this is the day's daily deal. */ readonly daily?: string }
+/**
+ * Which deal to play: a challenge or a rematch. Without a seed, the match is dealt at random. A deal
+ * with a seed is a full game unless it names a quick game's `deckSize`; one without a seed takes the
+ * home screen's game length unless it names one.
+ */
+type Deal = {
+  readonly seed?: number
+  readonly tier?: Difficulty
+  /** The date key, when this is the day's daily deal. */
+  readonly daily?: string
+  readonly deckSize?: DeckSize
+}
+
+/** The game lengths on offer (plan 6.7): the full game and two quick ones, each with its own tiers. */
+const GAME_LENGTHS: readonly { readonly deckSize: DeckSize; readonly name: string }[] = [
+  { deckSize: 13, name: 'Full game' },
+  { deckSize: 9, name: 'Quick' },
+  { deckSize: 7, name: 'Sprint' },
+]
+
+const ROUND_WORDS: Readonly<Record<DeckSize, string>> = { 13: 'thirteen', 9: 'nine', 7: 'seven' }
+
+function deckOf(state: MatchState): DeckSize {
+  return isDeckSize(state.deckSize) ? state.deckSize : FULL_DECK
+}
+
+/** Where a deal length's tier files and manifest are served from. */
+function modelsBase(deckSize: DeckSize): string {
+  return `${import.meta.env.BASE_URL}${modelsFolder(deckSize)}`
+}
 
 /**
  * A round resolves in two beats: both bids flip face up over the prize (``flip``), then the
@@ -142,6 +173,8 @@ export function App() {
   const [challenge, setChallenge] = useState<Challenge | null>(() => parseChallenge(window.location.search))
   const [difficulty, setDifficulty] = useState<Difficulty>(challenge?.tier ?? initialData.preferredDifficulty)
   const rival = personaFor(difficulty)
+  /** The game length picked on the home screen. A challenge or a rematch can deal another length without changing it. */
+  const [deckSize, setDeckSize] = useState<DeckSize>(initialData.preferredDifficulty === 'adaptive' ? FULL_DECK : initialData.preferredDeckSize)
   const [playerData, setPlayerData] = useState<PlayerData>(initialData)
   const [showTutorial, setShowTutorial] = useState(false)
   /** Watch mode (plan 6.6): who sits where. `run` changes for each new deal, which restarts the watched match. */
@@ -194,12 +227,17 @@ export function App() {
     if (playerData.settings.soundEffects) playSound(name, reducedMotion ? 0 : delaySeconds)
   }
 
-  /** The coach reads positions with the Expert's search network, loaded next to whichever tier is playing. */
+  /**
+   * The coach reads positions with the Expert's search network for the deal's length, loaded next to
+   * whichever tier is playing. A position's round and hand size give the deal's length.
+   */
   async function coachAnalysis(position: SearchPosition): Promise<PositionAnalysis> {
-    const manifest = await loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
+    const length = position.round + position.own.length - 1
+    const deck = isDeckSize(length) ? length : FULL_DECK
+    const manifest = await loadManifest(`${modelsBase(deck)}manifest.json`)
     const entry = manifest.models.find((item) => item.difficulty === 'expert')
     if (!entry || (entry.engine !== 'search' && entry.engine !== 'exploit')) throw new Error('The coach is not available with these models.')
-    return botRef.current.analyze(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256, position)
+    return botRef.current.analyze(`${modelsBase(deck)}${entry.file}`, entry.sha256, position, deck)
   }
 
   async function requestHint() {
@@ -228,16 +266,16 @@ export function App() {
   useEffect(() => {
     if (screen !== 'home') return
     let cancelled = false
-    void loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
+    void loadManifest(`${modelsBase(deckSize)}manifest.json`)
       .then((manifest) => {
         const model = modelFor(manifest, difficulty)
-        if (!cancelled && model) return botRef.current.preload(`${import.meta.env.BASE_URL}models/${model.entry.file}`, model.entry.sha256, model.variant)
+        if (!cancelled && model) return botRef.current.preload(`${modelsBase(deckSize)}${model.entry.file}`, model.entry.sha256, model.variant, deckSize)
       })
       .catch(() => undefined)
     return () => {
       cancelled = true
     }
-  }, [screen, difficulty])
+  }, [screen, difficulty, deckSize])
 
   useEffect(() => {
     if (screen !== 'home' || !scrollToPickerRef.current) return
@@ -336,21 +374,32 @@ export function App() {
 
   const firstRun = !playerData.coachSeen && playerData.matches.length === 0 && !resumable
 
-  const totals = useMemo(() => recordStats(playerData.matches), [playerData])
-  const rating = useMemo(() => estimateRating(playerData.matches), [playerData])
+  // The record, rating, achievements and Echo's lessons are calibrated on the full game; quick games get a line of their own.
+  const full = useMemo(() => fullGames(playerData.matches), [playerData])
+  const totals = useMemo(() => recordStats(full), [full])
+  const quickTotals = useMemo(() => recordStats(playerData.matches.filter((item) => !isFullGame(item))), [playerData])
+  const rating = useMemo(() => estimateRating(full), [full])
   const today = dailyKey()
   const dailyToday = playerData.daily.find((item) => item.date === today)
   const dailyRecord = dailyStats(playerData.daily, today)
-  const achievements = useMemo(() => achievementStatus({ ...playerData, today }), [playerData, today])
+  const achievements = useMemo(() => achievementStatus({ ...playerData, matches: full, today }), [playerData, full, today])
   const habits = useMemo(() => {
-    const bids = playerBids(playerData.matches)
-    return { bids, matches: studiedMatches(playerData.matches), summary: tendencies(bids) }
-  }, [playerData])
+    const bids = playerBids(full)
+    return { bids, matches: studiedMatches(full), summary: tendencies(bids) }
+  }, [full])
   const echo = personaFor('adaptive')
 
   function selectDifficulty(next: Difficulty) {
     setDifficulty(next)
     setPlayerData(savePreference(next))
+    setError(null)
+  }
+
+  /** Echo plays full games only, so a quick length moves an Echo selection to the Expert. */
+  function selectDeckSize(next: DeckSize) {
+    setDeckSize(next)
+    setPlayerData(saveDeckPreference(next))
+    if (next !== FULL_DECK && difficulty === 'adaptive') selectDifficulty('expert')
     setError(null)
   }
 
@@ -361,23 +410,28 @@ export function App() {
    */
   async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch, guided = false, replay?: Deal) {
     const tier = guided ? 'beginner' : resume?.difficulty ?? replay?.tier ?? difficulty
+    const deck: DeckSize = resume
+      ? deckOf(resume.state)
+      : guided || replay?.daily
+        ? FULL_DECK
+        : replay?.deckSize ?? (replay?.seed !== undefined ? FULL_DECK : deckSize)
     setError(null)
     setLoadTarget(resume ? 'resume' : 'new')
     setLoadState('loading')
     abandonReveal()
     const bot = botRef.current
     try {
-      const manifest = await loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
+      const manifest = await loadManifest(`${modelsBase(deck)}manifest.json`)
       const model = modelFor(manifest, tier)
-      if (!model) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the model catalogue.`)
+      if (!model) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the ${deck === FULL_DECK ? '' : `${deck}-card `}model catalogue.`)
       const { entry, variant } = model
       if (!isObservationVersion(entry.observationVersion) || entry.observationSize !== observationSize(entry.observationVersion)) {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
-      await bot.initialize(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256, variant)
+      await bot.initialize(`${modelsBase(deck)}${entry.file}`, entry.sha256, variant, deck)
       if (forfeiting) forfeitSavedMatch(forfeiting)
-      // Echo starts every match from everything saved so far, including a match just forfeited.
-      if (variant === 'adaptive') await bot.learn(playerBids(loadPlayerData().matches))
+      // Echo starts every match from every full game saved so far, including a match just forfeited.
+      if (variant === 'adaptive') await bot.learn(playerBids(fullGames(loadPlayerData().matches)))
       setModelEntry(entry)
       setDifficulty(tier)
       setCoaching(guided)
@@ -388,7 +442,7 @@ export function App() {
       if (guided) setPlayerData(markCoachSeen())
       // "Try next tier" makes that tier the default. A challenge (which has a seed) only sets this session's rival.
       if (replay?.tier && replay.seed === undefined) setPlayerData(savePreference(tier))
-      setMatch(resume?.state ?? startMatch(replay?.seed ?? createSeed()))
+      setMatch(resume?.state ?? startMatch(replay?.seed ?? createSeed(), deck))
       setResumable(null)
       setSelectedBid(null)
       setLastInferenceMs(null)
@@ -456,7 +510,7 @@ export function App() {
    * lowest first and the bot bids with its normal engine. The clinch guarantees the winner is unchanged.
    */
   async function finishNow() {
-    if (!match || thinking || revealing || matchOutlook(match.humanScore, match.botScore) === 'open') return
+    if (!match || thinking || revealing || matchOutlook(match.humanScore, match.botScore, match.deckSize) === 'open') return
     const bot = botRef.current
     const token = matchTokenRef.current
     const observationVersion = isObservationVersion(modelEntry?.observationVersion) ? modelEntry.observationVersion : 1
@@ -568,10 +622,11 @@ export function App() {
     const shownRound = result?.round ?? match.round
     const shownPrize = (result?.prize ?? match.currentPrize ?? match.history.at(-1)?.prize ?? 1) as Rank
     const shownCarry = result ? result.potValue - result.prize : match.carriedPot
-    const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping)
-    const left = pointsInPlay(shownScores.humanScore, shownScores.botScore)
-    const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore)
-    const canFinish = match.phase === 'awaiting_bid' && !revealing && matchOutlook(match.humanScore, match.botScore) !== 'open' && match.remainingHumanBids.length > 1
+    const deck = match.deckSize
+    const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping, deck)
+    const left = pointsInPlay(shownScores.humanScore, shownScores.botScore, deck)
+    const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore, deck)
+    const canFinish = match.phase === 'awaiting_bid' && !revealing && matchOutlook(match.humanScore, match.botScore, deck) !== 'open' && match.remainingHumanBids.length > 1
     const outcome = result?.winner ?? null
     const canHint = HINT_TIERS.has(difficulty) && match.phase === 'awaiting_bid'
     const shownHint = canHint && !revealing && hint?.match === matchNumber && hint.round === match.round ? hint : null
@@ -588,10 +643,10 @@ export function App() {
     const handCount = match.remainingHumanBids.length
     const handRow = handCount > 7 ? Math.ceil(handCount / 2) : Math.max(1, handCount)
     return withLabels(
-      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} data-bot-engine={lastEngine ?? undefined} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
+      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} data-bot-engine={lastEngine ?? undefined} data-deck-size={deck} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
         <header className="game-topbar">
           <button className="brand-button" type="button" onClick={() => returnHome()} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
-          <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
+          <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ {deck}</span></div>
           <div className="game-actions">
             <span className={`difficulty-pill ${difficulty}`} role="img" aria-label={`Rival: ${rival.name}, ${rival.tier}`}><Crest difficulty={difficulty} size={22} /><span className="pill-name">{rival.name}</span><span className="pill-tier">{rival.tier}</span></span>
             <button
@@ -601,7 +656,7 @@ export function App() {
               onClick={() => (ledgerOpen ? closeLedger() : setLedgerOpen(true))}
               aria-expanded={ledgerOpen}
               aria-controls="round-ledger"
-              aria-label={`Ledger, ${shownHistory.length} of 13 rounds played`}
+              aria-label={`Ledger, ${shownHistory.length} of ${deck} rounds played`}
             >
               <span aria-hidden="true">Ledger</span><b aria-hidden="true">{shownHistory.length}</b>
             </button>
@@ -624,7 +679,7 @@ export function App() {
           {ledgerOpen && <div className="ledger-backdrop" onClick={closeLedger} aria-hidden="true" />}
           <aside id="round-ledger" className={`history-panel ${ledgerOpen ? 'open' : ''}`} aria-label="Round history">
             <div className="panel-heading">
-              <span>Ledger</span><strong>{shownHistory.length}/13</strong>
+              <span>Ledger</span><strong>{shownHistory.length}/{deck}</strong>
               <button ref={ledgerCloseRef} className="ledger-close" type="button" onClick={closeLedger} aria-label="Close ledger">×</button>
             </div>
             {shownHistory.length === 0 ? (
@@ -654,7 +709,7 @@ export function App() {
           >
             <div className="bot-zone">
               <div className="player-label"><Crest difficulty={difficulty} size={20} className="zone-crest" /><span className="rival-name">{rival.name}</span><span className="rival-style">{rival.style}</span><span className="zone-count">{match.remainingBotBids.length} left</span></div>
-              {settings.countingAids && <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} />}
+              {settings.countingAids && <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} deckSize={deck} />}
             </div>
 
             <div className="prize-zone">
@@ -757,7 +812,7 @@ export function App() {
                   Finish now · {match.remainingHumanBids.length} rounds left
                 </button>
               )}
-              <p className="key-hint" aria-hidden="true"><kbd>A</kbd>–<kbd>K</kbd> choose · <kbd>T</kbd> ten · <kbd>Enter</kbd> play · <kbd>Space</kbd> skip reveal</p>
+              <p className="key-hint" aria-hidden="true"><kbd>A</kbd>–<kbd>{rankLabel(deck as Rank)}</kbd> choose{deck >= 10 && <> · <kbd>T</kbd> ten</>} · <kbd>Enter</kbd> play · <kbd>Space</kbd> skip reveal</p>
               {error && <div className="inline-error" role="alert">{error} <button type="button" onClick={selectedBid === null && canFinish ? finishNow : playSelectedBid}>Try again</button></div>}
             </div>
           </section>
@@ -771,17 +826,21 @@ export function App() {
   if (screen === 'results' && match) {
     const won = match.winner === 'human'
     const draw = match.winner === 'draw'
-    const upNext = won ? nextTier(difficulty) : null
+    const deck = deckOf(match)
+    const quick = deck !== FULL_DECK
+    const next = won ? nextTier(difficulty) : null
+    // Echo plays full games only, so a quick game's ladder ends at the Expert.
+    const upNext = quick && next === 'adaptive' ? null : next
     const loading = loadState === 'loading'
     const dailyDone = dailyMatch ? playerData.daily.find((item) => item.date === dailyMatch) : undefined
     return withLabels(
       <main className="results-page">
         <div className="results-card">
           <Crest difficulty={difficulty} size={64} className="results-crest" />
-          <p className="eyebrow">{dailyMatch ? `Daily Deal · ${dailyLabel(dailyMatch)}` : 'Match complete'} · {difficultyLabel(difficulty)}</p>
+          <p className="eyebrow">{dailyMatch ? `Daily Deal · ${dailyLabel(dailyMatch)}` : quick ? `${deck}-card game complete` : 'Match complete'} · {difficultyLabel(difficulty)}</p>
           <h1>{draw ? 'An even table.' : won ? 'Well played.' : `${rival.name} takes it.`}</h1>
           <p className="results-rival">{rival.name} · {rival.style}</p>
-          <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? 'You read the table better across thirteen rounds.' : 'Look back at the moments below, adjust your timing, and deal again.'}</p>
+          <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? `You read the table better across ${ROUND_WORDS[deck]} rounds.` : 'Look back at the moments below, adjust your timing, and deal again.'}</p>
           <div className="final-score">
             <div><span>You</span><strong>{match.humanScore}</strong></div>
             <span>—</span>
@@ -791,15 +850,15 @@ export function App() {
           {dailyDone && <DailyShare result={dailyDone} rivalName={rival.name} link={siteLink(window.location.href)} />}
           <div className="results-actions">
             {upNext && (
-              <button className="primary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { tier: upNext })} disabled={loading}>
+              <button className="primary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { tier: upNext, deckSize: deck })} disabled={loading}>
                 {loading ? 'Loading rival…' : `Try ${upNext === 'adaptive' ? personaFor(upNext).name : personaFor(upNext).tier}`} <span>↑</span>
               </button>
             )}
-            <button className={upNext ? 'secondary-button' : 'primary-button'} type="button" onClick={() => void startGame()} disabled={loading}>{loading ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
-            <button className="secondary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { seed: match.seed })} disabled={loading}>Rematch same deal</button>
+            <button className={upNext ? 'secondary-button' : 'primary-button'} type="button" onClick={() => void startGame(undefined, undefined, false, { deckSize: deck })} disabled={loading}>{loading ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
+            <button className="secondary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { seed: match.seed, deckSize: deck })} disabled={loading}>Rematch same deal</button>
             <button className="secondary-button" type="button" onClick={() => returnHome(true)}>Change difficulty</button>
           </div>
-          <ChallengeShare url={challengeUrl(window.location.href, { seed: match.seed, tier: difficulty })} rivalName={rival.name} />
+          <ChallengeShare url={challengeUrl(window.location.href, { seed: match.seed, tier: difficulty, ...(quick ? { deckSize: deck } : {}) })} rivalName={rival.name} />
           {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
           <ScoreChart match={match} />
           <KeyMoments match={match} labels={settings.cardLabels} />
@@ -824,13 +883,13 @@ export function App() {
       {challenge && (
         <section className="resume-banner challenge-banner" aria-labelledby="challenge-banner-title">
           <div className="resume-copy">
-            <p className="eyebrow">Challenge · {personaFor(challenge.tier).tier}</p>
+            <p className="eyebrow">Challenge · {personaFor(challenge.tier).tier}{challenge.deckSize ? ` · ${challenge.deckSize} cards` : ''}</p>
             <h2 id="challenge-banner-title">{personaFor(challenge.tier).name} is waiting with a friend’s deal</h2>
             <span>Deal {challenge.seed}. Same cards, same rival.</span>
           </div>
           <div className="resume-actions">
             <button className="secondary-button" type="button" onClick={dismissChallenge}>Not now</button>
-            <button className="primary-button" type="button" onClick={() => requestNewGame({ seed: challenge.seed, tier: challenge.tier })} disabled={loadState === 'loading'}>
+            <button className="primary-button" type="button" onClick={() => requestNewGame({ seed: challenge.seed, tier: challenge.tier, ...(challenge.deckSize ? { deckSize: challenge.deckSize } : {}) })} disabled={loadState === 'loading'}>
               {loadState === 'loading' && loadTarget === 'new' ? 'Loading rival…' : 'Play this deal'} <span>→</span>
             </button>
           </div>
@@ -840,8 +899,8 @@ export function App() {
       {resumable && (
         <section className="resume-banner" aria-labelledby="resume-title">
           <div className="resume-copy">
-            <p className="eyebrow">Match in progress · {difficultyLabel(resumable.difficulty)}</p>
-            <h2 id="resume-title">Round {resumable.state.round} of 13 · You {resumable.state.humanScore} — {resumable.state.botScore} Bot</h2>
+            <p className="eyebrow">{resumable.state.deckSize === FULL_DECK ? 'Match' : `${resumable.state.deckSize}-card game`} in progress · {difficultyLabel(resumable.difficulty)}</p>
+            <h2 id="resume-title">Round {resumable.state.round} of {resumable.state.deckSize} · You {resumable.state.humanScore} — {resumable.state.botScore} Bot</h2>
             <span>Saved automatically on this device.</span>
           </div>
           <div className="resume-actions">
@@ -916,6 +975,7 @@ export function App() {
             type="button"
             onClick={() => selectDifficulty(echo.id)}
             aria-pressed={difficulty === echo.id}
+            disabled={deckSize !== FULL_DECK}
           >
             <Crest difficulty={echo.id} size={44} />
             <span className="adaptive-copy">
@@ -925,15 +985,31 @@ export function App() {
               <span className="difficulty-accent">{echo.style}</span>
             </span>
             <span className="adaptive-status">
-              {habits.bids.length === 0 ? 'Hasn’t seen you play yet' : `Has studied ${habits.bids.length} of your bids from ${habits.matches} ${habits.matches === 1 ? 'match' : 'matches'}`}
+              {deckSize !== FULL_DECK ? 'Plays full 13-card games only' : habits.bids.length === 0 ? 'Hasn’t seen you play yet' : `Has studied ${habits.bids.length} of your bids from ${habits.matches} ${habits.matches === 1 ? 'match' : 'matches'}`}
             </span>
             <span className="selection-check">✓</span>
           </button>
         </div>
+        <div className="length-picker" role="group" aria-labelledby="length-title">
+          <span id="length-title" className="length-title">Game length</span>
+          <div className="length-options">
+            {GAME_LENGTHS.map((item) => (
+              <button
+                key={item.deckSize}
+                className={`length-option ${deckSize === item.deckSize ? 'selected' : ''}`}
+                type="button"
+                aria-pressed={deckSize === item.deckSize}
+                onClick={() => selectDeckSize(item.deckSize)}
+              >
+                <strong>{item.name}</strong> <span>{item.deckSize} cards<span className="length-points"> · {totalPoints(item.deckSize)} points</span></span>
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="start-row">
           <div><span className="privacy-dot" /> Runs privately in your browser</div>
           <button className="start-button" type="button" onClick={() => requestNewGame()} disabled={loadState === 'loading'}>
-            <span>{loadState === 'loading' && loadTarget === 'new' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}`}</span><b>{loadState === 'loading' && loadTarget === 'new' ? '···' : '→'}</b>
+            <span>{loadState === 'loading' && loadTarget === 'new' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}${deckSize === FULL_DECK ? '' : ` · ${deckSize} cards`}`}</span><b>{loadState === 'loading' && loadTarget === 'new' ? '···' : '→'}</b>
           </button>
         </div>
         {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={() => requestNewGame()}>Retry</button></div>}
@@ -944,8 +1020,14 @@ export function App() {
       <section className="record-section" id="statistics">
         <div>
           <p className="eyebrow">Your record · This device</p>
-          <h2>{totals.games === 0 ? 'The ledger is clean.' : `${totals.games} ${totals.games === 1 ? 'match' : 'matches'} at the table.`}</h2>
-          <p>{totals.games === 0 ? 'Your results stay in this browser and appear here after your first game.' : 'No account, no cloud profile, and no tracking. These results belong to this browser.'}</p>
+          <h2>{totals.games + quickTotals.games === 0 ? 'The ledger is clean.' : `${totals.games + quickTotals.games} ${totals.games + quickTotals.games === 1 ? 'match' : 'matches'} at the table.`}</h2>
+          <p>{totals.games + quickTotals.games === 0 ? 'Your results stay in this browser and appear here after your first game.' : 'No account, no cloud profile, and no tracking. These results belong to this browser.'}</p>
+          {quickTotals.games > 0 && (
+            <p className="quick-record">
+              <strong>Quick games:</strong> {quickTotals.wins} {quickTotals.wins === 1 ? 'win' : 'wins'}, {quickTotals.losses} {quickTotals.losses === 1 ? 'loss' : 'losses'}, {quickTotals.draws} {quickTotals.draws === 1 ? 'draw' : 'draws'}.
+              {' '}The record, rating and achievements count full 13-card games only.
+            </p>
+          )}
         </div>
         <dl className="record-grid">
           <div><dt>Wins</dt><dd>{totals.wins}</dd></div>
@@ -955,7 +1037,7 @@ export function App() {
         </dl>
         {totals.games > 0 && <RecordDetail stats={totals} rating={rating} achievements={achievements} />}
         {totals.games > 0 && <HabitsCard tendencies={habits.summary} matches={habits.matches} rivalName={echo.name} />}
-        {(totals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
+        {(totals.games + quickTotals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
       </section>
 
       <footer>

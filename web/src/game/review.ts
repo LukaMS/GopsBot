@@ -65,10 +65,10 @@ export function playerPosition(state: MatchState): SearchPosition {
 
 /** Replay a finished (or partly played) match from its seed and return the position before every round played. */
 export function reviewPositions(match: MatchState): ReviewPosition[] {
-  let state = startMatch(match.seed)
+  let state = startMatch(match.seed, match.deckSize)
   const positions: ReviewPosition[] = []
   for (const round of match.history) {
-    positions.push({ round: state.round, position: playerPosition(state), decided: matchOutlook(state.humanScore, state.botScore) !== 'open' })
+    positions.push({ round: state.round, position: playerPosition(state), decided: matchOutlook(state.humanScore, state.botScore, state.deckSize) !== 'open' })
     state = applyBidPair(state, round.humanBid, round.botBid)
   }
   return positions

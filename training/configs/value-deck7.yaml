@@ -1,0 +1,26 @@
+# The 7-card value network for the quick-game Expert (plan 6.7).
+# python -m training.gops_rl train-value --config training/configs/value-deck7.yaml --run-dir training/runs/value-deck7
+# Same network and settings as value-deck13.yaml; values back up about one round per iteration,
+# so 60 iterations leave plenty of room after the first 7.
+seed: 677
+deck_size: 7
+hidden_size: 256
+hidden_layers: 3
+observation_version: 2
+architecture: tanh
+reward: win_loss
+iterations: 60
+games_per_iteration: 1500
+exploration: 0.2
+buffer_iterations: 4
+epochs: 10
+minibatch_size: 1024
+learning_rate: 0.001
+evaluation_interval: 10
+evaluation_games: 1000
+exploitability_max_deck: 5
+evaluation_opponents:
+  random: 0.0
+  match-prize: 0.0
+  noisy-match: 0.0
+max_hours: 4

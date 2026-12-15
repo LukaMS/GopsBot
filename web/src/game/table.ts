@@ -1,6 +1,7 @@
-import { RANKS, type MatchState, type Rank, type RoundResult } from './engine'
+import { deckRanks, FULL_DECK, totalPoints, type MatchState, type Rank, type RoundResult } from './engine'
 
-export const TOTAL_POINTS = RANKS.reduce((sum, rank) => sum + rank, 0)
+/** Points in a full 13-card deal. Quick games have fewer: see `totalPoints`. */
+export const TOTAL_POINTS = totalPoints(FULL_DECK)
 
 /** Where each prize card stands, as seen from the table. */
 export type PrizeStatus = 'upcoming' | 'current' | 'carried' | 'human' | 'bot' | 'unclaimed'
@@ -12,8 +13,8 @@ export type PrizeStatus = 'upcoming' | 'current' | 'carried' | 'human' | 'bot' |
  * ``current`` is the prize on the table now (null between rounds or after the match).
  * When the match is over, prizes still carried after a final tie are ``unclaimed``.
  */
-export function prizeStatuses(history: readonly RoundResult[], current: Rank | null, complete = false): Map<Rank, PrizeStatus> {
-  const statuses = new Map<Rank, PrizeStatus>(RANKS.map((rank) => [rank, 'upcoming']))
+export function prizeStatuses(history: readonly RoundResult[], current: Rank | null, complete = false, deckSize: number = FULL_DECK): Map<Rank, PrizeStatus> {
+  const statuses = new Map<Rank, PrizeStatus>(deckRanks(deckSize).map((rank) => [rank, 'upcoming']))
   let pending: Rank[] = []
   for (const round of history) {
     pending.push(round.prize)
@@ -27,19 +28,20 @@ export function prizeStatuses(history: readonly RoundResult[], current: Rank | n
 }
 
 /**
- * Whether the match is already decided. Every point not yet awarded is still in play, and the
- * 91-point total is odd, so a lead can never exactly equal the points left: a player who
- * leads by more than the points left has won outright, and anyone else can still be caught.
+ * Whether the match is already decided. Every point not yet awarded is still in play, so a
+ * player who leads by more than the points left has won outright. A lead equal to the points
+ * left (possible only when the total is even, as in the 7-card game's 28) can still end in a
+ * draw, so it stays open.
  */
 export type Outlook = 'open' | 'human-clinched' | 'bot-clinched'
 
 /** Points not yet awarded to either player, including the current prize and any carried pot. */
-export function pointsInPlay(humanScore: number, botScore: number): number {
-  return TOTAL_POINTS - humanScore - botScore
+export function pointsInPlay(humanScore: number, botScore: number, deckSize: number = FULL_DECK): number {
+  return totalPoints(deckSize) - humanScore - botScore
 }
 
-export function matchOutlook(humanScore: number, botScore: number): Outlook {
-  const left = pointsInPlay(humanScore, botScore)
+export function matchOutlook(humanScore: number, botScore: number, deckSize: number = FULL_DECK): Outlook {
+  const left = pointsInPlay(humanScore, botScore, deckSize)
   const lead = humanScore - botScore
   if (lead > left) return 'human-clinched'
   if (-lead > left) return 'bot-clinched'

@@ -13,8 +13,7 @@ import { EndgameSolver, MAX_ENDGAME_CARDS, shapeReward } from './endgame'
 import { solveMatrixGame } from './matrixGame'
 import type { Mlp, SearchHeader } from './mlp'
 
-const DECK_SIZE = 13
-const MAXIMUM_SCORE = 91
+const FULL_DECK = 13
 /** Matrix games an endgame solver may remember before it starts over: a 5-card endgame adds a few thousand, about 150 bytes each. */
 const ENDGAME_MEMO_LIMIT = 50_000
 
@@ -55,8 +54,9 @@ const endgameSolvers = new WeakMap<Mlp, EndgameSolver>()
 
 function endgameSolverFor(model: Mlp, reward: SearchHeader['reward'], tiebreak: number): EndgameSolver {
   let solver = endgameSolvers.get(model)
-  if (!solver || solver.reward !== reward || solver.tiebreak !== tiebreak) {
-    solver = new EndgameSolver(reward, tiebreak)
+  const deckSize = modelDeckSize(model)
+  if (!solver || solver.reward !== reward || solver.tiebreak !== tiebreak || solver.deckSize !== deckSize) {
+    solver = new EndgameSolver(reward, tiebreak, deckSize)
     endgameSolvers.set(model, solver)
   } else if (solver.size > ENDGAME_MEMO_LIMIT) {
     solver.clear()
@@ -64,31 +64,49 @@ function endgameSolverFor(model: Mlp, reward: SearchHeader['reward'], tiebreak: 
   return solver
 }
 
-function cardsIn(observation: ArrayLike<number>, start: number): Rank[] {
+/** The deck a search model was trained for: 13, or a quick game's 9 or 7 (plan 6.7). Other models count as 13. */
+export function modelDeckSize(model: Mlp): number {
+  return model.header.search?.deckSize ?? FULL_DECK
+}
+
+/** Every point in a deal of `deckSize` cards. */
+function maximumScore(deckSize: number): number {
+  return (deckSize * (deckSize + 1)) / 2
+}
+
+function cardsIn(observation: ArrayLike<number>, start: number, deckSize: number): Rank[] {
   const cards: Rank[] = []
-  for (let index = 0; index < DECK_SIZE; index += 1) if (observation[start + index] > 0.5) cards.push((index + 1) as Rank)
+  for (let index = 0; index < FULL_DECK; index += 1) {
+    if (observation[start + index] <= 0.5) continue
+    if (index >= deckSize) throw new Error(`The observation holds a card above ${deckSize}.`)
+    cards.push((index + 1) as Rank)
+  }
   return cards
 }
 
-/** Read a position back out of a v1 or v2 observation (both start with the same 56 features). */
-export function positionFromObservation(observation: ArrayLike<number>): SearchPosition {
+/**
+ * Read a position back out of a v1 or v2 observation (both start with the same 56 features).
+ * The observation doesn't say how long the deal is, so a quick game must pass its `deckSize`.
+ */
+export function positionFromObservation(observation: ArrayLike<number>, deckSize: number = FULL_DECK): SearchPosition {
   if (observation.length < 56) throw new Error('The observation is too short to search from.')
-  const own = cardsIn(observation, 0)
-  const rival = cardsIn(observation, 13)
-  const unrevealed = cardsIn(observation, 26)
-  const prizes = cardsIn(observation, 39)
+  const own = cardsIn(observation, 0, deckSize)
+  const rival = cardsIn(observation, 13, deckSize)
+  const unrevealed = cardsIn(observation, 26, deckSize)
+  const prizes = cardsIn(observation, 39, deckSize)
   if (own.length === 0 || own.length !== rival.length || unrevealed.length !== own.length - 1 || prizes.length !== 1) {
     throw new Error('The observation does not describe a valid position.')
   }
+  const maximum = maximumScore(deckSize)
   return {
-    round: DECK_SIZE - own.length + 1,
+    round: deckSize - own.length + 1,
     own,
     rival,
     unrevealed,
     prize: prizes[0],
-    carried: Math.round(observation[52] * MAXIMUM_SCORE),
-    ownScore: Math.round(observation[53] * MAXIMUM_SCORE),
-    rivalScore: Math.round(observation[54] * MAXIMUM_SCORE),
+    carried: Math.round(observation[52] * maximum),
+    ownScore: Math.round(observation[53] * maximum),
+    rivalScore: Math.round(observation[54] * maximum),
   }
 }
 
@@ -102,6 +120,7 @@ function writeObservation(
   target: Float64Array,
   offset: number,
   size: number,
+  deckSize: number,
   own: readonly number[],
   rival: readonly number[],
   unrevealed: readonly number[],
@@ -111,29 +130,30 @@ function writeObservation(
   rivalScore: number,
   roundsPlayed: number,
 ): void {
+  const maximum = maximumScore(deckSize)
   target.fill(0, offset, offset + size)
   for (const card of own) target[offset + card - 1] = 1
   for (const card of rival) target[offset + 13 + card - 1] = 1
   for (const card of unrevealed) target[offset + 26 + card - 1] = 1
   target[offset + 39 + prize - 1] = 1
-  target[offset + 52] = Math.fround(carried / MAXIMUM_SCORE)
-  target[offset + 53] = Math.fround(ownScore / MAXIMUM_SCORE)
-  target[offset + 54] = Math.fround(rivalScore / MAXIMUM_SCORE)
-  target[offset + 55] = Math.fround(roundsPlayed / (DECK_SIZE - 1))
+  target[offset + 52] = Math.fround(carried / maximum)
+  target[offset + 53] = Math.fround(ownScore / maximum)
+  target[offset + 54] = Math.fround(rivalScore / maximum)
+  target[offset + 55] = Math.fround(roundsPlayed / Math.max(1, deckSize - 1))
   if (size > 56) {
-    const inPlay = MAXIMUM_SCORE - ownScore - rivalScore
-    target[offset + 56] = Math.fround((ownScore - rivalScore) / MAXIMUM_SCORE)
-    target[offset + 57] = Math.fround(inPlay / MAXIMUM_SCORE)
+    const inPlay = maximum - ownScore - rivalScore
+    target[offset + 56] = Math.fround((ownScore - rivalScore) / maximum)
+    target[offset + 57] = Math.fround(inPlay / maximum)
     target[offset + 58] = Math.fround((carried + prize) / inPlay)
-    target[offset + 59] = Math.fround(Math.max(0, Math.floor((rivalScore + inPlay - ownScore) / 2) + 1) / MAXIMUM_SCORE)
+    target[offset + 59] = Math.fround(Math.max(0, Math.floor((rivalScore + inPlay - ownScore) / 2) + 1) / maximum)
   }
 }
 
 /** The observation the value network would see for `position` (exported for tests). */
-export function encodePosition(position: SearchPosition, size: number): Float64Array {
+export function encodePosition(position: SearchPosition, size: number, deckSize: number = FULL_DECK): Float64Array {
   const observation = new Float64Array(size)
   writeObservation(
-    observation, 0, size, position.own, position.rival, position.unrevealed, position.prize,
+    observation, 0, size, deckSize, position.own, position.rival, position.unrevealed, position.prize,
     position.carried, position.ownScore, position.rivalScore, position.round - 1,
   )
   return observation
@@ -142,7 +162,7 @@ export function encodePosition(position: SearchPosition, size: number): Float64A
 /**
  * The payoff of every (own bid, rival bid) pair: the exact reward in the last round, otherwise
  * V of the child position averaged over the next prize. Rows follow `position.own` ascending,
- * columns `position.rival` ascending.
+ * columns `position.rival` ascending. The deal's length is the model's (`modelDeckSize`).
  */
 export function payoffMatrix(model: Mlp, reward: SearchHeader['reward'], position: SearchPosition): number[][] {
   const own = [...position.own].sort((a, b) => a - b)
@@ -150,9 +170,10 @@ export function payoffMatrix(model: Mlp, reward: SearchHeader['reward'], positio
   const reveals = [...position.unrevealed].sort((a, b) => a - b)
   const cards = own.length
   const pot = position.prize + position.carried
+  const deckSize = modelDeckSize(model)
   if (cards === 1) {
     const outcome = Math.sign(own[0] - rival[0])
-    return [[shapeReward(position.ownScore - position.rivalScore + outcome * pot, reward)]]
+    return [[shapeReward(position.ownScore - position.rivalScore + outcome * pot, reward, maximumScore(deckSize))]]
   }
 
   const size = model.observationSize
@@ -171,7 +192,7 @@ export function payoffMatrix(model: Mlp, reward: SearchHeader['reward'], positio
       for (let r = 0; r < perPair; r += 1) {
         const unrevealedAfter = reveals.filter((_, index) => index !== r)
         writeObservation(
-          observations, offset, size, ownAfter, rivalAfter, unrevealedAfter, reveals[r],
+          observations, offset, size, deckSize, ownAfter, rivalAfter, unrevealedAfter, reveals[r],
           carried, ownScore, rivalScore, position.round,
         )
         offset += size
@@ -193,6 +214,14 @@ export function payoffMatrix(model: Mlp, reward: SearchHeader['reward'], positio
   return matrix
 }
 
+/** A position from a deal of another length can't be searched with this model. */
+function checkPosition(deckSize: number, position: SearchPosition): void {
+  if (!Number.isInteger(deckSize) || deckSize < 2 || deckSize > FULL_DECK) throw new Error(`The search model's deck of ${deckSize} cards is not supported.`)
+  const cards = position.own.length
+  const highest = Math.max(position.prize, ...position.own, ...position.rival, ...position.unrevealed)
+  if (position.round + cards - 1 !== deckSize || highest > deckSize) throw new Error(`The search model is for ${deckSize} cards.`)
+}
+
 /**
  * Solve the position. Round 1 reads the model's precomputed openings, and once each hand holds at
  * most `search.endgame.cards` cards the rest of the game is solved exactly (plan 2.2); `options`
@@ -202,11 +231,11 @@ export function searchStrategy(model: Mlp, position: SearchPosition, options: Se
   const { useOpenings = true, useEndgame = true } = options
   const search = model.header.search
   if (!search) throw new Error('This model is not a search model.')
-  if (search.deckSize !== DECK_SIZE) throw new Error(`The search model is for ${search.deckSize} cards.`)
+  checkPosition(search.deckSize, position)
   const cards = [...position.own].sort((a, b) => a - b)
   if (useOpenings && position.round === 1) {
     const opening = search.openings[position.prize - 1]
-    if (opening?.length === DECK_SIZE) {
+    if (opening?.length === search.deckSize) {
       return {
         cards,
         strategy: Float64Array.from(cards, (card) => opening[card - 1]),
@@ -237,10 +266,10 @@ export function searchStrategy(model: Mlp, position: SearchPosition, options: Se
 export function searchPayoff(model: Mlp, position: SearchPosition): { readonly matrix: number[][]; readonly source: SearchResult['source'] } {
   const search = model.header.search
   if (!search) throw new Error('This model is not a search model.')
-  if (search.deckSize !== DECK_SIZE) throw new Error(`The search model is for ${search.deckSize} cards.`)
-  if (position.round === 1 && position.own.length === DECK_SIZE) {
+  checkPosition(search.deckSize, position)
+  if (position.round === 1 && position.own.length === search.deckSize) {
     const opening = search.openingMatrices?.[position.prize - 1]
-    if (opening?.length === DECK_SIZE) return { matrix: opening.map((row) => [...row]), source: 'opening' }
+    if (opening?.length === search.deckSize) return { matrix: opening.map((row) => [...row]), source: 'opening' }
   }
   const endgame = search.endgame
   if (endgame && position.own.length <= Math.min(endgame.cards, MAX_ENDGAME_CARDS)) {

@@ -15,16 +15,16 @@ import { solveMatrixGame } from './matrixGame'
 import type { SearchHeader } from './mlp'
 
 const DECK_SIZE = 13
-const MAXIMUM_SCORE = 91
+const FULL_MAXIMUM_SCORE = 91
 const MIXED_MARGIN_WEIGHT = 0.1
 /** Hands of up to this many cards keep every memo key below 2^53 (see `key`). */
 export const MAX_ENDGAME_CARDS = 6
 
 type Reward = SearchHeader['reward']
 
-/** The final reward for a score margin, like `vector_env.shape_reward`. */
-export function shapeReward(margin: number, reward: Reward): number {
-  const normalized = margin / MAXIMUM_SCORE
+/** The final reward for a score margin, like `vector_env.shape_reward`; `maximumScore` is the deal's total (91 for 13 cards). */
+export function shapeReward(margin: number, reward: Reward, maximumScore: number = FULL_MAXIMUM_SCORE): number {
+  const normalized = margin / maximumScore
   if (reward === 'margin') return normalized
   const outcome = Math.sign(margin)
   return reward === 'win_loss' ? outcome : outcome + MIXED_MARGIN_WEIGHT * normalized
@@ -73,19 +73,25 @@ function key(own: number, rival: number, prizes: number, pot: number, margin: nu
 export class EndgameSolver {
   readonly reward: Reward
   readonly tiebreak: number
+  /** Cards in the whole deal (13, or fewer for a quick game); margins are scaled by its total. */
+  readonly deckSize: number
+  private readonly maximumScore: number
   private readonly utilities = new Map<number, number>()
   private readonly values = new Map<number, number>()
   private readonly games = new Map<number, { value: number; strategy: Float64Array }>()
   private readonly relabelled = new Map<number, readonly [number, number]>()
 
-  constructor(reward: Reward, tiebreak = 0) {
+  constructor(reward: Reward, tiebreak = 0, deckSize = DECK_SIZE) {
     if (reward !== 'win_loss' && reward !== 'margin' && reward !== 'mixed') throw new Error(`Unknown reward ${String(reward)}.`)
     if (!(tiebreak >= 0 && tiebreak < 1)) throw new Error('The tie-break must be in [0, 1).')
     this.reward = reward
     this.tiebreak = tiebreak
-    for (let margin = -MAXIMUM_SCORE; margin <= MAXIMUM_SCORE; margin += 1) {
-      const base = shapeReward(margin, reward)
-      this.utilities.set(margin, tiebreak ? base + tiebreak * (margin / MAXIMUM_SCORE) : base)
+    if (!Number.isInteger(deckSize) || deckSize < 2 || deckSize > DECK_SIZE) throw new Error('A deck holds 2 to 13 cards.')
+    this.deckSize = deckSize
+    const maximum = (this.maximumScore = (deckSize * (deckSize + 1)) / 2)
+    for (let margin = -maximum; margin <= maximum; margin += 1) {
+      const base = shapeReward(margin, reward, maximum)
+      this.utilities.set(margin, tiebreak ? base + tiebreak * (margin / maximum) : base)
     }
   }
 
@@ -120,8 +126,8 @@ export class EndgameSolver {
     }
     if (cards > MAX_ENDGAME_CARDS) throw new Error(`The endgame solver takes at most ${MAX_ENDGAME_CARDS} cards per hand.`)
     if (popcount(prizes) !== cards - 1 || unrevealed.length !== cards - 1) throw new Error('There must be one face-down prize fewer than cards in hand.')
-    if (!Number.isInteger(pot) || pot < 1 || pot > MAXIMUM_SCORE) throw new Error(`Invalid pot ${pot}.`)
-    if (!Number.isInteger(margin) || Math.abs(margin) > MAXIMUM_SCORE) throw new Error(`Invalid margin ${margin}.`)
+    if (!Number.isInteger(pot) || pot < 1 || pot > this.maximumScore) throw new Error(`Invalid pot ${pot}.`)
+    if (!Number.isInteger(margin) || Math.abs(margin) > this.maximumScore) throw new Error(`Invalid margin ${margin}.`)
     let offset = 0
     if (this.reward === 'margin') {
       offset = this.utility(margin)

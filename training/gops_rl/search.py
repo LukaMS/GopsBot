@@ -257,6 +257,12 @@ def opening_strategies(agent: ValueSearchAgent, deck_size: int = 13) -> tuple[np
 ENDGAME_CARDS = 5
 
 
+def checkpoint_deck_size(checkpoint: Path) -> int:
+    """The deck a value-iteration checkpoint was trained on (13 for checkpoints that don't say)."""
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    return int(payload.get("config", {}).get("deck_size", 13))
+
+
 def export_search_model(checkpoint: Path, output: Path, endgame_cards: int = ENDGAME_CARDS) -> dict:
     """Write a value-iteration checkpoint as a browser search model (a ``.gmlp`` with a ``search`` header).
 
@@ -268,10 +274,11 @@ def export_search_model(checkpoint: Path, output: Path, endgame_cards: int = END
     from .export import _export_checkpoint, _sha256
 
     agent = ValueSearchAgent.from_checkpoint(checkpoint, torch.device("cpu"))
-    strategies, values = opening_strategies(agent)
+    deck_size = checkpoint_deck_size(checkpoint)
+    strategies, values = opening_strategies(agent, deck_size)
     search = {
         "reward": agent.reward,
-        "deckSize": 13,
+        "deckSize": deck_size,
         "openings": [[float(p) for p in row] for row in strategies],
         "openingValues": [float(v) for v in values],
     }

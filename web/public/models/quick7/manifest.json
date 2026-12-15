@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-15T21:27:09.107038+00:00",
+  "actionSize": 13,
+  "deckSize": 7,
+  "tierConfig": "training/configs/tiers-quick7.json",
+  "models": [
+    {
+      "difficulty": "beginner",
+      "label": "Beginner",
+      "engine": "persona",
+      "file": "beginner-q7.json",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "0279be5e022aecd398d510867bfcba40fc4543e1566e41948fc6c2644e3fb85d",
+      "modelVersion": "2.0.0-beginner-deck7",
+      "trainingRun": "persona",
+      "settings": {
+        "noise": 4.0,
+        "carryWeight": 0.5,
+        "waste": 0.6,
+        "wasteCards": 3
+      },
+      "metrics": {
+        "parityMaxDifference": 0.0
+      }
+    },
+    {
+      "difficulty": "casual",
+      "label": "Casual",
+      "engine": "persona",
+      "file": "casual-q7.json",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "43b8ef17bd1fcb67b3b3786b5429c70c93aa473295e667e438ca43e5f335b4d1",
+      "modelVersion": "2.0.0-casual-deck7",
+      "trainingRun": "persona",
+      "settings": {
+        "noise": 2.0,
+        "carryWeight": 0.5,
+        "waste": 0.1,
+        "wasteCards": 2
+      },
+      "metrics": {
+        "parityMaxDifference": 0.0
+      }
+    },
+    {
+      "difficulty": "skilled",
+      "label": "Skilled",
+      "engine": "persona",
+      "file": "skilled-q7.json",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "5d007413ed90ecec5501c3bd92bd3d721f187db83cfdcf6c6c9eb69a6b85fec1",
+      "modelVersion": "2.0.0-skilled-deck7",
+      "trainingRun": "persona",
+      "settings": {
+        "noise": 0.25,
+        "carryWeight": 0.5,
+        "waste": 0.0,
+        "wasteCards": 2
+      },
+      "metrics": {
+        "parityMaxDifference": 0.0
+      }
+    },
+    {
+      "difficulty": "expert",
+      "label": "Expert",
+      "engine": "exploit",
+      "file": "expert-q7.gmlp",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "6597ebce376c79d92c16edd90dd3f6adfa1791c4e67f1e5c79bcce6fe5dc03e5",
+      "modelVersion": "2.0.0-expert-deck7",
+      "trainingRun": "value-deck7-i60",
+      "settings": {
+        "exploitation": 1.0,
+        "safety": 0.3,
+        "endgameCards": 6
+      },
+      "metrics": {
+        "parityMaxDifference": 5.960464477539062e-07
+      }
+    }
+  ]
+}

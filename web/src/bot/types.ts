@@ -24,6 +24,8 @@ export interface ModelManifest {
   readonly schemaVersion: 1
   readonly generatedAt: string
   readonly actionSize: 13
+  /** Cards in the deals these tiers play: 13 when absent, or a quick game's 9 or 7 (plan 6.7). */
+  readonly deckSize?: number
   readonly models: readonly ModelEntry[]
 }
 
@@ -37,7 +39,7 @@ export type BotEngine = 'persona' | 'policy' | 'search' | 'exploit' | 'adaptive'
 export type EngineVariant = 'adaptive'
 
 export type WorkerRequest =
-  | { type: 'init'; requestId: number; modelUrl: string; sha256: string; variant?: EngineVariant }
+  | { type: 'init'; requestId: number; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number }
   | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
   | { type: 'analyze'; requestId: number; modelUrl: string; position: SearchPosition }
   | { type: 'learn'; requestId: number; modelUrl: string; bids: PlayerBid[] }

@@ -5,7 +5,7 @@ import type { SearchPosition } from './search'
 import type { BotEngine, EngineVariant, WorkerRequest, WorkerResponse } from './types'
 
 type WorkerRequestPayload =
-  | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant }
+  | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number }
   | { type: 'choose'; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
   | { type: 'analyze'; modelUrl: string; position: SearchPosition }
   | { type: 'learn'; modelUrl: string; bids: PlayerBid[] }
@@ -21,6 +21,8 @@ interface ModelRef {
   readonly sha256: string
   /** 'adaptive' plays an Expert file as Echo (plan 6.5), with an engine of its own. */
   readonly variant?: EngineVariant
+  /** The deal length the file plays, from its manifest; 13 when absent. Each file belongs to one length. */
+  readonly deckSize?: number
 }
 
 /** Longest a model may take to download and verify. A slow phone connection needs this much. */
@@ -101,7 +103,8 @@ export class BotClient {
     if (this.loaded.has(key)) return Promise.resolve()
     const inFlight = this.loading.get(key)
     if (inFlight) return inFlight
-    const promise = this.request({ type: 'init', modelUrl: model.url, sha256: model.sha256, ...(model.variant ? { variant: model.variant } : {}) }, LOAD_TIMEOUT_MS).then(
+    const init = { type: 'init', modelUrl: model.url, sha256: model.sha256, ...(model.variant ? { variant: model.variant } : {}), ...(model.deckSize ? { deckSize: model.deckSize } : {}) } as const
+    const promise = this.request(init, LOAD_TIMEOUT_MS).then(
       (response) => {
         if (response.type !== 'ready') throw new Error('The bot did not finish loading.')
         this.loaded.add(key)
@@ -117,13 +120,13 @@ export class BotClient {
   }
 
   /** Load a model in the background without selecting it. Failures are left for `initialize` to report. */
-  preload(modelUrl: string, sha256: string, variant?: EngineVariant): Promise<void> {
-    return this.ensureLoaded({ url: modelUrl, sha256, ...(variant ? { variant } : {}) }).catch(() => undefined)
+  preload(modelUrl: string, sha256: string, variant?: EngineVariant, deckSize?: number): Promise<void> {
+    return this.ensureLoaded({ url: modelUrl, sha256, ...(variant ? { variant } : {}), ...(deckSize ? { deckSize } : {}) }).catch(() => undefined)
   }
 
-  /** Load a model and make it the one `choose` uses. */
-  async initialize(modelUrl: string, sha256: string, variant?: EngineVariant): Promise<void> {
-    const model: ModelRef = { url: modelUrl, sha256, ...(variant ? { variant } : {}) }
+  /** Load a model and make it the one `choose` uses. `deckSize` is the length of deal its manifest is for. */
+  async initialize(modelUrl: string, sha256: string, variant?: EngineVariant, deckSize?: number): Promise<void> {
+    const model: ModelRef = { url: modelUrl, sha256, ...(variant ? { variant } : {}), ...(deckSize ? { deckSize } : {}) }
     await this.ensureLoaded(model)
     this.active = model
   }
@@ -162,8 +165,8 @@ export class BotClient {
    * Ask the coach about a position (plan 6.1), using a search model that may differ from the
    * one playing: it is loaded alongside, and the active model stays as it is.
    */
-  async analyze(modelUrl: string, sha256: string, position: SearchPosition): Promise<PositionAnalysis> {
-    await this.ensureLoaded({ url: modelUrl, sha256 })
+  async analyze(modelUrl: string, sha256: string, position: SearchPosition, deckSize?: number): Promise<PositionAnalysis> {
+    await this.ensureLoaded({ url: modelUrl, sha256, ...(deckSize ? { deckSize } : {}) })
     const response = await this.request({ type: 'analyze', modelUrl, position }, CHOOSE_TIMEOUT_MS)
     if (response.type !== 'analysis') throw new Error('The coach did not return an analysis.')
     return response.analysis

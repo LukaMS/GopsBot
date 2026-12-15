@@ -748,3 +748,24 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
   .adaptive-copy .difficulty-number, .adaptive-copy strong { padding-right: 100px; }
   .adaptive-status { max-width: none; margin: 10px 0 0; text-align: left; }
 }
+
+/* Game length (plan 6.7): the full game and two quick ones. */
+.length-picker { margin-top: 30px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px 22px; }
+.length-title { color: var(--ink-soft); font-family: var(--display); font-size: .68rem; letter-spacing: .13em; text-transform: uppercase; }
+.length-options { display: flex; border: 1px solid rgba(20,55,46,.21); }
+.length-option { min-width: 150px; padding: 12px 18px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; border: 0; border-right: 1px solid rgba(20,55,46,.21); background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: background .2s; }
+.length-option:last-child { border-right: 0; }
+.length-option:hover { background: rgba(255,255,255,.38); }
+.length-option strong { font-family: var(--display); font-size: .95rem; font-weight: 650; }
+.length-option span { color: var(--ink-soft); font-size: .72rem; }
+.length-option.selected { background: var(--felt); color: var(--paper); }
+.length-option.selected span { color: var(--felt-soft); }
+.length-picker + .start-row { margin-top: 22px; }
+.difficulty-card.adaptive-card:disabled { cursor: not-allowed; opacity: .62; }
+.difficulty-card.adaptive-card:disabled:hover { background: transparent; }
+.quick-record strong { color: var(--ink); }
+@media (max-width: 620px) {
+  .length-picker { flex-direction: column; align-items: stretch; gap: 10px; }
+  .length-option { min-width: 0; flex: 1; padding: 11px 12px; }
+  .length-points { display: none; }
+}

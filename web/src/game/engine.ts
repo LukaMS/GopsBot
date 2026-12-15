@@ -8,6 +8,25 @@ export type RoundWinner = 'human' | 'bot' | 'tie'
 export type MatchWinner = 'human' | 'bot' | 'draw'
 export type MatchPhase = 'awaiting_bid' | 'complete'
 
+/** The full game, and the two quick games (plan 6.7). The rules engine itself takes any deck of 2-13 cards, as Python does. */
+export const DECK_SIZES = [13, 9, 7] as const
+export type DeckSize = (typeof DECK_SIZES)[number]
+export const FULL_DECK: DeckSize = 13
+
+export function isDeckSize(value: unknown): value is DeckSize {
+  return value === 13 || value === 9 || value === 7
+}
+
+/** The cards 1..deckSize, ascending. */
+export function deckRanks(deckSize: number = FULL_DECK): Rank[] {
+  return RANKS.slice(0, deckSize)
+}
+
+/** Every point in a deal: 91 for 13 cards, 45 for 9, 28 for 7. */
+export function totalPoints(deckSize: number = FULL_DECK): number {
+  return (deckSize * (deckSize + 1)) / 2
+}
+
 export interface RoundResult {
   readonly round: number
   readonly prize: Rank
@@ -23,6 +42,8 @@ export interface RoundResult {
 
 export interface MatchState {
   readonly seed: number
+  /** Cards per hand and in the prize deck: 13, or fewer in a quick game. */
+  readonly deckSize: number
   readonly round: number
   readonly remainingHumanBids: readonly Rank[]
   readonly remainingBotBids: readonly Rank[]
@@ -56,9 +77,9 @@ function mulberry32(seed: number): () => number {
   }
 }
 
-export function shuffledPrizes(seed: number): Rank[] {
+export function shuffledPrizes(seed: number, deckSize: number = FULL_DECK): Rank[] {
   const random = mulberry32(seed)
-  const prizes = [...RANKS]
+  const prizes = deckRanks(deckSize)
   for (let index = prizes.length - 1; index > 0; index -= 1) {
     const swapIndex = Math.floor(random() * (index + 1))
     ;[prizes[index], prizes[swapIndex]] = [prizes[swapIndex], prizes[index]]
@@ -66,15 +87,17 @@ export function shuffledPrizes(seed: number): Rank[] {
   return prizes
 }
 
-export function startMatch(seed: number): MatchState {
+export function startMatch(seed: number, deckSize: number = FULL_DECK): MatchState {
   if (!Number.isFinite(seed)) throw new Error('Match seed must be a finite number.')
+  if (!Number.isInteger(deckSize) || deckSize < 2 || deckSize > RANKS.length) throw new Error('A deck holds 2 to 13 cards.')
   const normalizedSeed = Math.trunc(seed) >>> 0
-  const prizes = shuffledPrizes(normalizedSeed)
+  const prizes = shuffledPrizes(normalizedSeed, deckSize)
   return {
     seed: normalizedSeed,
+    deckSize,
     round: 1,
-    remainingHumanBids: [...RANKS],
-    remainingBotBids: [...RANKS],
+    remainingHumanBids: deckRanks(deckSize),
+    remainingBotBids: deckRanks(deckSize),
     remainingPrizes: prizes.slice(1),
     revealedPrizes: [prizes[0]],
     currentPrize: prizes[0],
@@ -119,13 +142,13 @@ export function applyBidPair(state: MatchState, humanBid: number, botBid: number
     botScore,
   }
   const history = [...state.history, result]
-  const isComplete = state.round === RANKS.length
+  const isComplete = state.round === state.deckSize
 
   if (isComplete) {
     const winner: MatchWinner = humanScore === botScore ? 'draw' : humanScore > botScore ? 'human' : 'bot'
     return {
       ...state,
-      round: RANKS.length,
+      round: state.deckSize,
       remainingHumanBids: nextHumanBids,
       remainingBotBids: nextBotBids,
       remainingPrizes: [],

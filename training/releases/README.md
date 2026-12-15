@@ -27,6 +27,15 @@ Use them from the repo root with the venv, for example:
 
 `value-deck13-i120.gmlp` (SHA-256 `d972e3c11481411a19b5d7585d581c79869045f18c8b7f3e231c701fbfd38afd`) is the same value network as a browser search model (plan 2.1): the weights plus a `search` header with the reward, the 13 precomputed opening strategies and, since plan 2.2, `endgame` (`cards` 5, `tiebreak` 0.001: the last 5 rounds are solved exactly). It's derived, so regenerate it with `python -m training.gops_rl export-search`, which reproduces it byte for byte, then run `write-fixtures`, because `contracts/fixtures/search-parity.json` names it by hash.
 
+## Quick-game checkpoints (plan 6.7)
+
+| File | Source run and update | Config | SHA-256 |
+|---|---|---|---|
+| `value-deck9-i90.pt` | `training/runs/value-deck9/final.pt`, value iteration 90 (final) | `training/configs/value-deck9.yaml` | `8b958305e00d8ba28c689bbec773671b44b2d09ad4be35c0d33b126e9ea1d61d` |
+| `value-deck7-i60.pt` | `training/runs/value-deck7/final.pt`, value iteration 60 (final) | `training/configs/value-deck7.yaml` | `1f89d470aeb508d3e4b1b59ed16593a78422b6f3d1bc2b69fa39b2bd360e1ae1` |
+
+Both runs started from git revision `86a7e62` plus the 6.7 working tree. They're the Experts of `training/configs/tiers-quick9.json` and `tiers-quick7.json`, exported with `export-tiers --config … --output web/public/models/quick9` (or `quick7`). League them with `league --deck-size 9 --release web/public/models/quick9`.
+
 ## League numbers (from `docs/PROGRESS.md`, plan 1.6)
 
 Scores are the agent's score rate against each opponent, on the league's deals. The targets are in parentheses. The Elo figures come from different leagues, so compare the head-to-heads instead.

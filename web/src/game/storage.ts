@@ -1,6 +1,6 @@
 import { unlockAchievements, isAchievementUnlock, type AchievementUnlock } from './achievements'
 import { dailyKey, isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
-import { applyBidPair, startMatch, type CardLabelStyle, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
+import { applyBidPair, FULL_DECK, isDeckSize, startMatch, type CardLabelStyle, type DeckSize, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
 
 const STORAGE_KEY = 'gops.player-data.v1'
 const MATCH_KEY = 'gops.match-in-progress.v1'
@@ -26,6 +26,18 @@ export interface MatchSummary {
   /** The deal and every round's bids (player, bot), so the match can be replayed (plan 6.5). Older matches don't have them. */
   readonly seed?: number
   readonly bids?: ReadonlyArray<readonly [Rank, Rank]>
+  /** Cards in the deal: 9 or 7 for a quick game (plan 6.7). Older matches don't have it and were all 13. */
+  readonly deckSize?: DeckSize
+}
+
+/** A full 13-card match. Only these count toward the rating, achievements, tier stats and Echo's lessons, which are all calibrated on the full game. */
+export function isFullGame(summary: MatchSummary): boolean {
+  return (summary.deckSize ?? FULL_DECK) === FULL_DECK
+}
+
+/** The full 13-card matches, newest first. */
+export function fullGames(matches: readonly MatchSummary[]): MatchSummary[] {
+  return matches.filter(isFullGame)
 }
 
 export type RevealSpeed = 'relaxed' | 'normal' | 'fast'
@@ -46,6 +58,8 @@ export interface Settings {
 export interface PlayerData {
   readonly schemaVersion: 1
   readonly preferredDifficulty: Difficulty
+  /** The game length last chosen on the home screen (plan 6.7). Older saves have none and get the full game. */
+  readonly preferredDeckSize: DeckSize
   readonly tutorialSeen: boolean
   /** The guided first match has been offered and started, so the home page stops promoting it. */
   readonly coachSeen: boolean
@@ -62,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'norma
 const defaults: PlayerData = {
   schemaVersion: SCHEMA_VERSION,
   preferredDifficulty: 'casual',
+  preferredDeckSize: FULL_DECK,
   tutorialSeen: false,
   coachSeen: false,
   settings: DEFAULT_SETTINGS,
@@ -79,6 +94,8 @@ function isMatchSummary(value: unknown): value is MatchSummary {
   const item = value as Partial<MatchSummary>
   return (item.result === 'human' || item.result === 'bot' || item.result === 'draw') && isDifficulty(item.difficulty)
     && typeof item.humanScore === 'number' && typeof item.botScore === 'number'
+    // A deck size this build doesn't know would be counted as a full game, so the entry is dropped.
+    && (item.deckSize === undefined || isDeckSize(item.deckSize))
 }
 
 const isRank = (value: unknown): value is Rank => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 13
@@ -124,6 +141,7 @@ export function loadPlayerData(): PlayerData {
     return {
       schemaVersion: SCHEMA_VERSION,
       preferredDifficulty: isDifficulty(parsed.preferredDifficulty) ? parsed.preferredDifficulty : 'casual',
+      preferredDeckSize: isDeckSize(parsed.preferredDeckSize) ? parsed.preferredDeckSize : FULL_DECK,
       tutorialSeen: parsed.tutorialSeen === true,
       coachSeen: parsed.coachSeen === true,
       settings: parseSettings(parsed.settings),
@@ -143,6 +161,12 @@ export function savePlayerData(data: PlayerData): void {
 
 export function savePreference(difficulty: Difficulty): PlayerData {
   const data = { ...loadPlayerData(), preferredDifficulty: difficulty }
+  savePlayerData(data)
+  return data
+}
+
+export function saveDeckPreference(deckSize: DeckSize): PlayerData {
+  const data = { ...loadPlayerData(), preferredDeckSize: deckSize }
   savePlayerData(data)
   return data
 }
@@ -168,7 +192,7 @@ export function markCoachSeen(): PlayerData {
 
 /** Adds any newly earned achievements to the saved unlocks, dated `now` (plan 6.9). */
 function withAchievements(data: PlayerData, now: Date): PlayerData {
-  const input = { matches: data.matches, daily: data.daily, today: dailyKey(now) }
+  const input = { matches: fullGames(data.matches), daily: data.daily, today: dailyKey(now) }
   return { ...data, achievements: unlockAchievements(data.achievements, input, now.toISOString()) }
 }
 
@@ -205,6 +229,7 @@ function summarize(state: MatchState, difficulty: Difficulty, modelVersion: stri
     tookFinalPot: state.phase === 'complete' && lastRound?.winner === 'human',
     seed: state.seed,
     bids: state.history.map((round) => [round.humanBid, round.botBid] as const),
+    ...(isDeckSize(state.deckSize) && state.deckSize !== FULL_DECK ? { deckSize: state.deckSize } : {}),
   }
 }
 
@@ -238,6 +263,8 @@ interface StoredMatch {
   readonly bids: ReadonlyArray<readonly [Rank, Rank]>
   /** The date key when this is a daily deal. */
   readonly daily?: string
+  /** A quick game's deck size; absent for the full game. */
+  readonly deckSize?: DeckSize
 }
 
 export interface SavedMatch {
@@ -262,6 +289,7 @@ export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, m
     seed: state.seed,
     bids: state.history.map((round) => [round.humanBid, round.botBid] as const),
     ...(daily ? { daily } : {}),
+    ...(isDeckSize(state.deckSize) && state.deckSize !== FULL_DECK ? { deckSize: state.deckSize } : {}),
   }
   try {
     localStorage.setItem(MATCH_KEY, JSON.stringify(stored))
@@ -273,11 +301,13 @@ export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, m
 export function loadMatchInProgress(): SavedMatch | null {
   try {
     const stored = JSON.parse(localStorage.getItem(MATCH_KEY) || 'null') as StoredMatch | null
-    if (!stored || stored.schemaVersion !== SCHEMA_VERSION || !isDifficulty(stored.difficulty) || !Array.isArray(stored.bids)) {
+    const deckValid = stored?.deckSize === undefined || isDeckSize(stored.deckSize)
+    if (!stored || stored.schemaVersion !== SCHEMA_VERSION || !isDifficulty(stored.difficulty) || !Array.isArray(stored.bids) || !deckValid) {
       if (stored) clearMatchInProgress()
       return null
     }
-    const state = stored.bids.reduce<MatchState>((current, [human, bot]) => applyBidPair(current, human, bot), startMatch(stored.seed))
+    const deal = startMatch(stored.seed, stored.deckSize ?? FULL_DECK)
+    const state = stored.bids.reduce<MatchState>((current, [human, bot]) => applyBidPair(current, human, bot), deal)
     if (state.phase === 'complete') {
       clearMatchInProgress()
       return null

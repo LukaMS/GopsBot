@@ -1,4 +1,4 @@
-import { RANKS, type Rank } from '../game/engine'
+import { deckRanks, FULL_DECK, type Rank } from '../game/engine'
 import { useRankLabel } from './cardLabels'
 import type { PrizeStatus } from '../game/table'
 
@@ -6,16 +6,18 @@ interface BotHandProps {
   readonly remaining: readonly Rank[]
   /** The card the bot just revealed, highlighted while the round resolves. */
   readonly justPlayed?: Rank | null
+  /** Cards in the deal: 13, or a quick game's 9 or 7. */
+  readonly deckSize?: number
 }
 
-/** The bot's thirteen bids in fixed rank order: played cards are public, so they fade to outlines. */
-export function BotHand({ remaining, justPlayed = null }: BotHandProps) {
+/** The bot's bids in fixed rank order: played cards are public, so they fade to outlines. */
+export function BotHand({ remaining, justPlayed = null, deckSize = FULL_DECK }: BotHandProps) {
   const rankLabel = useRankLabel()
   const held = new Set(remaining)
   const summary = remaining.length ? remaining.map(rankLabel).join(', ') : 'none'
   return (
     <div className="bot-hand" role="img" aria-label={`Bot's remaining cards: ${summary}`}>
-      {RANKS.map((rank) => (
+      {deckRanks(deckSize).map((rank) => (
         <span
           key={rank}
           className={`hand-slot ${held.has(rank) ? 'held' : 'played'} ${rank === justPlayed ? 'just-played' : ''}`}
@@ -50,15 +52,17 @@ interface PrizeStripProps {
   readonly names?: { readonly human: string; readonly bot: string }
 }
 
-/** All thirteen prizes in rank order: filled if you took one, outlined if the bot did, dashed while carried. */
+/** Every prize of the deal in rank order: filled if you took one, outlined if the bot did, dashed while carried. */
 export function PrizeStrip({ statuses, names }: PrizeStripProps) {
   const rankLabel = useRankLabel()
-  const upcoming = RANKS.filter((rank) => statuses.get(rank) === 'upcoming')
+  // The statuses hold exactly the deal's prizes, in rank order (see `prizeStatuses`).
+  const ranks = [...statuses.keys()].sort((a, b) => a - b)
+  const upcoming = ranks.filter((rank) => statuses.get(rank) === 'upcoming')
   const upcomingPoints = upcoming.reduce((sum, rank) => sum + rank, 0)
   return (
     <div className="prize-strip">
       <ol aria-label="Prize cards">
-        {RANKS.map((rank) => {
+        {ranks.map((rank) => {
           const status = statuses.get(rank) ?? 'upcoming'
           return (
             <li key={rank} className={`prize-slot ${status}`}>

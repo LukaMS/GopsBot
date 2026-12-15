@@ -7,7 +7,7 @@ const WIDTH = 300
 const HEIGHT = 120
 const PAD = 6
 
-/** Cumulative score of both sides over the 13 rounds. You are a solid line, the bot a dashed one. */
+/** Cumulative score of both sides over the match's rounds. You are a solid line, the bot a dashed one. */
 export function ScoreChart({ match, names = { left: 'You', right: 'Bot' } }: { readonly match: MatchState; readonly names?: { readonly left: string; readonly right: string } }) {
   const { human, bot } = scoreSeries(match.history)
   const top = Math.max(1, ...human, ...bot)
@@ -25,7 +25,7 @@ export function ScoreChart({ match, names = { left: 'You', right: 'Bot' } }: { r
       <figcaption>
         <span className="chart-key human"><i aria-hidden="true" />{names.left} {match.humanScore}</span>
         <span className="chart-key bot"><i aria-hidden="true" />{names.right} {match.botScore}</span>
-        <span className="chart-axis">Round 1 → 13 · up to {top} points</span>
+        <span className="chart-axis">Round 1 → {match.deckSize} · up to {top} points</span>
       </figcaption>
     </figure>
   )

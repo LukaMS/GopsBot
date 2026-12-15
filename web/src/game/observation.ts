@@ -1,5 +1,5 @@
-import type { MatchState, Rank } from './engine'
-import { pointsInPlay, TOTAL_POINTS } from './table'
+import { totalPoints, type MatchState, type Rank } from './engine'
+import { pointsInPlay } from './table'
 
 /**
  * Observation versions, shared with `training/gops_rl/environment.py` and checked against
@@ -39,28 +39,33 @@ function oneHot(rank: Rank | null): number[] {
   return Array.from({ length: 13 }, (_, index) => (rank === index + 1 ? 1 : 0))
 }
 
-/** The bot's view of the table (only public information), in the given observation version. */
+/**
+ * The bot's view of the table (only public information), in the given observation version. Quick
+ * games (plan 6.7) use the same features, scaled by the deal's own total and length, as
+ * `GOPSEnvironment.observe` does for any deck size; their models are trained per deck size.
+ */
 export function encodeBotObservation(state: MatchState, version: ObservationVersion = OBSERVATION_VERSION): Float32Array {
   if (state.phase !== 'awaiting_bid' || state.currentPrize === null) {
     throw new Error('A bot observation requires an active round.')
   }
+  const total = totalPoints(state.deckSize)
   const features = [
     ...mask(state.remainingBotBids),
     ...mask(state.remainingHumanBids),
     ...mask(state.remainingPrizes),
     ...oneHot(state.currentPrize),
-    state.carriedPot / TOTAL_POINTS,
-    state.botScore / TOTAL_POINTS,
-    state.humanScore / TOTAL_POINTS,
-    (state.round - 1) / 12,
+    state.carriedPot / total,
+    state.botScore / total,
+    state.humanScore / total,
+    (state.round - 1) / Math.max(1, state.deckSize - 1),
   ]
   if (version >= 2) {
-    const inPlay = pointsInPlay(state.humanScore, state.botScore)
+    const inPlay = pointsInPlay(state.humanScore, state.botScore, state.deckSize)
     features.push(
-      (state.botScore - state.humanScore) / TOTAL_POINTS,
-      inPlay / TOTAL_POINTS,
+      (state.botScore - state.humanScore) / total,
+      inPlay / total,
       (state.carriedPot + state.currentPrize) / inPlay,
-      clinchNeed(state.botScore, state.humanScore, inPlay) / TOTAL_POINTS,
+      clinchNeed(state.botScore, state.humanScore, inPlay) / total,
     )
   }
   return new Float32Array(features)
