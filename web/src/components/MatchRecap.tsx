@@ -1,5 +1,7 @@
 import { rankLabel, type CardLabelStyle, type MatchState, type Rank } from '../game/engine'
 import { keyMoments, roundOutcome, scoreSeries } from '../game/recap'
+import type { RoundReview } from '../game/review'
+import { GradeCell } from './CoachReview'
 
 const WIDTH = 300
 const HEIGHT = 120
@@ -62,14 +64,14 @@ export function KeyMoments({ match, labels }: { readonly match: MatchState; read
   )
 }
 
-/** Every round on one line: the prize, both bids, and who got the pot. */
-export function RoundRecap({ match, labels }: { readonly match: MatchState; readonly labels: CardLabelStyle }) {
+/** Every round on one line: the prize, both bids, and who got the pot, plus the coach's grade once the review has run. */
+export function RoundRecap({ match, labels, reviews }: { readonly match: MatchState; readonly labels: CardLabelStyle; readonly reviews?: readonly RoundReview[] }) {
   return (
     <details className="round-recap">
       <summary>Round by round</summary>
       <table>
         <caption className="sr-only">Every round of the match</caption>
-        <thead><tr><th scope="col">Rd</th><th scope="col">Prize</th><th scope="col">You</th><th scope="col">Bot</th><th scope="col">Result</th></tr></thead>
+        <thead><tr><th scope="col">Rd</th><th scope="col">Prize</th><th scope="col">You</th><th scope="col">Bot</th><th scope="col">Result</th>{reviews && <th scope="col">Coach</th>}</tr></thead>
         <tbody>
           {match.history.map((round) => (
             <tr key={round.round} className={round.winner}>
@@ -78,6 +80,7 @@ export function RoundRecap({ match, labels }: { readonly match: MatchState; read
               <td className={round.winner === 'human' ? 'took' : undefined}>{rankLabel(round.humanBid, labels)}</td>
               <td className={round.winner === 'bot' ? 'took' : undefined}>{rankLabel(round.botBid, labels)}</td>
               <td>{roundOutcome(round)}</td>
+              {reviews && <GradeCell review={reviews.find((review) => review.round === round.round)} />}
             </tr>
           ))}
         </tbody>

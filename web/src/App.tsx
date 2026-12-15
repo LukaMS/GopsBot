@@ -1,9 +1,12 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { PositionAnalysis } from './bot/analysis'
 import { loadManifest } from './bot/catalogue'
 import { BotClient } from './bot/client'
 import type { BotEngine, ModelEntry } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
 import { ChallengeShare } from './components/ChallengeShare'
+import { CoachReview } from './components/CoachReview'
+import { useMatchReview } from './components/useMatchReview'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { usePrefersReducedMotion, useTicker } from './components/motion'
 import { playSound, type SoundName } from './components/sound'
@@ -40,6 +43,8 @@ import {
 } from './game/storage'
 import { carriedPrizes, matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
 import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
+import { playerPosition, suggestedBids } from './game/review'
+import type { SearchPosition } from './bot/search'
 
 type Screen = 'home' | 'game' | 'results'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
@@ -65,6 +70,17 @@ const CARRY_SOUND_S = 0.2
 
 /** Reveal timing and CSS animation durations are both scaled by the player's speed setting. */
 const REVEAL_SCALE: Record<RevealSpeed, number> = { relaxed: 1.4, normal: 1, fast: 0.5 }
+
+/** Tiers where the player may ask the coach for a hint during play (plan 6.1). */
+const HINT_TIERS: ReadonlySet<Difficulty> = new Set(['beginner', 'casual'])
+
+/** A hint for one round of one match: loading, the suggested bids, or a failure. */
+interface Hint {
+  readonly match: number
+  readonly round: number
+  readonly status: 'loading' | 'ready' | 'error'
+  readonly options: readonly { readonly rank: Rank; readonly share: number }[]
+}
 
 /** Which confirmation is open on the home screen. */
 type Confirm = 'forfeit' | 'replace' | 'reset' | null
@@ -140,6 +156,9 @@ export function App() {
   /** The current match is the guided first one, so rounds 1-3 carry coach tips. */
   const [coaching, setCoaching] = useState(false)
   const [tipDismissed, setTipDismissed] = useState(0)
+  const [hint, setHint] = useState<Hint | null>(null)
+  /** Counts matches started this visit, so a hint never carries into the next match on the same deal. */
+  const [matchNumber, setMatchNumber] = useState(0)
   /** Which home-screen action the current load (and any load error) belongs to. */
   const [loadTarget, setLoadTarget] = useState<'new' | 'resume'>('new')
   /** One client for the whole visit; it keeps its worker and loaded models between matches. */
@@ -150,6 +169,7 @@ export function App() {
   /** Set when the player asks to change difficulty from the results, so the home screen opens on the picker. */
   const scrollToPickerRef = useRef(false)
   const revealing = reveal !== null
+  const review = useMatchReview(screen === 'results' ? match : null, coachAnalysis)
   const settings = playerData.settings
   const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
   const withLabels = (node: ReactNode) => <CardLabelContext value={settings.cardLabels}>{node}</CardLabelContext>
@@ -157,6 +177,27 @@ export function App() {
   /** Play a table sound if the player turned sounds on; delays follow the animations they accompany. */
   function sound(name: SoundName, delaySeconds = 0) {
     if (playerData.settings.soundEffects) playSound(name, reducedMotion ? 0 : delaySeconds)
+  }
+
+  /** The coach reads positions with the Expert's search network, loaded next to whichever tier is playing. */
+  async function coachAnalysis(position: SearchPosition): Promise<PositionAnalysis> {
+    const manifest = await loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
+    const entry = manifest.models.find((item) => item.difficulty === 'expert')
+    if (!entry || (entry.engine !== 'search' && entry.engine !== 'exploit')) throw new Error('The coach is not available with these models.')
+    return botRef.current.analyze(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256, position)
+  }
+
+  async function requestHint() {
+    if (!match || match.phase !== 'awaiting_bid' || thinking || revealing) return
+    const round = match.round
+    const id = matchNumber
+    setHint({ match: id, round, status: 'loading', options: [] })
+    try {
+      const analysis = await coachAnalysis(playerPosition(match))
+      setHint((current) => (current?.match === id && current.round === round ? { ...current, status: 'ready', options: suggestedBids(analysis) } : current))
+    } catch {
+      setHint((current) => (current?.match === id && current.round === round ? { ...current, status: 'error' } : current))
+    }
   }
 
   function updateSettings(changes: Partial<Settings>) {
@@ -313,6 +354,8 @@ export function App() {
       setDifficulty(tier)
       setCoaching(guided)
       setTipDismissed(0)
+      setHint(null)
+      setMatchNumber((count) => count + 1)
       if (guided) setPlayerData(markCoachSeen())
       // "Try next tier" makes that tier the default. A challenge (which has a seed) only sets this session's rival.
       if (replay?.tier && replay.seed === undefined) setPlayerData(savePreference(tier))
@@ -481,6 +524,9 @@ export function App() {
     const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore)
     const canFinish = match.phase === 'awaiting_bid' && !revealing && matchOutlook(match.humanScore, match.botScore) !== 'open' && match.remainingHumanBids.length > 1
     const outcome = result?.winner ?? null
+    const canHint = HINT_TIERS.has(difficulty) && match.phase === 'awaiting_bid'
+    const shownHint = canHint && !revealing && hint?.match === matchNumber && hint.round === match.round ? hint : null
+    const hinted = new Set(shownHint?.status === 'ready' ? shownHint.options.map((option) => option.rank) : [])
     const tip = coaching && !thinking && !revealing && match.phase === 'awaiting_bid' && match.round <= 3 && tipDismissed < match.round ? coachTip(match.round, label(shownPrize)) : null
     // The pot's earlier tied prizes; during a reveal the round being revealed isn't carried yet.
     const carryStack = carriedPrizes(result ? match.history.slice(0, -1) : match.history)
@@ -613,9 +659,31 @@ export function App() {
                   <div><button type="button" onClick={() => setTipDismissed(match.round)}>Got it</button><button type="button" onClick={() => setCoaching(false)}>Hide tips</button></div>
                 </aside>
               )}
+              {shownHint && (
+                <aside className="coach coach-hint" aria-label="Coach hint">
+                  <p role="status">
+                    {shownHint.status === 'loading' && 'The coach is reading the table…'}
+                    {shownHint.status === 'error' && 'The coach couldn’t give a hint this time.'}
+                    {shownHint.status === 'ready' && (
+                      <>
+                        <strong>Hint.</strong>{' '}
+                        {shownHint.options.length === 1
+                          ? `Best play bids ${label(shownHint.options[0].rank)} here.`
+                          : `Best play mixes ${shownHint.options.map((option) => `${label(option.rank)} (${Math.round(option.share * 100)}%)`).join(', ')}, so the rival can’t predict it.`}
+                      </>
+                    )}
+                  </p>
+                  <div><button type="button" onClick={() => setHint(null)}>Hide hint</button></div>
+                </aside>
+              )}
               <div className="hand-heading">
                 <div><span className="status-dot human" />YOUR HAND</div>
-                <span>{selectedBid ? `${label(selectedBid)} selected${settings.tapToPlay ? ' · tap again to play' : ''}` : 'Select a bid'}</span>
+                <span className="hand-status">
+                  {selectedBid ? `${label(selectedBid)} selected${settings.tapToPlay ? ' · tap again to play' : ''}` : 'Select a bid'}
+                  {canHint && !shownHint && (
+                    <button className="hint-button" type="button" disabled={thinking || revealing} onClick={() => void requestHint()}>Hint</button>
+                  )}
+                </span>
               </div>
               <div className="human-hand" style={{ '--hand-row': handRow } as React.CSSProperties}>
                 {match.remainingHumanBids.map((rank) => (
@@ -624,6 +692,7 @@ export function App() {
                     rank={rank}
                     suit="spade"
                     selected={selectedBid === rank}
+                    className={hinted.has(rank) ? 'hinted' : undefined}
                     disabled={thinking || revealing}
                     onClick={() => onCardClick(rank)}
                     compact
@@ -683,7 +752,8 @@ export function App() {
           {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
           <ScoreChart match={match} />
           <KeyMoments match={match} labels={settings.cardLabels} />
-          <RoundRecap match={match} labels={settings.cardLabels} />
+          <CoachReview review={review} coachName={personaFor('expert').name} />
+          <RoundRecap match={match} labels={settings.cardLabels} reviews={review.state.status === 'done' ? review.state.reviews : undefined} />
         </div>
       </main>
     )

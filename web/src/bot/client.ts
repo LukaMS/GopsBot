@@ -1,9 +1,12 @@
 import type { Rank } from '../game/engine'
+import type { PositionAnalysis } from './analysis'
+import type { SearchPosition } from './search'
 import type { BotEngine, WorkerRequest, WorkerResponse } from './types'
 
 type WorkerRequestPayload =
   | { type: 'init'; modelUrl: string; sha256: string }
   | { type: 'choose'; modelUrl: string; observation: number[]; legalRanks: Rank[] }
+  | { type: 'analyze'; modelUrl: string; position: SearchPosition }
 
 interface PendingRequest {
   readonly resolve: (response: WorkerResponse) => void
@@ -130,6 +133,17 @@ export class BotClient {
     )
     if (response.type !== 'choice') throw new Error('The bot did not return a bid.')
     return response
+  }
+
+  /**
+   * Ask the coach about a position (plan 6.1), using a search model that may differ from the
+   * one playing: it is loaded alongside, and the active model stays as it is.
+   */
+  async analyze(modelUrl: string, sha256: string, position: SearchPosition): Promise<PositionAnalysis> {
+    await this.ensureLoaded({ url: modelUrl, sha256 })
+    const response = await this.request({ type: 'analyze', modelUrl, position }, CHOOSE_TIMEOUT_MS)
+    if (response.type !== 'analysis') throw new Error('The coach did not return an analysis.')
+    return response.analysis
   }
 
   /** Stop the worker. The client stays usable: the next call starts a fresh one. */

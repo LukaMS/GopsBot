@@ -71,3 +71,25 @@ test('outcomes never rely on colour alone', async ({ page }) => {
   const ledger = page.locator('.history-list b')
   await expect(ledger).toHaveText(['Carry', 'Lost', 'Won'])
 })
+
+test('the coach\'s hint and post-game review meet WCAG AA', async ({ page }) => {
+  test.setTimeout(90_000)
+  // The clinched seed-42 match from the flows tests, finished at once.
+  await page.goto('/')
+  await page.evaluate(() => {
+    const bids = [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot])
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
+  })
+  await page.reload()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await page.getByRole('button', { name: 'Hint', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: 'Coach hint' })).toContainText('Hint.', { timeout: 30000 })
+  await expectNoViolations(page)
+
+  await page.getByRole('button', { name: /Finish now/ }).click()
+  await page.getByRole('button', { name: 'Review my bids' }).click()
+  await expect(page.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 30000 })
+  await page.getByText('Round by round').click()
+  await expectNoViolations(page)
+})

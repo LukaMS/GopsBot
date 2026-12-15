@@ -25,6 +25,8 @@ async function playRound(page: Page, round: number) {
 for (const tier of ['Casual', 'Skilled']) {
   test(`${tier} plays by its policy network`, async ({ page }) => {
     await enter(page, tier)
+    // The coach's hint is offered on Beginner and Casual only (plan 6.1).
+    await expect(page.getByRole('button', { name: 'Hint', exact: true })).toHaveCount(tier === 'Casual' ? 1 : 0)
     for (let round = 1; round <= 2; round += 1) {
       await playRound(page, round)
       await expect(page.locator('main.game-shell')).toHaveAttribute('data-bot-engine', 'policy')

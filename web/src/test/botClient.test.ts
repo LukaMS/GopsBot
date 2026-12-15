@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BotClient } from '../bot/client'
 import { forgetManifest, loadManifest } from '../bot/catalogue'
+import type { SearchPosition } from '../bot/search'
 import type { WorkerRequest, WorkerResponse } from '../bot/types'
 
 class FakeWorker {
@@ -28,6 +29,11 @@ class FakeWorker {
         this.onmessage?.({ data: { type: 'ready', requestId: message.requestId } } as MessageEvent<WorkerResponse>)
       } else if (!this.loadedModels.has(message.modelUrl)) {
         this.onmessage?.({ data: { type: 'error', requestId: message.requestId, message: 'not loaded' } } as MessageEvent<WorkerResponse>)
+      } else if (message.type === 'analyze') {
+        const cards = [...message.position.own].sort((a, b) => a - b)
+        this.onmessage?.({
+          data: { type: 'analysis', requestId: message.requestId, analysis: { cards, best: cards.map(() => 1 / cards.length), bidValues: cards.map(() => 0.5), value: 0.5, source: 'network' as const } },
+        } as unknown as MessageEvent<WorkerResponse>)
       } else {
         this.onmessage?.({
           data: { type: 'choice', requestId: message.requestId, rank: message.legalRanks[0], engine: 'policy', latencyMs: 1 },
@@ -74,6 +80,25 @@ describe('BotClient', () => {
     await bot.initialize('/m/b.gmlp', 'bb')
     await bot.initialize('/m/a.gmlp', 'aa')
     expect(FakeWorker.instances[0].fetched).toEqual(['/m/a.gmlp', '/m/b.gmlp'])
+  })
+
+  it('loads the coach model alongside the active one without switching the bot', async () => {
+    const bot = new BotClient()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    const position = { round: 12, own: [4, 9], rival: [2, 13], unrevealed: [5], prize: 7, carried: 0, ownScore: 40, rivalScore: 35 } satisfies SearchPosition
+    const analysis = await bot.analyze('/m/expert.gmlp', 'ee', position)
+    expect(analysis.cards).toEqual([4, 9])
+    await bot.analyze('/m/expert.gmlp', 'ee', { ...position, own: [9, 4], rival: [2, 13], unrevealed: [5] })
+    expect(FakeWorker.instances[0].fetched).toEqual(['/m/a.gmlp', '/m/expert.gmlp'])
+    // The bot still bids with the model it was initialized with.
+    const requests: WorkerRequest[] = []
+    const post = FakeWorker.instances[0].postMessage.bind(FakeWorker.instances[0])
+    FakeWorker.instances[0].postMessage = (message: WorkerRequest) => {
+      requests.push(message)
+      post(message)
+    }
+    await bot.choose(observation, [3, 5])
+    expect(requests.map((request) => request.modelUrl)).toEqual(['/m/a.gmlp'])
   })
 
   it('replaces a crashed worker at once and reloads the model on the next bid', async () => {

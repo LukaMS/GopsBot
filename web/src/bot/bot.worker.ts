@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { analyzePosition } from './analysis'
 import { createEngine, type TierEngine } from './engines'
 import type { WorkerRequest, WorkerResponse } from './types'
 
@@ -31,6 +32,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     }
     const engine = engines.get(message.modelUrl)
     if (!engine) throw new Error('The bot model has not loaded.')
+    if (message.type === 'analyze') {
+      if (!engine.searchModel) throw new Error('The coach needs a search model.')
+      post({ type: 'analysis', requestId: message.requestId, analysis: analyzePosition(engine.searchModel, message.position) })
+      return
+    }
     if (message.legalRanks.length === 0) throw new Error('The bot has no legal bid.')
     const started = performance.now()
     const rank = engine.choose(message.observation, message.legalRanks)

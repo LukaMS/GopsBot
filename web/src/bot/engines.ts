@@ -16,6 +16,8 @@ import type { BotEngine } from './types'
 
 export interface TierEngine {
   readonly kind: BotEngine
+  /** The value network of a search engine, which the coach (`analysis.ts`) reads too. */
+  readonly searchModel?: Mlp
   /** Pick a bid. `legalRanks` must be the bot's hand. Stateful engines expect every round of a match in order. */
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random?: () => number): Rank
 }
@@ -64,6 +66,10 @@ class SearchEngine implements TierEngine {
   readonly kind = 'search'
   constructor(private readonly mlp: Mlp) {}
 
+  get searchModel(): Mlp {
+    return this.mlp
+  }
+
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
     checkSize(this.mlp, observation)
     const { cards, strategy } = searchStrategy(this.mlp, checkHand(observation, legalRanks))
@@ -76,6 +82,10 @@ class ExploitEngine implements TierEngine {
   private readonly expert: ExpertEngine
   constructor(private readonly mlp: Mlp) {
     this.expert = new ExpertEngine(mlp)
+  }
+
+  get searchModel(): Mlp {
+    return this.mlp
   }
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {

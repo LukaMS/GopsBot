@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the rest of Phase 6 (new features). Every task in Phases 0–5 is done, and 6.4 is done too, so the user needs to pick which feature to build first.
+- **Next:** the rest of Phase 6 (new features): 6.3 Daily Deal is next in the suggested order, but the user picks.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4 commit is local until the user asks for a push.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8 and 6.1 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,15 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.1 Coach / post-game analysis
+- **How a bid is graded:** `bot/analysis.ts` takes the matrix game the Expert plays in that position. That is the shipped round-1 matrix, the network search, or the exact endgame payoffs from 5 cards; `search.ts` gains `searchPayoff` for this. It solves the matrix and values each bid against the rival's equilibrium column mix, as an expected match score `(v + 1) / 2`. The loss is the best bid's value minus the played bid's value, so equilibrium bids lose 0.
+- **Grades** (`game/review.ts`, `GRADE_LIMITS`, in win chance): best < 0.5%, good < 2%, inaccuracy < 5%, mistake < 12%, blunder above that. Rounds played after a clinch are `decided`, the 13th card is `forced`, and neither is graded or analysed. "Biggest mistakes" lists up to 3 bids that lost at least 2%, with best play's likeliest bids (≥ 10% each, at most 3) and whether the bid was too low, too high or in between.
+- **Calibration** (12 games per style against an equilibrium-playing bot; share of bids losing ≥ 2 / 5 / 12 points of win chance): random 21 / 15 / 10%, noisy prize-matcher 6 / 3 / 3%, exact prize-matcher 3 / 1 / 1%, equilibrium 0. Mean total loss per game: 0.34, 0.10, 0.04 and 0.
+- **Plumbing:** a new worker request `analyze` (`types.ts`, `bot.worker.ts`). `BotClient.analyze` loads the Expert's `.gmlp` next to the playing tier without switching the active model. Search engines expose `searchModel`. The results page runs the review only when the player presses "Review my bids", one round per request, so the bot can still answer a new match in between. The review is dropped when the match changes (`useMatchReview`). Done, it shows grade counts, the biggest mistakes, and a Coach column in "Round by round".
+- **Hint:** on Beginner and Casual a "Hint" button by the hand heading. It names best play's bids (with shares when it mixes) and rings those cards in gold. It is cleared on the next round and on a new match (`matchNumber`), so a rematch of the same deal doesn't show a stale hint.
+- **Tests:** `review.test.ts` (10 tests: round 1 agrees with the shipped openings to 1e-4 and the endgame with the bot's strategy to 1e-9, the sources by round, a blunder case, replay, grading, the decided rounds); a client test for loading the coach model alongside; `e2e/coach.spec.ts` (hint, review); a Casual/Skilled hint check in `tiers.spec.ts`; an axe run over the hint and the finished review. Lint, 120 unit, build, 46 e2e (chromium + mobile-chromium) and 169 Python tests pass. Screenshots checked at 1366×860 and 390×844. Below 380 px the grade tiles wrap to 3 columns so "Inaccuracy" fits.
+- **Limits:** the measure is regret against an equilibrium rival, so it can't call out predictable play. An exact prize-matcher scores almost all "Best", even though the Expert beats it. The network rounds (2–8) are as accurate as the value net, so losses under about 1% there are noise. **Not verified:** speed on a real phone (in Node a full review takes about 0.5 s); the network rounds are the costly ones.
 
 ### 6.8 PWA / offline install
 - `web/public/manifest.webmanifest` (relative `start_url`/`scope`, so it works under the `/GopsBot/` base) with icons `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, rendered from `favicon.svg` with Playwright's Chromium.

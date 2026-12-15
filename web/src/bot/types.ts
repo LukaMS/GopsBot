@@ -1,4 +1,6 @@
 import type { Difficulty, Rank } from '../game/engine'
+import type { PositionAnalysis } from './analysis'
+import type { SearchPosition } from './search'
 
 export interface ModelEntry {
   readonly difficulty: Difficulty
@@ -32,8 +34,10 @@ export type BotEngine = 'persona' | 'policy' | 'search' | 'exploit'
 export type WorkerRequest =
   | { type: 'init'; requestId: number; modelUrl: string; sha256: string }
   | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[] }
+  | { type: 'analyze'; requestId: number; modelUrl: string; position: SearchPosition }
 
 export type WorkerResponse =
   | { type: 'ready'; requestId: number }
   | { type: 'choice'; requestId: number; rank: Rank; engine: BotEngine; latencyMs: number }
+  | { type: 'analysis'; requestId: number; analysis: PositionAnalysis }
   | { type: 'error'; requestId: number; message: string }

@@ -228,6 +228,30 @@ export function searchStrategy(model: Mlp, position: SearchPosition, options: Se
   return { cards, strategy: solution.row, value: solution.value, matrix, source: 'network' }
 }
 
+/**
+ * The matrix game the search bot plays in `position`: the shipped round-1 matrix, the exact
+ * endgame payoffs, or the network search, as `searchStrategy` and the Expert choose them. Rows
+ * follow `position.own` ascending and columns `position.rival` ascending. Used by the coach
+ * (`analysis.ts`), which needs every bid's value and not only the equilibrium.
+ */
+export function searchPayoff(model: Mlp, position: SearchPosition): { readonly matrix: number[][]; readonly source: SearchResult['source'] } {
+  const search = model.header.search
+  if (!search) throw new Error('This model is not a search model.')
+  if (search.deckSize !== DECK_SIZE) throw new Error(`The search model is for ${search.deckSize} cards.`)
+  if (position.round === 1 && position.own.length === DECK_SIZE) {
+    const opening = search.openingMatrices?.[position.prize - 1]
+    if (opening?.length === DECK_SIZE) return { matrix: opening.map((row) => [...row]), source: 'opening' }
+  }
+  const endgame = search.endgame
+  if (endgame && position.own.length <= Math.min(endgame.cards, MAX_ENDGAME_CARDS)) {
+    const matrix = endgameSolverFor(model, search.reward, endgame.tiebreak).payoff(
+      position.own, position.rival, position.unrevealed, position.prize + position.carried, position.ownScore - position.rivalScore,
+    )
+    return { matrix, source: 'endgame' }
+  }
+  return { matrix: payoffMatrix(model, search.reward, position), source: 'network' }
+}
+
 /** Draw a card from a mixed strategy. */
 export function sampleStrategy(cards: readonly Rank[], strategy: ArrayLike<number>, random: () => number = Math.random): Rank {
   let total = 0
