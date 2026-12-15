@@ -36,6 +36,8 @@ export interface PlayerData {
   readonly schemaVersion: 1
   readonly preferredDifficulty: Difficulty
   readonly tutorialSeen: boolean
+  /** The guided first match has been offered and started, so the home page stops promoting it. */
+  readonly coachSeen: boolean
   readonly settings: Settings
   readonly matches: readonly MatchSummary[]
 }
@@ -46,6 +48,7 @@ const defaults: PlayerData = {
   schemaVersion: SCHEMA_VERSION,
   preferredDifficulty: 'casual',
   tutorialSeen: false,
+  coachSeen: false,
   settings: DEFAULT_SETTINGS,
   matches: [],
 }
@@ -89,6 +92,7 @@ export function loadPlayerData(): PlayerData {
       schemaVersion: SCHEMA_VERSION,
       preferredDifficulty: isDifficulty(parsed.preferredDifficulty) ? parsed.preferredDifficulty : 'casual',
       tutorialSeen: parsed.tutorialSeen === true,
+      coachSeen: parsed.coachSeen === true,
       settings: parseSettings(parsed.settings),
       // A malformed entry (another build, or edited storage) is dropped rather than crashing the record.
       matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES) : [],
@@ -117,6 +121,12 @@ export function saveSettings(changes: Partial<Settings>): PlayerData {
 
 export function markTutorialSeen(): PlayerData {
   const data = { ...loadPlayerData(), tutorialSeen: true }
+  savePlayerData(data)
+  return data
+}
+
+export function markCoachSeen(): PlayerData {
+  const data = { ...loadPlayerData(), coachSeen: true }
   savePlayerData(data)
   return data
 }

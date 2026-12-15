@@ -5,6 +5,7 @@ import {
   clearPlayerData,
   loadMatchInProgress,
   loadPlayerData,
+  markCoachSeen,
   markTutorialSeen,
   recordForfeit,
   recordMatch,
@@ -27,7 +28,9 @@ describe('local player data', () => {
 
   it('keeps data saved before settings existed', () => {
     localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, preferredDifficulty: 'skilled', tutorialSeen: true, matches: [] }))
-    expect(loadPlayerData()).toMatchObject({ preferredDifficulty: 'skilled', settings: { tapToPlay: true } })
+    expect(loadPlayerData()).toMatchObject({ preferredDifficulty: 'skilled', coachSeen: false, settings: { tapToPlay: true } })
+    markCoachSeen()
+    expect(loadPlayerData().coachSeen).toBe(true)
   })
 
   it('fills in missing settings and rejects unknown values', () => {

@@ -10,6 +10,7 @@ import { PlayingCard } from './components/PlayingCard'
 import { SettingsDialog } from './components/SettingsDialog'
 import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
+import { coachTip } from './game/coach'
 import { Crest } from './components/Crest'
 import { PERSONAS, personaFor } from './game/personas'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
@@ -20,6 +21,7 @@ import {
   clearPlayerData,
   loadMatchInProgress,
   loadPlayerData,
+  markCoachSeen,
   markTutorialSeen,
   recordForfeit,
   recordMatch,
@@ -105,7 +107,7 @@ export function App() {
   const [difficulty, setDifficulty] = useState<Difficulty>(initialData.preferredDifficulty)
   const rival = personaFor(difficulty)
   const [playerData, setPlayerData] = useState<PlayerData>(initialData)
-  const [showTutorial, setShowTutorial] = useState(!initialData.tutorialSeen)
+  const [showTutorial, setShowTutorial] = useState(false)
   const [match, setMatch] = useState<MatchState | null>(null)
   const [selectedBid, setSelectedBid] = useState<Rank | null>(null)
   const [modelEntry, setModelEntry] = useState<ModelEntry | null>(null)
@@ -123,6 +125,9 @@ export function App() {
   const [resumable, setResumable] = useState<SavedMatch | null>(() => loadMatchInProgress())
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [showSettings, setShowSettings] = useState(false)
+  /** The current match is the guided first one, so rounds 1-3 carry coach tips. */
+  const [coaching, setCoaching] = useState(false)
+  const [tipDismissed, setTipDismissed] = useState(0)
   /** Which home-screen action the current load (and any load error) belongs to. */
   const [loadTarget, setLoadTarget] = useState<'new' | 'resume'>('new')
   /** One client for the whole visit; it keeps its worker and loaded models between matches. */
@@ -253,6 +258,8 @@ export function App() {
     setReveal(null)
   }
 
+  const firstRun = !playerData.coachSeen && playerData.matches.length === 0 && !resumable
+
   const totals = useMemo(() => {
     const wins = playerData.matches.filter((item) => item.result === 'human').length
     const losses = playerData.matches.filter((item) => item.result === 'bot').length
@@ -272,8 +279,8 @@ export function App() {
    * `forfeiting` is a saved match the player chose to give up; it is only recorded once the new
    * match has loaded, so a failed load leaves the saved match (and the record) untouched.
    */
-  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch) {
-    const tier = resume?.difficulty ?? difficulty
+  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch, guided = false) {
+    const tier = guided ? 'beginner' : resume?.difficulty ?? difficulty
     setError(null)
     setLoadTarget(resume ? 'resume' : 'new')
     setLoadState('loading')
@@ -290,6 +297,9 @@ export function App() {
       if (forfeiting) forfeitSavedMatch(forfeiting)
       setModelEntry(entry)
       setDifficulty(tier)
+      setCoaching(guided)
+      setTipDismissed(0)
+      if (guided) setPlayerData(markCoachSeen())
       setMatch(resume?.state ?? startMatch(createSeed()))
       setResumable(null)
       setSelectedBid(null)
@@ -412,6 +422,7 @@ export function App() {
     setThinking(false)
     setLedgerOpen(false)
     setScreen('home')
+    setCoaching(false)
     setMatch(null)
     setSelectedBid(null)
     setError(null)
@@ -442,6 +453,7 @@ export function App() {
     const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore)
     const canFinish = match.phase === 'awaiting_bid' && !revealing && matchOutlook(match.humanScore, match.botScore) !== 'open' && match.remainingHumanBids.length > 1
     const outcome = result?.winner ?? null
+    const tip = coaching && !thinking && !revealing && match.phase === 'awaiting_bid' && match.round <= 3 && tipDismissed < match.round ? coachTip(match.round, label(shownPrize)) : null
     // The pot's earlier tied prizes; during a reveal the round being revealed isn't carried yet.
     const carryStack = carriedPrizes(result ? match.history.slice(0, -1) : match.history)
     const motionScale = REVEAL_SCALE[settings.revealSpeed]
@@ -567,6 +579,12 @@ export function App() {
             </div>
 
             <div className="human-zone">
+              {tip && (
+                <aside className="coach" aria-label="Coach tip">
+                  <p><strong>{tip.title}</strong> {tip.body}</p>
+                  <div><button type="button" onClick={() => setTipDismissed(match.round)}>Got it</button><button type="button" onClick={() => setCoaching(false)}>Hide tips</button></div>
+                </aside>
+              )}
               <div className="hand-heading">
                 <div><span className="status-dot human" />YOUR HAND</div>
                 <span>{selectedBid ? `${label(selectedBid)} selected${settings.tapToPlay ? ' · tap again to play' : ''}` : 'Select a bid'}</span>
@@ -664,7 +682,12 @@ export function App() {
           <p className="eyebrow"><span /> Game of Pure Strategy</p>
           <h1>Thirteen cards.<br /><em>Nothing</em> left to chance.</h1>
           <p className="hero-lede">Read the prize. Read the opponent. Outbid a rival that learned the game by playing itself.</p>
-          <a className="primary-button hero-rival" href="#rival">Choose your rival <span>↓</span></a>
+          {firstRun && (
+            <button className="primary-button hero-guided" type="button" onClick={() => void startGame(undefined, undefined, true)} disabled={loadState === 'loading'}>
+              {loadState === 'loading' && loadTarget === 'new' ? 'Loading Pip…' : 'Play a guided first match'} <span>→</span>
+            </button>
+          )}
+          <a className={`${firstRun ? 'secondary-button' : 'primary-button'} hero-rival`} href="#rival">Choose your rival <span>↓</span></a>
           <button className="text-button" type="button" onClick={() => setShowTutorial(true)}>Learn the game <span>↗</span></button>
         </div>
         <div className="hero-table" aria-hidden="true">

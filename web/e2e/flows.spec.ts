@@ -29,6 +29,36 @@ test('the first screen links to the rival picker', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'How sharp should the table be?' })).toBeInViewport({ timeout: 5000 })
 })
 
+test('a first visit offers a guided match against Beginner with tips for three rounds', async ({ page }) => {
+  await page.goto('/')
+  // No popup on a first visit.
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const guided = page.getByRole('button', { name: 'Play a guided first match' })
+  await expect(guided).toBeInViewport()
+  await guided.click()
+  await expect(page.locator('.bot-zone .rival-name')).toHaveText('Pip', { timeout: 50000 })
+
+  const tip = page.getByRole('complementary', { name: 'Coach tip' })
+  await expect(tip).toContainText('Round 1.')
+  await page.getByRole('button', { name: 'Got it' }).click()
+  await expect(tip).toBeHidden()
+  for (const round of [1, 2, 3]) {
+    if (round > 1) await expect(tip).toContainText(`Round ${round}.`)
+    await page.getByRole('button', { name: /^Bid .* of spades/ }).first().click()
+    await page.getByRole('button', { name: /^Play / }).click()
+    await waitForNextRound(page, round + 1)
+  }
+  await expect(tip).toBeHidden()
+
+  // The offer is gone after the first guided match, and the rules stay one click away.
+  await page.getByRole('button', { name: 'Return to home' }).click()
+  await page.getByRole('button', { name: 'Forfeit', exact: true }).click()
+  await page.getByRole('alertdialog', { name: 'Forfeit this match?' }).getByRole('button', { name: 'Forfeit' }).click()
+  await expect(page.getByRole('button', { name: 'Play a guided first match' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'How to play' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+})
+
 test('plays from the keyboard and by tapping the selected card again', async ({ page }) => {
   await enterBeginnerTable(page)
 

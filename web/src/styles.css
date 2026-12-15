@@ -480,3 +480,16 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
+
+/* Guided first match */
+.hero-guided { margin: 0 20px 14px 0; }
+.hero-rival.secondary-button { color: var(--ink); display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
+.coach { width: min(100%, 560px); margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--felt-soft); border-radius: 12px; background: rgba(247,243,233,.1); color: var(--paper); font-size: .78rem; line-height: 1.5; text-align: left; }
+.coach p { margin: 0 0 8px; }
+.coach strong { color: var(--paper); }
+.coach div { display: flex; gap: 14px; }
+.coach button { min-height: 32px; padding: 0 2px; border: 0; border-bottom: 1px solid currentColor; background: none; color: var(--paper); font-size: .7rem; font-weight: 750; cursor: pointer; }
+.coach button:last-child { color: var(--felt-soft); }
+@media (max-width: 640px) {
+  .coach { margin-bottom: 8px; padding: 8px 12px; font-size: .72rem; }
+}

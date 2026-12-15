@@ -28,13 +28,18 @@ async function expectNoViolations(page: Page) {
 test('meets WCAG AA on the home page, in dialogs and at the table', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/')
+  // A first visit: the guided-match button is on the page and no dialog opens by itself.
+  await expect(page.getByRole('button', { name: 'Play a guided first match' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expectNoViolations(page)
   await page.evaluate((match) => localStorage.setItem('gops.match-in-progress.v1', JSON.stringify(match)), SAVED_MATCH)
   await page.reload()
 
+  await expectNoViolations(page)
+  await page.getByRole('button', { name: 'How to play' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await expectNoViolations(page)
   await page.getByRole('button', { name: 'Close tutorial' }).click()
-  await expectNoViolations(page)
 
   await page.getByRole('button', { name: 'Settings' }).first().click()
   await expectNoViolations(page)
@@ -50,7 +55,6 @@ test('outcomes never rely on colour alone', async ({ page }) => {
   await page.goto('/')
   await page.evaluate((match) => localStorage.setItem('gops.match-in-progress.v1', JSON.stringify(match)), SAVED_MATCH)
   await page.reload()
-  await page.getByRole('button', { name: 'Close tutorial' }).click()
   await page.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 50000 })
 
