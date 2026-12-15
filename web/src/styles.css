@@ -643,6 +643,20 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 .achievement-note { margin: 0; font-size: .8rem; line-height: 1.45; color: var(--ink-soft); }
 .achievement-status { grid-column: 2; font-size: .72rem; letter-spacing: .04em; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .achievement.earned .achievement-status { color: var(--felt); font-weight: 700; }
+/* Achievements a finished match earned, on the results card (plan 6.10) */
+.match-unlocks { width: min(480px, 100%); margin: 26px auto 0; padding: 16px 20px; text-align: left; border: 1px solid rgba(239,192,138,.4); background: rgba(239,192,138,.08); }
+.match-unlocks .eyebrow { margin: 0 0 12px; font-size: .71rem; color: #efc08a; }
+.match-unlocks ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.match-unlocks li { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
+.match-unlocks .achievement-mark { background: #efc08a; border-color: #efc08a; color: var(--felt-deep); }
+.match-unlocks .achievement-title { color: var(--paper); }
+.match-unlocks .achievement-note { color: rgba(247,243,233,.7); }
+@media (prefers-reduced-motion: no-preference) {
+  .match-unlocks li { animation: unlock-rise .45s ease-out both; }
+  .match-unlocks li:nth-child(2) { animation-delay: .08s; }
+  .match-unlocks li:nth-child(n+3) { animation-delay: .16s; }
+}
+@keyframes unlock-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 620px) {
   .achievement-list { grid-template-columns: 1fr; }
   .achievement:nth-child(even) { padding-left: 0; border-left: 0; }

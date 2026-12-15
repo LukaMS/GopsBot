@@ -1,12 +1,15 @@
 import { applyBidPair, startMatch, type Rank } from '../game/engine'
 import { rankFromKey } from '../game/keys'
+import { dailyKey } from '../game/daily'
 import {
+  achievementsEarnedSince,
   clearMatchInProgress,
   clearPlayerData,
   loadMatchInProgress,
   loadPlayerData,
   markCoachSeen,
   markTutorialSeen,
+  recordDaily,
   recordForfeit,
   recordMatch,
   saveMatchInProgress,
@@ -140,6 +143,38 @@ describe('achievement records', () => {
       achievements: [{ id: 'first-win', earnedAt: 'a' }, { id: 'first-win', earnedAt: 'b' }, { id: 'made-up', earnedAt: 'c' }, 'x'],
     }))
     expect(loadPlayerData().achievements).toEqual([{ id: 'first-win', earnedAt: 'a' }])
+  })
+})
+
+describe('achievements earned by a finished match (plan 6.10)', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('names only what the match earned on the first save after an update, not the backfill', () => {
+    // A save from before 6.9: one win over Juno, no unlocks stored.
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({
+      schemaVersion: 1,
+      matches: [{ id: 'old', playedAt: '2026-12-01T00:00:00.000Z', difficulty: 'casual', modelVersion: 'v', humanScore: 46, botScore: 20, result: 'human' }],
+    }))
+    const before = loadPlayerData()
+    let state = startMatch(4)
+    for (let rank = 1; rank <= 13; rank += 1) state = applyBidPair(state, rank as Rank, rank as Rank)
+    const after = recordMatch({ ...state, winner: 'human' }, 'beginner', 'v')
+    expect(after.achievements.map((unlock) => unlock.id)).toEqual(['first-win', 'beat-beginner', 'beat-casual'])
+    expect(achievementsEarnedSince(before, after).map((item) => item.id)).toEqual(['beat-beginner'])
+  })
+
+  it('includes a badge the daily result earns, saved after the match', () => {
+    const now = new Date()
+    const day = (offset: number) => dailyKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset))
+    const result = (date: string) => ({ date, result: 'bot' as const, humanScore: 20, botScore: 46, rounds: 'LLLLLLLLLLLLL' })
+    // Six daily deals in a row up to yesterday, newest first.
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, matches: [], daily: [1, 2, 3, 4, 5, 6].map((offset) => result(day(offset))) }))
+    const before = loadPlayerData()
+    let state = startMatch(4)
+    for (let rank = 1; rank <= 13; rank += 1) state = applyBidPair(state, rank as Rank, rank as Rank)
+    recordMatch(state, 'beginner', 'v')
+    const after = recordDaily(result(day(0)))
+    expect(achievementsEarnedSince(before, after).map((item) => item.id)).toEqual(['daily-streak'])
   })
 })
 

@@ -273,6 +273,11 @@ test('the results page recaps the match and offers a rematch, the next tier and 
   await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
 
   await expect(page.getByRole('img', { name: /Score after each round/ })).toBeVisible()
+  // A first win on a fresh record unlocks the first-win and Beat Pip badges (plan 6.10).
+  const unlocks = page.getByTestId('match-unlocks')
+  await expect(unlocks.getByRole('heading', { name: /achievements? unlocked/i })).toBeVisible()
+  await expect(unlocks.locator('.achievement-title', { hasText: 'First win' })).toBeVisible()
+  await expect(unlocks.locator('.achievement-title', { hasText: 'Beat Pip' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Key moments' })).toBeVisible()
   await expect(page.locator('.key-moments li strong', { hasText: 'Biggest pot' })).toBeVisible()
   await page.getByText('Round by round').click()
@@ -291,6 +296,31 @@ test('the results page recaps the match and offers a rematch, the next tier and 
   const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.match-in-progress.v1') ?? 'null')?.seed)
   expect(seed).toBe(42)
   await page.getByRole('button', { name: 'Return to home' }).click()
+})
+
+test('the results page leaves out badges the record had already earned before this version', async ({ page }) => {
+  // A save from before achievements: a win over Pip on record, no unlocks stored. The first save after
+  // the update backfills First win and Beat Pip, but this match didn't earn them.
+  await page.goto('/')
+  await page.evaluate(() => {
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({
+      schemaVersion: 1, preferredDifficulty: 'beginner', tutorialSeen: true, coachSeen: true,
+      settings: { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false },
+      matches: [{ id: 'old', playedAt: '2026-12-01T00:00:00.000Z', difficulty: 'beginner', modelVersion: 'test', humanScore: 46, botScore: 20, result: 'human' }],
+    }))
+    const bids = [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot])
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
+  })
+  await page.reload()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await page.getByRole('button', { name: /Finish now/ }).click()
+  await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
+
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.player-data.v1') ?? 'null').achievements as Array<{ id: string }>)
+  expect(stored.map((unlock) => unlock.id)).toEqual(expect.arrayContaining(['first-win', 'beat-beginner']))
+  await expect(page.locator('[data-testid="match-unlocks"] .achievement-title', { hasText: 'First win' })).toHaveCount(0)
+  await expect(page.locator('[data-testid="match-unlocks"] .achievement-title', { hasText: 'Beat Pip' })).toHaveCount(0)
 })
 
 test('a challenge link offers the friend\'s deal and plays it with the same seed', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { unlockAchievements, isAchievementUnlock, type AchievementUnlock } from './achievements'
+import { justUnlocked, unlockAchievements, isAchievementUnlock, type AchievementInput, type AchievementStatus, type AchievementUnlock } from './achievements'
 import { dailyKey, isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
 import { applyBidPair, FULL_DECK, isDeckSize, startMatch, type CardLabelStyle, type DeckSize, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
 
@@ -190,10 +190,18 @@ export function markCoachSeen(): PlayerData {
   return data
 }
 
+function achievementInput(data: PlayerData, now: Date): AchievementInput {
+  return { matches: fullGames(data.matches), daily: data.daily, today: dailyKey(now) }
+}
+
 /** Adds any newly earned achievements to the saved unlocks, dated `now` (plan 6.9). */
 function withAchievements(data: PlayerData, now: Date): PlayerData {
-  const input = { matches: fullGames(data.matches), daily: data.daily, today: dailyKey(now) }
-  return { ...data, achievements: unlockAchievements(data.achievements, input, now.toISOString()) }
+  return { ...data, achievements: unlockAchievements(data.achievements, achievementInput(data, now), now.toISOString()) }
+}
+
+/** The achievements earned between two saves, such as a finished match and its daily result (plan 6.10). */
+export function achievementsEarnedSince(before: PlayerData, after: PlayerData, now = new Date()): AchievementStatus[] {
+  return justUnlocked({ achievements: before.achievements, input: achievementInput(before, now) }, after.achievements)
 }
 
 /** Keep a daily deal's result. The first result of a date stands. */

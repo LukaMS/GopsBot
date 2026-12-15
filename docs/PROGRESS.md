@@ -4,13 +4,13 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10.
 - **In progress:** 6.7 (variants). Slice 1, the quick game (9 and 7 cards), is committed. The "ties discard" rule and open-hand mode are still open; the checkbox stays unticked.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the rest of Phase 6 (new features), which the user picks: 6.10 (achievement unlocks on the results page, the follow-up from 6.9), the rest of 6.7 (ties discard, then open hand) and 6.11 (probe Echo's exploitability, the follow-up from 6.5).
+- **Next:** the rest of Phase 6 (new features), which the user picks: the rest of 6.7 (ties discard, then open hand) and 6.11 (probe Echo's exploitability, the follow-up from 6.5).
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6 and 6.5 commits are local until the user asks for a push.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.7 (slice 1) and 6.10 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -29,6 +29,13 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.10 Achievement unlocks on the results page (2026-12-15)
+- **What it does:** when a finished match earns badges, the results card shows a box under the score, "Achievement unlocked" (or "3 achievements unlocked"), listing each badge with what it takes. Nothing shows when the match earned nothing. The rows rise in gently unless reduced motion is on. A Daily Deal's streak badge counts too, since the daily result is saved right after the match.
+- **The backfill problem from 6.9:** the first save after the update stores every badge the old record already earned, so a plain before/after diff of the stored unlocks would credit them all to this match. `justUnlocked` (`game/achievements.ts`) keeps an unlock only if it is new in the save **and** the record before the save didn't already earn it. `achievementsEarnedSince(before, after)` (`game/storage.ts`) builds both inputs the way `withAchievements` does (full games only), so quick games earn nothing here either.
+- **App:** `recordFinished()` replaces the two record calls in `playSelectedBid` and `finishNow`. It loads the data before saving, saves the match and any daily result, and keeps `{ match, unlocks }`. The results card shows the unlocks only while `match` is that same final state, so a rematch or a new game never shows stale ones. Forfeits never reach the results page, so they show nothing (their unlocks still appear in the record).
+- **Tests:** four `achievements.test.ts` cases (titles and date, backfill left out, stored unlock whose match has left the history, nothing new) and two `storage.test.ts` cases (a pre-6.9 save where only Beat Pip is new; a seventh Daily Deal in a row earning Daily habit across the match and daily saves). In e2e, the results-page flow checks First win and Beat Pip on a fresh record, a new flow checks that a pre-6.9 save with a win over Pip shows neither, and the post-game axe test now checks the box is there. Lint, 204 unit tests, build, 76 e2e (chromium and mobile-chromium) and the training tests pass. Screenshots checked at 1366×860 and 390×844 (seed 42 finished early: First win, Beat Pip, Clean sheet); on the phone, "Try Casual" is still above the fold.
+- **Not verified:** real phones and Safari.
 
 ### 6.7 Variants, slice 1: quick games (2026-12-15)
 - **The user chose** (through Control Center) to build the quick game first, with "ties discard" and open-hand as later slices. Quick games are left out of the rating, achievements, tier stats and Echo, which are all calibrated on 13 cards. That was my recommendation in the question; the user's answer picked the slice and didn't object.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { achievementStatus, BIG_POT, DAILY_STREAK_GOAL, earnedAchievementIds, isAchievementUnlock, REGULAR_GOAL, unlockAchievements, WIN_STREAK_GOAL, type AchievementId } from '../game/achievements'
+import { achievementStatus, BIG_POT, DAILY_STREAK_GOAL, earnedAchievementIds, isAchievementUnlock, justUnlocked, REGULAR_GOAL, unlockAchievements, WIN_STREAK_GOAL, type AchievementId } from '../game/achievements'
 import type { Difficulty, MatchWinner } from '../game/engine'
 import type { DailyResult } from '../game/daily'
 import type { MatchSummary } from '../game/storage'
@@ -114,5 +114,40 @@ describe('achievement unlocks', () => {
     expect(isAchievementUnlock({ id: 'made-up', earnedAt: '2026-12-15T00:00:00.000Z' })).toBe(false)
     expect(isAchievementUnlock({ id: 'first-win' })).toBe(false)
     expect(isAchievementUnlock(null)).toBe(false)
+  })
+})
+
+describe('achievements a match just earned (plan 6.10)', () => {
+  const at = '2026-12-15T10:00:00.000Z'
+  const ids = (list: readonly { id: AchievementId }[]) => list.map((item) => item.id)
+
+  it('lists the unlocks a save added, with their titles', () => {
+    const input = { matches: [match('bot', 'beginner')], daily: [], today: TODAY }
+    const after = unlockAchievements([], { ...input, matches: [match('human', 'beginner'), ...input.matches] }, at)
+    const unlocked = justUnlocked({ achievements: [], input }, after)
+    expect(ids(unlocked)).toEqual(['first-win', 'beat-beginner'])
+    expect(unlocked[1]).toMatchObject({ title: 'Beat Pip', earned: true, earnedAt: at })
+  })
+
+  it('leaves out badges the record already earned, even when the save backfills them', () => {
+    // A save from before 6.9: a win over Juno is on record but no unlocks are stored yet.
+    const input = { matches: [match('human', 'casual')], daily: [], today: TODAY }
+    const after = unlockAchievements([], { ...input, matches: [match('human', 'beginner'), ...input.matches] }, at)
+    expect(ids(after)).toEqual(['first-win', 'beat-beginner', 'beat-casual'])
+    expect(ids(justUnlocked({ achievements: [], input }, after))).toEqual(['beat-beginner'])
+  })
+
+  it('leaves out badges unlocked before, even if their match has left the history', () => {
+    const stored = [{ id: 'beat-expert' as const, earnedAt: '2026-01-01T00:00:00.000Z' }]
+    const input = { matches: [], daily: [], today: TODAY }
+    const after = unlockAchievements(stored, { ...input, matches: [match('human', 'expert')] }, at)
+    expect(ids(justUnlocked({ achievements: stored, input }, after))).toEqual(['first-win'])
+  })
+
+  it('is empty when nothing new was earned', () => {
+    const input = { matches: [match('human', 'casual')], daily: [], today: TODAY }
+    const stored = unlockAchievements([], input, at)
+    const after = unlockAchievements(stored, { ...input, matches: [match('bot', 'casual'), ...input.matches] }, at)
+    expect(justUnlocked({ achievements: stored, input }, after)).toEqual([])
   })
 })

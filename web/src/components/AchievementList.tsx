@@ -29,3 +29,24 @@ export function AchievementList({ achievements }: { achievements: readonly Achie
     </div>
   )
 }
+
+/** The achievements a finished match just earned, on the results card (plan 6.10). */
+export function MatchUnlocks({ unlocks }: { unlocks: readonly AchievementStatus[] }) {
+  const heading = unlocks.length === 1 ? 'Achievement unlocked' : `${unlocks.length} achievements unlocked`
+  return (
+    <section className="match-unlocks" aria-labelledby="match-unlocks-title" data-testid="match-unlocks">
+      <h2 id="match-unlocks-title" className="eyebrow">{heading}</h2>
+      <ul>
+        {unlocks.map((item) => (
+          <li key={item.id}>
+            <span className="achievement-mark" aria-hidden="true">✓</span>
+            <div className="achievement-copy">
+              <p className="achievement-title">{item.title}</p>
+              <p className="achievement-note">{item.description}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

@@ -139,6 +139,24 @@ export function unlockAchievements(stored: readonly AchievementUnlock[], input: 
   return [...stored, ...added]
 }
 
+/**
+ * The achievements one save just earned (plan 6.10): unlocked by the save and not already earned by
+ * the record before it. The second check keeps out badges backfilled on the first save after an
+ * update, which the earlier record had already earned.
+ */
+export function justUnlocked(
+  before: { readonly achievements: readonly AchievementUnlock[]; readonly input: AchievementInput },
+  after: readonly AchievementUnlock[],
+): AchievementStatus[] {
+  const known = new Set(before.achievements.map((unlock) => unlock.id))
+  const earnedBefore = earnedAchievementIds(before.input)
+  return DEFINITIONS.flatMap((definition) => {
+    const unlock = after.find((item) => item.id === definition.id)
+    if (!unlock || known.has(definition.id) || earnedBefore.has(definition.id)) return []
+    return [{ id: definition.id, title: definition.title, description: definition.description, earned: true, earnedAt: unlock.earnedAt }]
+  })
+}
+
 /** Every achievement, in display order, with whether it is earned. */
 export function achievementStatus(input: AchievementInput & { readonly achievements: readonly AchievementUnlock[] }): AchievementStatus[] {
   const earned = earnedAchievementIds(input)

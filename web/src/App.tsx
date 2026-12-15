@@ -20,18 +20,20 @@ import { WatchPicker } from './components/WatchPicker'
 import { coachTip } from './game/coach'
 import { Crest } from './components/Crest'
 import { RecordDetail } from './components/RecordDetail'
+import { MatchUnlocks } from './components/AchievementList'
 import { KeyMoments, RoundRecap, ScoreChart } from './components/MatchRecap'
 import { nextTier } from './game/recap'
 import { LADDER_PERSONAS, personaFor } from './game/personas'
 import { playerBids, studiedMatches, tendencies } from './game/habits'
 import { HabitsCard } from './components/HabitsCard'
-import { achievementStatus } from './game/achievements'
+import { achievementStatus, type AchievementStatus } from './game/achievements'
 import { estimateRating } from './game/rating'
 import { recordStats } from './game/stats'
 import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, startMatch, totalPoints, type DeckSize, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { rankFromKey } from './game/keys'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
 import {
+  achievementsEarnedSince,
   clearMatchInProgress,
   clearPlayerData,
   fullGames,
@@ -205,6 +207,8 @@ export function App() {
   const [hint, setHint] = useState<Hint | null>(null)
   /** The date key when the current match is a daily deal (plan 6.3). */
   const [dailyMatch, setDailyMatch] = useState<string | null>(null)
+  /** The achievements a finished match earned (plan 6.10), tied to that match's final state. */
+  const [matchUnlocks, setMatchUnlocks] = useState<{ match: MatchState; unlocks: AchievementStatus[] } | null>(null)
   /** Counts matches started this visit, so a hint never carries into the next match on the same deal. */
   const [matchNumber, setMatchNumber] = useState(0)
   /** Which home-screen action the current load (and any load error) belongs to. */
@@ -478,8 +482,7 @@ export function App() {
       if (next.phase === 'complete') {
         // Record straight away so leaving during the final reveal cannot lose the result.
         clearMatchInProgress()
-        setPlayerData(recordMatch(next, difficulty, modelEntry?.modelVersion ?? 'unknown'))
-        recordDailyResult(next)
+        recordFinished(next)
       }
       setMatch(next)
       setSelectedBid(null)
@@ -527,8 +530,7 @@ export function App() {
         state = applyBidPair(state, Math.min(...state.remainingHumanBids), choice.rank)
       }
       clearMatchInProgress()
-      setPlayerData(recordMatch(state, difficulty, modelEntry?.modelVersion ?? 'unknown'))
-      recordDailyResult(state)
+      recordFinished(state)
       setMatch(state)
       setThinking(false)
       setScreen('results')
@@ -556,10 +558,17 @@ export function App() {
     window.history.replaceState(null, '', window.location.pathname)
   }
 
-  /** A finished daily deal goes into the daily record as well as the match history. */
-  function recordDailyResult(finished: MatchState) {
+  /**
+   * Save a finished match; a daily deal also goes into the daily record. The achievements the two
+   * saves add are kept for the results page.
+   */
+  function recordFinished(finished: MatchState) {
+    const before = loadPlayerData()
+    let data = recordMatch(finished, difficulty, modelEntry?.modelVersion ?? 'unknown')
     const result = dailyMatch ? dailyResultOf(dailyMatch, finished) : null
-    if (result) setPlayerData(recordDaily(result))
+    if (result) data = recordDaily(result)
+    setPlayerData(data)
+    setMatchUnlocks({ match: finished, unlocks: achievementsEarnedSince(before, data) })
   }
 
   function forfeitSavedMatch(saved: SavedMatch | null = resumable) {
@@ -847,6 +856,7 @@ export function App() {
             <div><span>Bot</span><strong>{match.botScore}</strong></div>
           </div>
           {match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
+          {matchUnlocks?.match === match && matchUnlocks.unlocks.length > 0 && <MatchUnlocks unlocks={matchUnlocks.unlocks} />}
           {dailyDone && <DailyShare result={dailyDone} rivalName={rival.name} link={siteLink(window.location.href)} />}
           <div className="results-actions">
             {upNext && (

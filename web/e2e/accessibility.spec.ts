@@ -88,6 +88,8 @@ test('the coach\'s hint and post-game review meet WCAG AA', async ({ page }) => 
   await expectNoViolations(page)
 
   await page.getByRole('button', { name: /Finish now/ }).click()
+  // A fresh record's first win, so the achievement unlocks (plan 6.10) are checked too.
+  await expect(page.getByTestId('match-unlocks')).toBeVisible({ timeout: 15000 })
   await page.getByRole('button', { name: 'Review my bids' }).click()
   await expect(page.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 30000 })
   await page.getByText('Round by round').click()
