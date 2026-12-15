@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-13T04:51:11.422558+00:00",
+  "generatedAt": "2026-12-15T02:16:21.091543+00:00",
   "actionSize": 13,
   "tierConfig": "training/configs/tiers-v2.json",
   "models": [
@@ -91,5 +91,31 @@
         "parityMaxDifference": 7.152557373046875e-07
       }
     }
-  ]
+  ],
+  "release": {
+    "name": "v2",
+    "report": "training/reports/release-v2",
+    "gates": [
+      {
+        "gate": "casual beats beginner",
+        "passed": true
+      },
+      {
+        "gate": "skilled beats casual",
+        "passed": true
+      },
+      {
+        "gate": "expert beats skilled",
+        "passed": true
+      },
+      {
+        "gate": "score vs noisy-match rises",
+        "passed": true
+      },
+      {
+        "gate": "probe of expert",
+        "passed": true
+      }
+    ]
+  }
 }

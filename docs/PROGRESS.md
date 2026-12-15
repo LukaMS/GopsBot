@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-14)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** **1.7** (`release` reproducing `training/configs/tiers-v2.json` with gates). Its probe gate now costs about an hour per Expert candidate (2.7).
+- **Next:** **4.1** (personas for the tiers), the first open task in §3 of the plan. 1.7 is done: `release` reproduced the shipped 2.3 tiers and every gate passed.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
 - **Not pushed:** 24 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -722,6 +722,20 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Tests:** Python 161 (10 new: the small-game solver against NumPy, left-to-right sums, values independent of the batch split at 1 and 4 threads, round 1 searched once, the memo surviving later rounds, and `test_parallel.py` with 5). Web: lint, 89 unit tests and the build. Playwright wasn't run, since no web source changed.
 - **Not verified:** the time with 8 workers, and a probe of `tier:web/public/models/expert-v2.gmlp` (a test checks that it equals `exploit:`, so the result should be the same). One seed.
 - **For 1.7:** the probe gate costs about an hour per Expert candidate. `league --workers` (2.3) runs pairs in processes and doesn't use `ParallelAgent`; don't combine the two without counting processes and memory.
+
+### 1.7 Release pipeline and gates (2026-12-15)
+- **`training/gops_rl/release.py`, CLI `release`** (`--config`, `--name`, `--output`, `--games`, `--workers`, `--probe-workers`, `--min-adjacent-elo`, `--max-probe-score`, `--skip-probe`, `--dry-run`):
+  1. `export_tiers` writes the candidate to `training/reports/release-<name>/candidate/`.
+  2. A league of the four tiers plus the seven heuristics (`load_tier`, so it plays what the browser plays).
+  3. Gates: adjacent head-to-head Elo ≥ 150 (400·log10(s/(1−s)) of the head-to-head score), noisy-match score strictly rising by tier, probe score of the top tier ≤ 0.55.
+  4. The probe (`tier:` spec, `ParallelAgent` workers) runs only if the league gates passed.
+  5. Only if everything passes are the files copied to `--output`, the old manifest's files removed, and the manifest written with a `release` key (name, report, gate results). Otherwise exit status 1, `--output` untouched, the candidate left for inspection.
+- **Caching:** league and probe results are stored in the report directory with a fingerprint (tier file hashes, games, seed, probe settings), so a rerun that changes nothing is instant.
+- **The tier file is the existing `export-tiers` config** (engine persona / policy / exploit), not a new spec-string format; the plan's "agent spec" is covered by those three engines.
+- **Run on `tiers-v2.json`** (3,000 games per seat, 8 league workers, 4 probe workers; league 18 min, probe 69 min): casual over beginner 0.758 (+199), skilled over casual 0.754 (+195), expert over skilled 0.747 (+188); noisy-match 0.120 / 0.296 / 0.653 / 0.763; Expert probe 0.4725 (0.458–0.489), the same as the 2.6 and 2.7 probes of the `exploit:` spec. The four tier files were byte-identical to the shipped ones; the manifest differs only in `generatedAt` and the new `release` key (the web ignores it).
+- **Tests:** `test_release.py`, 8 tests (each gate refusing alone, the shipped 2.3 league passing, refusal leaving the models folder alone, install with stale-file cleanup, cache reuse, dry run, skipped probe). Python 169, web lint, 89 unit tests and build pass. Playwright wasn't rerun: no web source changed, only the manifest gained an ignored key.
+- **Gotcha:** the console on Windows is cp1252, so printing the report's `≥` crashed the command after it had installed. The CLI now prints an ASCII-safe copy; the files are UTF-8.
+- **Not verified:** gate thresholds against real players; one seed.
 
 ## Working notes for future sessions
 

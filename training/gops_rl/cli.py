@@ -11,6 +11,7 @@ from .contracts import write_fixtures
 from .export import export_release
 from .league_eval import parse_agent_spec, run_league
 from .ppo import resolve_device, train
+from .release import ReleaseGates, run_release
 from .parallel import ParallelAgent, default_workers, parallel_if_worthwhile
 from .probe import ProbeSettings, probe_report, write_probe_report
 from .solver import ExactSolver, ExactSolverAgent, describe_solution, exploitability_report, render_exploitability_markdown
@@ -140,6 +141,32 @@ def build_parser() -> argparse.ArgumentParser:
     tiers_parser.add_argument("--config", type=Path, default=Path("training/configs/tiers-v2.json"))
     tiers_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
 
+    release_parser = commands.add_parser(
+        "release",
+        help="Build the browser tiers from a tier config, run the league and the gates, and install them only if every gate passes (plan 1.7)",
+        description=(
+            "Stages the tiers of --config, plays them in a league with the heuristics, and checks three gates: "
+            "each tier beats the one below by --min-adjacent-elo head to head; the score against noisy-match rises with every tier; "
+            "the best-response probe of the top tier scores at most --max-probe-score. Only if all pass are the files and manifest "
+            "copied to --output. The report goes to training/reports/release-<name>/. League and probe results are reused when "
+            "nothing they depend on changed. Exits with status 1 when the release is refused."
+        ),
+    )
+    release_parser.add_argument("--config", type=Path, default=Path("training/configs/tiers-v2.json"))
+    release_parser.add_argument("--name", default="v2")
+    release_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
+    release_parser.add_argument("--report-dir", type=Path, help="Default: training/reports/release-<name>")
+    release_parser.add_argument("--games", type=int, default=3000, help="League games per seat for each pair")
+    release_parser.add_argument("--seed", type=int, default=9182)
+    release_parser.add_argument("--workers", type=int, default=default_workers(), help="Processes for the league's pairs")
+    release_parser.add_argument("--probe-workers", type=int, default=4, help="Processes that play the probed Expert's games")
+    release_parser.add_argument("--probe-updates", type=int, default=ProbeSettings.updates)
+    release_parser.add_argument("--probe-games-per-update", type=int, default=ProbeSettings.games_per_update)
+    release_parser.add_argument("--min-adjacent-elo", type=float, default=ReleaseGates.min_adjacent_elo)
+    release_parser.add_argument("--max-probe-score", type=float, default=ReleaseGates.max_probe_score)
+    release_parser.add_argument("--skip-probe", action="store_true", help="Don't run the probe; its gate then fails, so nothing is installed")
+    release_parser.add_argument("--dry-run", action="store_true", help="Run everything but don't install, even if every gate passes")
+
     export_parser = commands.add_parser("export", help="Export selected policies to browser-ready ONNX")
     export_parser.add_argument("--run-dir", type=Path, required=True)
     export_parser.add_argument("--output", type=Path, default=Path("web/public/models"))
@@ -254,6 +281,27 @@ def main() -> None:
         from .tiers import export_tiers
 
         result = export_tiers(args.config, args.output)
+    elif args.command == "release":
+        report_dir = args.report_dir or Path(f"training/reports/release-{args.name}")
+        outcome = run_release(
+            args.config,
+            args.name,
+            args.output,
+            report_dir,
+            args.games,
+            args.seed,
+            args.workers,
+            args.probe_workers,
+            ProbeSettings(updates=args.probe_updates, games_per_update=args.probe_games_per_update, seed=args.seed),
+            ReleaseGates(args.min_adjacent_elo, args.max_probe_score),
+            args.skip_probe,
+            args.dry_run,
+            progress=lambda line: print(line, flush=True),
+        )
+        print((report_dir / "release.md").read_text(encoding="utf-8").encode("ascii", "replace").decode("ascii"))
+        if not outcome["passed"]:
+            raise SystemExit(f"Release refused: {', '.join(g['gate'] for g in outcome['gates'] if not g['passed'])}. See {report_dir / 'release.md'}")
+        result = f"Release {args.name} {'installed in ' + args.output.as_posix() if outcome['installed'] else 'passed (dry run, nothing installed)'}"
     elif args.command == "write-fixtures":
         result = write_fixtures()
     elif args.command == "bench-env":

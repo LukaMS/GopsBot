@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-15T02:16:21.146124+00:00",
+  "name": "v2",
+  "config": "training/configs/tiers-v2.json",
+  "passed": true,
+  "installed": true,
+  "dryRun": false,
+  "output": "web/public/models",
+  "gates": [
+    {
+      "gate": "casual beats beginner",
+      "passed": true,
+      "value": 198.6,
+      "threshold": "\u2265 150 Elo",
+      "detail": "0.758 head to head (4542-1442-16)"
+    },
+    {
+      "gate": "skilled beats casual",
+      "passed": true,
+      "value": 194.8,
+      "threshold": "\u2265 150 Elo",
+      "detail": "0.754 head to head (4483-1433-84)"
+    },
+    {
+      "gate": "expert beats skilled",
+      "passed": true,
+      "value": 187.7,
+      "threshold": "\u2265 150 Elo",
+      "detail": "0.747 head to head (4362-1403-235)"
+    },
+    {
+      "gate": "score vs noisy-match rises",
+      "passed": true,
+      "value": [
+        0.12,
+        0.296,
+        0.653,
+        0.763
+      ],
+      "threshold": "strictly rising by tier",
+      "detail": "beginner 0.120 < casual 0.296 < skilled 0.653 < expert 0.763"
+    },
+    {
+      "gate": "probe of expert",
+      "passed": true,
+      "value": 0.4725,
+      "threshold": "\u2264 0.55",
+      "detail": "95% CI 0.458 \u2026 0.489, best update 250"
+    }
+  ],
+  "gateSettings": {
+    "min_adjacent_elo": 150.0,
+    "max_probe_score": 0.55
+  },
+  "leagueGamesPerSeat": 3000,
+  "seed": 9182,
+  "probeSettings": {
+    "deck_size": 13,
+    "updates": 300,
+    "games_per_update": 512,
+    "reward": "win_loss",
+    "hidden_size": 128,
+    "hidden_layers": 2,
+    "checks": 6,
+    "check_games": 500,
+    "evaluation_games": 2000,
+    "seed": 9182
+  },
+  "tiers": [
+    {
+      "difficulty": "beginner",
+      "engine": "persona",
+      "file": "beginner-v2.json",
+      "sha256": "151d4c601ac7c96eac367cfb5afc414739194f01d5e16fc8ee357342a61bed72",
+      "settings": {
+        "noise": 4.0,
+        "carryWeight": 0.5,
+        "waste": 0.5,
+        "wasteCards": 3
+      }
+    },
+    {
+      "difficulty": "casual",
+      "engine": "policy",
+      "file": "casual-v2.gmlp",
+      "sha256": "d2f3da140ae482e7d1fefaf64acbc7b69e860c23fc0b2a112fa759cc6ed0727f",
+      "settings": {
+        "temperature": 1.5,
+        "persona": {
+          "noise": 3.0,
+          "carryWeight": 0.5,
+          "waste": 0.3,
+          "wasteCards": 3
+        },
+        "personaWeight": 0.6
+      }
+    },
+    {
+      "difficulty": "skilled",
+      "engine": "policy",
+      "file": "skilled-v2.gmlp",
+      "sha256": "f7762a43f4492284c45f6466272ba43b922c287caadd5d63874814c252cce9bc",
+      "settings": {
+        "temperature": 1.0,
+        "persona": {
+          "noise": 0.4,
+          "carryWeight": 0.5,
+          "waste": 0.0,
+          "wasteCards": 3
+        },
+        "personaWeight": 0.6
+      }
+    },
+    {
+      "difficulty": "expert",
+      "engine": "exploit",
+      "file": "expert-v2.gmlp",
+      "sha256": "fc1880c5f9f09736272c44985e0c638a67f63a153923b607ca8c4bcf6e950d0b",
+      "settings": {
+        "exploitation": 1.0,
+        "safety": 0.1,
+        "endgameCards": 5
+      }
+    }
+  ],
+  "seconds": 0.3
+}
