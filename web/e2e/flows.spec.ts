@@ -217,3 +217,38 @@ test('"Finish now" plays out a decided match and records the same winner', async
   await page.getByRole('button', { name: 'Change difficulty' }).click()
   await expect(page.locator('.record-grid')).toContainText('Wins1')
 })
+
+test('the results page recaps the match and offers a rematch, the next tier and the picker', async ({ page }) => {
+  // The same clinched seed-42 match as above, finished at once, so the results come from a real engine.
+  await page.goto('/')
+  await page.evaluate(() => {
+    const bids = [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot])
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
+  })
+  await page.reload()
+  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  if (await closeTutorial.isVisible()) await closeTutorial.click()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await page.getByRole('button', { name: /Finish now/ }).click()
+  await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
+
+  await expect(page.getByRole('img', { name: /Score after each round/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Key moments' })).toBeVisible()
+  await expect(page.locator('.key-moments li strong', { hasText: 'Biggest pot' })).toBeVisible()
+  await page.getByText('Round by round').click()
+  await expect(page.locator('.round-recap tbody tr')).toHaveCount(13)
+
+  // A win offers the next tier; a rematch deals the same seed again.
+  await expect(page.getByRole('button', { name: /Try Casual/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Rematch same deal' }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('01', { timeout: 50000 })
+  await expect(page.locator('.bot-zone .rival-name')).toHaveText('Pip')
+  // The match is saved after the first bid; its seed shows it is the same deal.
+  await page.keyboard.press('5')
+  await page.keyboard.press('Enter')
+  await waitForNextRound(page, 2)
+  const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.match-in-progress.v1') ?? 'null')?.seed)
+  expect(seed).toBe(42)
+  await page.getByRole('button', { name: 'Return to home' }).click()
+})

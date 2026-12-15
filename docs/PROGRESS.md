@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.4, 5.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.2, 5.4, 5.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the first open task in §3 of the plan (5.2, then 5.3, then Phase 6 once the user picks).
+- **Next:** the first open task in §3 of the plan (5.3, then Phase 6 once the user picks).
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
 - **Not pushed:** 29 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5, 5.1, 5.4 and 5.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -754,6 +754,15 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Storage:** `coachSeen` is a new optional field in `PlayerData`; older saves read as `false`. Schema stays v1.
 - **Tests:** `coach.test.ts`, a `coachSeen` check in the storage test, an e2e flow (no dialog on a first visit, guided match against Pip, tips for rounds 1–3 and gone after, the offer disappears, "How to play" still opens). The accessibility spec used to expect the popup; it now runs axe on the fresh home page, then opens the tutorial from "How to play". 93 unit tests, lint, build and 28 e2e (chromium and mobile-chromium) pass. Python untouched. Screenshots checked at 1366×860 and 390×844.
 - **Not verified:** real phones and Safari; whether first-time players find the tips enough (they cover rules, not strategy).
+
+### 5.2 Results page (2026-12-15)
+- **What changed:** the results screen shows, under the score and the buttons:
+  - a score chart (`ScoreChart`, an SVG with no text inside, so labels stay readable on phones; you are a solid line and the bot dashed, so it doesn't rely on colour);
+  - key moments (`keyMoments` in `game/recap.ts`): the biggest pot won, the longest run of ties (with who took the pot, or "nobody"), and the "most generous bid", the round you won with the widest gap over the bot's card (gap of 3 or more; on equal gaps the smaller pot);
+  - a `<details>` "Round by round" table with prize (and carried points), both bids, and the result in words.
+- **Buttons:** "Try <next tier>" (after a win, below Expert), "Play again", "Rematch same deal" (`startGame` takes a `replay` option with `seed` and `tier`), and "Change difficulty", which calls `returnHome(true)`; the home screen then scrolls to `#rival` (smooth unless reduced motion). "Try <tier>" also saves that tier as the preferred one.
+- **Tests:** `recap.test.ts` (6) and an e2e flow (chart, key moments, 13 recap rows, Try Casual, rematch keeps seed 42). 99 unit tests, lint, build and 30 e2e (chromium and phone) pass. Python untouched. Screenshots checked at 1366×860 and 390×844.
+- **Not verified:** real phones and Safari. "Most generous bid" only looks at your wins; it doesn't judge bids that lost. The coach-style analysis of mistakes is 6.1.
 
 ### 5.5 Finish now (2026-12-15)
 - **`finishNow` in `App.tsx`:** once `matchOutlook` says the match is clinched, a "Finish now · N rounds left" link-style button (`.finish-button`) shows under the bid button. It plays the player's lowest card each round against the bot's real engine (`bot.choose`, so the stateful Expert still follows the match), skips the reveals and thinking pauses, records the match, clears the saved match and opens the results. The button is hidden during a reveal and when only one card is left, and disabled while the bot is choosing. A failure keeps the state reached so far (it is saved by the normal effect) and the inline error's "Try again" retries the finish.

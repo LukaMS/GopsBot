@@ -12,6 +12,8 @@ import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
 import { coachTip } from './game/coach'
 import { Crest } from './components/Crest'
+import { KeyMoments, RoundRecap, ScoreChart } from './components/MatchRecap'
+import { nextTier } from './game/recap'
 import { PERSONAS, personaFor } from './game/personas'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { rankFromKey } from './game/keys'
@@ -135,6 +137,8 @@ export function App() {
   /** Bumped whenever a match starts or is abandoned, so stale reveal timers do nothing. */
   const matchTokenRef = useRef(0)
   const skipWaitRef = useRef<(() => void) | null>(null)
+  /** Set when the player asks to change difficulty from the results, so the home screen opens on the picker. */
+  const scrollToPickerRef = useRef(false)
   const revealing = reveal !== null
   const settings = playerData.settings
   const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
@@ -168,6 +172,12 @@ export function App() {
       cancelled = true
     }
   }, [screen, difficulty])
+
+  useEffect(() => {
+    if (screen !== 'home' || !scrollToPickerRef.current) return
+    scrollToPickerRef.current = false
+    document.getElementById('rival')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+  }, [screen, reducedMotion])
 
   // Every change to a live match is saved, so a refresh or a trip home never loses it.
   useEffect(() => {
@@ -279,8 +289,8 @@ export function App() {
    * `forfeiting` is a saved match the player chose to give up; it is only recorded once the new
    * match has loaded, so a failed load leaves the saved match (and the record) untouched.
    */
-  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch, guided = false) {
-    const tier = guided ? 'beginner' : resume?.difficulty ?? difficulty
+  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch, guided = false, replay?: { readonly seed?: number; readonly tier?: Difficulty }) {
+    const tier = guided ? 'beginner' : resume?.difficulty ?? replay?.tier ?? difficulty
     setError(null)
     setLoadTarget(resume ? 'resume' : 'new')
     setLoadState('loading')
@@ -300,7 +310,8 @@ export function App() {
       setCoaching(guided)
       setTipDismissed(0)
       if (guided) setPlayerData(markCoachSeen())
-      setMatch(resume?.state ?? startMatch(createSeed()))
+      if (replay?.tier) setPlayerData(savePreference(tier))
+      setMatch(resume?.state ?? startMatch(replay?.seed ?? createSeed()))
       setResumable(null)
       setSelectedBid(null)
       setLastInferenceMs(null)
@@ -417,7 +428,8 @@ export function App() {
     setPlayerData(markTutorialSeen())
   }
 
-  function returnHome() {
+  function returnHome(toPicker = false) {
+    scrollToPickerRef.current = toPicker
     abandonReveal()
     setThinking(false)
     setLedgerOpen(false)
@@ -467,7 +479,7 @@ export function App() {
     return withLabels(
       <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} data-bot-engine={lastEngine ?? undefined} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
         <header className="game-topbar">
-          <button className="brand-button" type="button" onClick={returnHome} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
+          <button className="brand-button" type="button" onClick={() => returnHome()} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
           <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
           <div className="game-actions">
             <span className={`difficulty-pill ${difficulty}`} role="img" aria-label={`Rival: ${rival.name}, ${rival.tier}`}><Crest difficulty={difficulty} size={22} /><span className="pill-name">{rival.name}</span><span className="pill-tier">{rival.tier}</span></span>
@@ -625,6 +637,8 @@ export function App() {
   if (screen === 'results' && match) {
     const won = match.winner === 'human'
     const draw = match.winner === 'draw'
+    const upNext = won ? nextTier(difficulty) : null
+    const loading = loadState === 'loading'
     return withLabels(
       <main className="results-page">
         <div className="results-card">
@@ -632,7 +646,7 @@ export function App() {
           <p className="eyebrow">Match complete · {difficultyLabel(difficulty)}</p>
           <h1>{draw ? 'An even table.' : won ? 'Well played.' : `${rival.name} takes it.`}</h1>
           <p className="results-rival">{rival.name} · {rival.style}</p>
-          <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? 'You read the table better across thirteen rounds.' : 'Review the ledger, adjust your timing, and deal again.'}</p>
+          <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? 'You read the table better across thirteen rounds.' : 'Look back at the moments below, adjust your timing, and deal again.'}</p>
           <div className="final-score">
             <div><span>You</span><strong>{match.humanScore}</strong></div>
             <span>—</span>
@@ -640,10 +654,19 @@ export function App() {
           </div>
           {match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
           <div className="results-actions">
-            <button className="primary-button" type="button" onClick={() => void startGame()} disabled={loadState === 'loading'}>{loadState === 'loading' ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
-            <button className="secondary-button" type="button" onClick={returnHome}>Change difficulty</button>
+            {upNext && (
+              <button className="primary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { tier: upNext })} disabled={loading}>
+                {loading ? 'Loading rival…' : `Try ${personaFor(upNext).tier}`} <span>↑</span>
+              </button>
+            )}
+            <button className={upNext ? 'secondary-button' : 'primary-button'} type="button" onClick={() => void startGame()} disabled={loading}>{loading ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
+            <button className="secondary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { seed: match.seed })} disabled={loading}>Rematch same deal</button>
+            <button className="secondary-button" type="button" onClick={() => returnHome(true)}>Change difficulty</button>
           </div>
           {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
+          <ScoreChart match={match} />
+          <KeyMoments match={match} labels={settings.cardLabels} />
+          <RoundRecap match={match} labels={settings.cardLabels} />
         </div>
       </main>
     )

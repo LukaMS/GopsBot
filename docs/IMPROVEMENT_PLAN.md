@@ -129,12 +129,13 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - ✅ A red "Choose your rival" button sits under the hero's lede, above "Learn the game". It links to the picker (`#rival`). At 390×844 it's at y ≈ 478 px, in the first screen; at 1366×860 it sits beside "Learn the game". The e2e test `the first screen links to the rival picker` covers both projects.
 - [x] **5.1 [M]** First run: replace the auto-popup with a **guided first match** against Beginner, with inline coach tips for the first 3 rounds. Keep "How to play" available any time.
   - ✅ No popup on a first visit. While the player has no matches, no saved match and hasn't started a guided one, the hero offers "Play a guided first match" (Pip, Beginner; "Choose your rival" becomes the secondary button). The match shows a coach tip for rounds 1–3 ("Got it" hides one, "Hide tips" all of them). "How to play" stays in the nav and the `?` button. New field `coachSeen` in `gops.player-data.v1`.
-- [ ] **5.2 [M]** Results page:
+- [x] **5.2 [M]** Results page:
   - a score-over-rounds chart;
   - round-by-round recap;
   - key moments (biggest pot, most wasteful bid, longest carry);
   - "Rematch same deal" (same seed);
   - "Try next tier" after a win, and "Change difficulty" scrolling straight to the picker.
+  - ✅ The results page now has a score-over-rounds chart (solid line for you, dashed for the bot), key moments (biggest pot, longest carry, most generous bid), a collapsible round-by-round table, "Rematch same deal" (same seed and tier), "Try <next tier>" after a win (not shown at Expert) and "Change difficulty", which opens the home screen scrolled to the picker. Code: `game/recap.ts`, `components/MatchRecap.tsx`, `App.tsx`.
 - [ ] **5.3 [S]** Stats: break down by tier, show current and best streaks and last-10 form.
 
 ### Later — new features (Phase 6). Ask the user which to build first; this order is only a suggestion

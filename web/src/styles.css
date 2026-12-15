@@ -344,7 +344,7 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 
 /* Results */
 .results-page { min-height: 100vh; padding: 30px; display: grid; place-items: center; background: radial-gradient(circle at center, #245b4c, var(--felt-deep)); color: var(--paper); }
-.results-card { width: min(670px, 100%); padding: 58px; text-align: center; border: 1px solid rgba(247,243,233,.15); background: rgba(10,39,32,.78); box-shadow: 0 30px 90px rgba(0,0,0,.26); }
+.results-card { width: min(720px, 100%); padding: 58px; text-align: center; border: 1px solid rgba(247,243,233,.15); background: rgba(10,39,32,.78); box-shadow: 0 30px 90px rgba(0,0,0,.26); }
 .results-card > .app-mark { margin-bottom: 32px; }
 .results-card .eyebrow { color: #dc9761; }
 .results-card h1 { margin: 0; font-family: var(--display); font-size: clamp(3rem, 8vw, 5.8rem); line-height: .95; letter-spacing: -.055em; font-weight: 570; }
@@ -358,6 +358,33 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 .results-actions { margin-top: 35px; display: flex; justify-content: center; gap: 10px; }
 .results-card .secondary-button { color: var(--paper); border-color: rgba(247,243,233,.2); }
 .results-card .model-error { margin-inline: auto; color: var(--ink); text-align: left; }
+.results-actions { flex-wrap: wrap; }
+.score-chart { margin: 38px 0 0; text-align: left; }
+.score-chart svg { display: block; width: 100%; height: 150px; overflow: visible; }
+.chart-grid { stroke: rgba(247,243,233,.12); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart-line { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.chart-line.human { stroke: var(--paper); stroke-width: 3; }
+.chart-line.bot { stroke: #e59b58; stroke-width: 2.5; stroke-dasharray: 7 5; }
+.score-chart figcaption { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: .75rem; color: var(--felt-soft); }
+.chart-key { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--paper); }
+.chart-key i { width: 22px; height: 0; border-top: 3px solid var(--paper); }
+.chart-key.bot i { border-top: 3px dashed #e59b58; }
+.chart-axis { margin-left: auto; }
+.key-moments { margin-top: 34px; text-align: left; }
+.key-moments h2, .round-recap summary { margin: 0 0 12px; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--deep-soft); font-weight: 700; }
+.key-moments ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.key-moments li { display: grid; gap: 3px; padding: 12px 14px; border-left: 3px solid #e59b58; background: rgba(247,243,233,.06); font-size: .85rem; line-height: 1.5; }
+.key-moments li strong { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: #f0b983; }
+.key-moments li span { color: var(--felt-soft); }
+.round-recap { margin-top: 26px; text-align: left; }
+.round-recap summary { cursor: pointer; margin: 0; padding: 6px 0; }
+.round-recap table { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.round-recap th, .round-recap td { padding: 7px 8px; text-align: left; border-bottom: 1px solid rgba(247,243,233,.1); }
+.round-recap thead th { font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--deep-soft); }
+.round-recap tbody th { font-weight: 600; color: var(--felt-soft); }
+.round-recap td { color: var(--paper); }
+.round-recap td.took { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.round-recap tr.tie td:last-child { color: #f0b983; }
 
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
@@ -474,6 +501,9 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
   .results-card { padding: 44px 22px; }
   .results-actions { flex-direction: column; }
   .final-score { gap: 28px; }
+  .results-actions .primary-button, .results-actions .secondary-button { width: 100%; }
+  .score-chart svg { height: 120px; }
+  .chart-axis { margin-left: 0; width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
