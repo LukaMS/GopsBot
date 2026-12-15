@@ -12,9 +12,11 @@ import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
 import { coachTip } from './game/coach'
 import { Crest } from './components/Crest'
+import { RecordDetail } from './components/RecordDetail'
 import { KeyMoments, RoundRecap, ScoreChart } from './components/MatchRecap'
 import { nextTier } from './game/recap'
 import { PERSONAS, personaFor } from './game/personas'
+import { recordStats } from './game/stats'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { rankFromKey } from './game/keys'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
@@ -270,13 +272,7 @@ export function App() {
 
   const firstRun = !playerData.coachSeen && playerData.matches.length === 0 && !resumable
 
-  const totals = useMemo(() => {
-    const wins = playerData.matches.filter((item) => item.result === 'human').length
-    const losses = playerData.matches.filter((item) => item.result === 'bot').length
-    const draws = playerData.matches.filter((item) => item.result === 'draw').length
-    const forfeits = playerData.matches.filter((item) => item.forfeit).length
-    return { games: playerData.matches.length, wins, losses, draws, forfeits }
-  }, [playerData])
+  const totals = useMemo(() => recordStats(playerData.matches), [playerData])
 
   function selectDifficulty(next: Difficulty) {
     setDifficulty(next)
@@ -766,8 +762,9 @@ export function App() {
           <div><dt>Wins</dt><dd>{totals.wins}</dd></div>
           <div><dt>Losses</dt><dd>{totals.losses}{totals.forfeits > 0 && <small>incl. {totals.forfeits} {totals.forfeits === 1 ? 'forfeit' : 'forfeits'}</small>}</dd></div>
           <div><dt>Draws</dt><dd>{totals.draws}</dd></div>
-          <div><dt>Win rate</dt><dd>{totals.games ? `${Math.round((totals.wins / totals.games) * 100)}%` : '—'}</dd></div>
+          <div><dt>Win rate</dt><dd>{totals.winRate === null ? '—' : `${Math.round(totals.winRate * 100)}%`}</dd></div>
         </dl>
+        {totals.games > 0 && <RecordDetail stats={totals} />}
         {(totals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
       </section>
 

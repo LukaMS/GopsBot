@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.2, 5.4, 5.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the first open task in §3 of the plan (5.3, then Phase 6 once the user picks).
+- **Next:** Phase 6 (new features). Every task in Phases 0–5 is done, so the user needs to pick which feature to build first.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 29 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5, 5.1, 5.4 and 5.5. Push only when the user asks.
+- **Not pushed:** 31 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5 and 5.1–5.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -777,6 +777,17 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Tests:** a new e2e test in `flows.spec.ts`, "the first screen links to the rival picker", checks the link is in the viewport, clicks it, and checks the picker heading is in view. Web: lint, 92 unit tests, the build, and 26 e2e (chromium and mobile-chromium) pass. Python untouched.
 - **Gotcha:** `.primary-button span` (margin 18 px) also applies to the link's arrow, so the link needs no extra span rule.
 - **Not verified:** real phones and Safari. The plan's done-when is a screenshot, and this was checked in headless Chromium only.
+
+### 5.3 Stats by tier (2026-12-15)
+- **What changed:** the home page's record shows, under the totals:
+  - a "By rival" table (Pip, Juno, Mara, Sable: played, won, lost, drawn, win rate; forfeits are noted under Lost);
+  - the current streak and the best win streak;
+  - the last 10 results as W/L/D letter chips, newest first, with the count of wins. Letters and dashed borders carry the meaning, not colour alone.
+  The detail block only shows once there is a match. Empty records look as before.
+- **Code:** `game/stats.ts` (`recordStats`, `outcomeOf`, pure, with the tier list and the form length), `components/RecordDetail.tsx`, and `App.tsx`, where the totals now come from `recordStats` too, so the existing grid can't drift from the new numbers. Storage is unchanged, and the matches stay newest first.
+- **Phone fix found in screenshots:** the table's minimum width pushed the whole record column past 390 px and clipped the Wins/Losses grid. Two fixes: the phone grid is `minmax(0, 1fr)`, and the table sits in a `.tier-scroll` box with smaller cells and form chips on phones.
+- **Tests:** `src/test/stats.test.ts` (6: empty record, tier split with forfeits, the current streak for each outcome, the best win streak, the last ten, outcome mapping). One e2e test in `flows.spec.ts` seeds five matches and checks the streak, the strip and the tier rows. 105 unit tests, lint, build and 32 e2e (chromium and phone) pass. Screenshots at 1366×860 and 390×844 checked by eye, after the phone fix.
+- **Not verified:** real phones and Safari. The e2e run checks the text, not the layout; the layout was checked in screenshots only.
 
 ## Working notes for future sessions
 

@@ -136,7 +136,8 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - "Rematch same deal" (same seed);
   - "Try next tier" after a win, and "Change difficulty" scrolling straight to the picker.
   - ✅ The results page now has a score-over-rounds chart (solid line for you, dashed for the bot), key moments (biggest pot, longest carry, most generous bid), a collapsible round-by-round table, "Rematch same deal" (same seed and tier), "Try <next tier>" after a win (not shown at Expert) and "Change difficulty", which opens the home screen scrolled to the picker. Code: `game/recap.ts`, `components/MatchRecap.tsx`, `App.tsx`.
-- [ ] **5.3 [S]** Stats: break down by tier, show current and best streaks and last-10 form.
+- [x] **5.3 [S]** Stats: break down by tier, show current and best streaks and last-10 form.
+  - ✅ The record on the home page now has a "By rival" table (played, won, lost, drawn, win rate per tier), the current and best win streaks, and a last-10 strip of W/L/D letters. The numbers come from `game/stats.ts`, which the totals also use. Forfeits count as losses.
 
 ### Later — new features (Phase 6). Ask the user which to build first; this order is only a suggestion
 - [ ] **6.4 [S] Challenge links.** URL `?seed=…&tier=…` to send a friend the exact deal.
@@ -201,7 +202,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 ## 5. Execution order and models
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.4 and 5.5. See `docs/PROGRESS.md` for the log.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5. See `docs/PROGRESS.md` for the log. Only Phase 6 is open, and it waits for the user to pick.
 
 The open tasks in §3 are already in this order; `/next` and Control Center take the first unchecked one. Exception: while a long training run is going in the background, take the next task that doesn't need the CPU (a UI task) instead.
 

@@ -218,6 +218,41 @@ test('"Finish now" plays out a decided match and records the same winner', async
   await expect(page.locator('.record-grid')).toContainText('Wins1')
 })
 
+test('the record breaks results down by rival, with the streak and the last ten', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    // Newest first, as the app stores them: win vs Pip, win vs Sable, a forfeit loss to Pip, a draw vs Juno, a loss to Mara.
+    const match = (id: number, result: string, difficulty: string, forfeit = false) => ({
+      id: String(id), playedAt: new Date().toISOString(), difficulty, modelVersion: 'test',
+      humanScore: result === 'human' ? 46 : 20, botScore: result === 'human' ? 20 : 46, result, ...(forfeit ? { forfeit: true } : {}),
+    })
+    const matches = [
+      match(5, 'human', 'beginner'), match(4, 'human', 'expert'), match(3, 'bot', 'beginner', true),
+      match(2, 'draw', 'casual'), match(1, 'bot', 'skilled'),
+    ]
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({
+      schemaVersion: 1, preferredDifficulty: 'casual', tutorialSeen: true, coachSeen: true,
+      settings: { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false }, matches,
+    }))
+  })
+  await page.reload()
+
+  await expect(page.locator('.record-grid')).toContainText('Wins2')
+  await expect(page.locator('.record-streaks')).toContainText('2 wins in a row')
+  await expect(page.locator('.record-streaks')).toContainText('2 in a row')
+  await expect(page.locator('.form-strip li')).toHaveCount(5)
+  await expect(page.locator('.form-strip li').first()).toHaveAttribute('aria-label', 'Won')
+
+  // Rows follow the tier order: Pip, Juno, Mara, Sable.
+  const rows = page.locator('.tier-table tbody tr')
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(0)).toContainText('Pip')
+  await expect(rows.nth(0)).toContainText('1 forfeit')
+  await expect(rows.nth(0)).toContainText('50%')
+  await expect(rows.nth(1)).toContainText('0%')
+  await expect(rows.nth(3)).toContainText('100%')
+})
+
 test('the results page recaps the match and offers a rematch, the next tier and the picker', async ({ page }) => {
   // The same clinched seed-42 match as above, finished at once, so the results come from a real engine.
   await page.goto('/')
