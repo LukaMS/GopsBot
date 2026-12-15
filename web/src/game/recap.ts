@@ -47,11 +47,13 @@ export function keyMoments(history: readonly RoundResult[]): KeyMoments {
   return { biggestPot, mostWasteful, longestCarry }
 }
 
-export const TIER_ORDER: readonly Difficulty[] = ['beginner', 'casual', 'skilled', 'expert']
+/** The ladder, then Echo, who is the next challenge after beating Sable (plan 6.5). */
+export const TIER_ORDER: readonly Difficulty[] = ['beginner', 'casual', 'skilled', 'expert', 'adaptive']
 
-/** The tier after this one, or null at the top. */
+/** The tier after this one, or null at the end. */
 export function nextTier(difficulty: Difficulty): Difficulty | null {
-  return TIER_ORDER[TIER_ORDER.indexOf(difficulty) + 1] ?? null
+  const index = TIER_ORDER.indexOf(difficulty)
+  return index < 0 ? null : TIER_ORDER[index + 1] ?? null
 }
 
 /** The plain-language outcome of one round, from the player's side. */

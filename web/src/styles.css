@@ -712,3 +712,39 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
   .watch-controls .primary-button, .watch-controls .secondary-button, .watch-controls .watch-speed { flex: 1 1 140px; }
   .watch-speed button { flex: 1; }
 }
+
+/* Echo, the adaptive rival (plan 6.5) */
+.difficulty-card:nth-child(4) { border-right: 0; }
+.difficulty-card.adaptive-card { grid-column: 1 / -1; min-height: 0; flex-direction: row; align-items: center; gap: 24px; padding-block: 22px; border-right: 0; border-top: 1px solid rgba(20,55,46,.21); }
+.adaptive-card > .crest { align-self: center; }
+.adaptive-copy { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.adaptive-copy strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.adaptive-copy .difficulty-detail { min-height: 0; margin-top: 4px; max-width: 560px; }
+.adaptive-copy .difficulty-accent { margin-top: 8px; }
+.adaptive-status { max-width: 230px; margin-right: 40px; color: var(--ink-soft); font-size: .76rem; line-height: 1.5; text-align: right; }
+.difficulty-card.selected .adaptive-status { color: var(--felt-soft); }
+
+/* Your habits (plan 6.5) */
+.habits-card { grid-column: 1 / -1; display: grid; gap: 6px; max-width: 640px; }
+.habits-chart { margin: 14px 0 0; max-width: 420px; }
+.habits-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.habits-grid { stroke: var(--line); stroke-width: 1; }
+.habits-tick, .habits-axis { fill: var(--ink-soft); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.habits-diagonal { stroke: var(--ink-soft); stroke-width: 1.5; stroke-dasharray: 5 5; opacity: .8; }
+.habits-key { display: inline-block; width: 22px; height: 0; margin-right: 2px; vertical-align: middle; border-top: 2px dashed var(--ink-soft); }
+.habits-hit { fill: transparent; }
+.habits-range { stroke: var(--felt); stroke-width: 2; stroke-linecap: round; opacity: .45; }
+.habits-dot { fill: var(--felt); stroke: var(--paper); stroke-width: 2; }
+.habits-mark:hover .habits-range { opacity: .9; }
+.habits-mark:hover .habits-dot { fill: var(--red); }
+.habits-chart figcaption { margin-top: 6px; font-size: .72rem; color: var(--ink-soft); }
+.habits-notes { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: .82rem; line-height: 1.5; }
+.habits-table summary { cursor: pointer; font-size: .76rem; font-weight: 700; }
+.habits-table table { margin-top: 8px; border-collapse: collapse; font-size: .76rem; font-variant-numeric: tabular-nums; }
+.habits-table th, .habits-table td { padding: 4px 12px 4px 0; text-align: left; border-bottom: 1px solid var(--line); }
+@media (max-width: 620px) {
+  .difficulty-card.adaptive-card { flex-direction: column; align-items: flex-start; gap: 0; border-top: 0; }
+  .adaptive-card > .crest { position: absolute; right: 62px; top: 20px; }
+  .adaptive-copy .difficulty-number, .adaptive-copy strong { padding-right: 100px; }
+  .adaptive-status { max-width: none; margin: 10px 0 0; text-align: left; }
+}

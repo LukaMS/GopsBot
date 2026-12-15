@@ -1,10 +1,17 @@
-import type { Difficulty } from './engine'
+import type { Difficulty, LadderTier } from './engine'
 import type { MatchSummary } from './storage'
 
 /** How a match went for the player. A forfeit is a loss. */
 export type Outcome = 'win' | 'loss' | 'draw'
 
-export const TIERS: readonly Difficulty[] = ['beginner', 'casual', 'skilled', 'expert']
+/** The calibrated ladder, weakest first. */
+export const TIERS: readonly LadderTier[] = ['beginner', 'casual', 'skilled', 'expert']
+/** Every rival the record counts: the ladder, then Echo. */
+export const RIVALS: readonly Difficulty[] = [...TIERS, 'adaptive']
+
+export function isLadderTier(difficulty: Difficulty): difficulty is LadderTier {
+  return (TIERS as readonly Difficulty[]).includes(difficulty)
+}
 
 /** How many recent matches the form strip shows. */
 export const FORM_LENGTH = 10
@@ -59,7 +66,7 @@ function tally(matches: readonly MatchSummary[]): Tally {
  */
 export function recordStats(matches: readonly MatchSummary[]): RecordStats {
   const byTier = Object.fromEntries(
-    TIERS.map((tier) => [tier, tally(matches.filter((match) => match.difficulty === tier))]),
+    RIVALS.map((tier) => [tier, tally(matches.filter((match) => match.difficulty === tier))]),
   ) as Record<Difficulty, Tally>
 
   let current: Streak | null = null

@@ -1,9 +1,11 @@
-import type { Difficulty, Rank } from '../game/engine'
+import type { LadderTier, Rank } from '../game/engine'
+import type { PlayerBid } from '../game/habits'
 import type { PositionAnalysis } from './analysis'
 import type { SearchPosition } from './search'
 
 export interface ModelEntry {
-  readonly difficulty: Difficulty
+  /** The manifest lists the ladder; Echo plays the Expert's file (see `modelFor` in `catalogue.ts`). */
+  readonly difficulty: LadderTier
   readonly label: string
   readonly file: string
   readonly sha256: string
@@ -29,15 +31,20 @@ export interface ModelManifest {
  * How the worker picked the bid: a persona (Beginner), sampling a policy head (Casual, Skilled),
  * depth-1 search over a value network, or that search exploiting the rival (Expert).
  */
-export type BotEngine = 'persona' | 'policy' | 'search' | 'exploit'
+export type BotEngine = 'persona' | 'policy' | 'search' | 'exploit' | 'adaptive'
+
+/** Another way to play a tier file: 'adaptive' plays an Expert file as Echo (plan 6.5). */
+export type EngineVariant = 'adaptive'
 
 export type WorkerRequest =
-  | { type: 'init'; requestId: number; modelUrl: string; sha256: string }
-  | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[] }
+  | { type: 'init'; requestId: number; modelUrl: string; sha256: string; variant?: EngineVariant }
+  | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
   | { type: 'analyze'; requestId: number; modelUrl: string; position: SearchPosition }
+  | { type: 'learn'; requestId: number; modelUrl: string; bids: PlayerBid[] }
 
 export type WorkerResponse =
   | { type: 'ready'; requestId: number }
   | { type: 'choice'; requestId: number; rank: Rank; engine: BotEngine; latencyMs: number }
   | { type: 'analysis'; requestId: number; analysis: PositionAnalysis }
+  | { type: 'learned'; requestId: number; bids: number }
   | { type: 'error'; requestId: number; message: string }

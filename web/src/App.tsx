@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PositionAnalysis } from './bot/analysis'
-import { loadManifest } from './bot/catalogue'
+import { loadManifest, modelFor } from './bot/catalogue'
 import { BotClient } from './bot/client'
 import type { BotEngine, ModelEntry } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
@@ -22,7 +22,9 @@ import { Crest } from './components/Crest'
 import { RecordDetail } from './components/RecordDetail'
 import { KeyMoments, RoundRecap, ScoreChart } from './components/MatchRecap'
 import { nextTier } from './game/recap'
-import { PERSONAS, personaFor } from './game/personas'
+import { LADDER_PERSONAS, personaFor } from './game/personas'
+import { playerBids, studiedMatches, tendencies } from './game/habits'
+import { HabitsCard } from './components/HabitsCard'
 import { achievementStatus } from './game/achievements'
 import { estimateRating } from './game/rating'
 import { recordStats } from './game/stats'
@@ -101,6 +103,7 @@ const THINKING_MS: Record<Difficulty, readonly [number, number]> = {
   casual: [300, 550],
   skilled: [400, 650],
   expert: [450, 750],
+  adaptive: [450, 750],
 }
 
 const delay = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
@@ -227,8 +230,8 @@ export function App() {
     let cancelled = false
     void loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
       .then((manifest) => {
-        const entry = manifest.models.find((item) => item.difficulty === difficulty)
-        if (!cancelled && entry) return botRef.current.preload(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256)
+        const model = modelFor(manifest, difficulty)
+        if (!cancelled && model) return botRef.current.preload(`${import.meta.env.BASE_URL}models/${model.entry.file}`, model.entry.sha256, model.variant)
       })
       .catch(() => undefined)
     return () => {
@@ -339,6 +342,11 @@ export function App() {
   const dailyToday = playerData.daily.find((item) => item.date === today)
   const dailyRecord = dailyStats(playerData.daily, today)
   const achievements = useMemo(() => achievementStatus({ ...playerData, today }), [playerData, today])
+  const habits = useMemo(() => {
+    const bids = playerBids(playerData.matches)
+    return { bids, matches: studiedMatches(playerData.matches), summary: tendencies(bids) }
+  }, [playerData])
+  const echo = personaFor('adaptive')
 
   function selectDifficulty(next: Difficulty) {
     setDifficulty(next)
@@ -360,13 +368,16 @@ export function App() {
     const bot = botRef.current
     try {
       const manifest = await loadManifest(`${import.meta.env.BASE_URL}models/manifest.json`)
-      const entry = manifest.models.find((item) => item.difficulty === tier)
-      if (!entry) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the model catalogue.`)
+      const model = modelFor(manifest, tier)
+      if (!model) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the model catalogue.`)
+      const { entry, variant } = model
       if (!isObservationVersion(entry.observationVersion) || entry.observationSize !== observationSize(entry.observationVersion)) {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
-      await bot.initialize(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256)
+      await bot.initialize(`${import.meta.env.BASE_URL}models/${entry.file}`, entry.sha256, variant)
       if (forfeiting) forfeitSavedMatch(forfeiting)
+      // Echo starts every match from everything saved so far, including a match just forfeited.
+      if (variant === 'adaptive') await bot.learn(playerBids(loadPlayerData().matches))
       setModelEntry(entry)
       setDifficulty(tier)
       setCoaching(guided)
@@ -781,7 +792,7 @@ export function App() {
           <div className="results-actions">
             {upNext && (
               <button className="primary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { tier: upNext })} disabled={loading}>
-                {loading ? 'Loading rival…' : `Try ${personaFor(upNext).tier}`} <span>↑</span>
+                {loading ? 'Loading rival…' : `Try ${upNext === 'adaptive' ? personaFor(upNext).name : personaFor(upNext).tier}`} <span>↑</span>
               </button>
             )}
             <button className={upNext ? 'secondary-button' : 'primary-button'} type="button" onClick={() => void startGame()} disabled={loading}>{loading ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
@@ -883,7 +894,7 @@ export function App() {
           <p>Each level plays its own style, and each one beats the level below it in head-to-head testing.</p>
         </div>
         <div className="difficulty-grid">
-          {PERSONAS.map((item) => (
+          {LADDER_PERSONAS.map((item) => (
             <button
               className={`difficulty-card ${difficulty === item.id ? 'selected' : ''}`}
               type="button"
@@ -900,6 +911,24 @@ export function App() {
               <span className="selection-check">✓</span>
             </button>
           ))}
+          <button
+            className={`difficulty-card adaptive-card ${difficulty === echo.id ? 'selected' : ''}`}
+            type="button"
+            onClick={() => selectDifficulty(echo.id)}
+            aria-pressed={difficulty === echo.id}
+          >
+            <Crest difficulty={echo.id} size={44} />
+            <span className="adaptive-copy">
+              <span className="difficulty-number">{echo.number} · Off the ladder</span>
+              <strong>{echo.tier} <span className="difficulty-name">{echo.name}</span></strong>
+              <span className="difficulty-detail">{echo.detail}</span>
+              <span className="difficulty-accent">{echo.style}</span>
+            </span>
+            <span className="adaptive-status">
+              {habits.bids.length === 0 ? 'Hasn’t seen you play yet' : `Has studied ${habits.bids.length} of your bids from ${habits.matches} ${habits.matches === 1 ? 'match' : 'matches'}`}
+            </span>
+            <span className="selection-check">✓</span>
+          </button>
         </div>
         <div className="start-row">
           <div><span className="privacy-dot" /> Runs privately in your browser</div>
@@ -925,6 +954,7 @@ export function App() {
           <div><dt>Win rate</dt><dd>{totals.winRate === null ? '—' : `${Math.round(totals.winRate * 100)}%`}</dd></div>
         </dl>
         {totals.games > 0 && <RecordDetail stats={totals} rating={rating} achievements={achievements} />}
+        {totals.games > 0 && <HabitsCard tendencies={habits.summary} matches={habits.matches} rivalName={echo.name} />}
         {(totals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
       </section>
 

@@ -6,13 +6,18 @@
  *   and Skilled;
  * - a `.gmlp` value network with a `search` header: depth-1 search, and with `search.exploit` the
  *   Expert, which exploits the rival on top of the search.
+ *
+ * Echo (plan 6.5) is the Expert's file played by `AdaptiveEngine`, which also learns from the
+ * player's earlier matches (`adaptive.ts`).
  */
 import type { Rank } from '../game/engine'
+import type { PlayerBid } from '../game/habits'
+import { PlayerProfile } from './adaptive'
 import { ExpertEngine } from './exploit'
 import { Mlp, parseMlp } from './mlp'
 import { positionFromObservation, sampleStrategy, searchStrategy } from './search'
 import { parsePersonaFile, personaDistribution, playDistribution, type Persona } from './tiers'
-import type { BotEngine } from './types'
+import type { BotEngine, EngineVariant } from './types'
 
 export interface TierEngine {
   readonly kind: BotEngine
@@ -95,6 +100,34 @@ class ExploitEngine implements TierEngine {
   }
 }
 
+/** Echo: the Expert's engine, starting each match from what the player's history says about them. */
+export class AdaptiveEngine implements TierEngine {
+  readonly kind = 'adaptive'
+  private readonly expert: ExpertEngine
+  private profile: PlayerProfile | null = null
+
+  constructor(private readonly mlp: Mlp) {
+    this.expert = new ExpertEngine(mlp)
+  }
+
+  get searchModel(): Mlp {
+    return this.mlp
+  }
+
+  /** Learn from the player's bids (oldest first). The next match starts from what was learned. */
+  learn(history: readonly PlayerBid[]): PlayerProfile | null {
+    this.profile = history.length > 0 ? new PlayerProfile(this.mlp.header.search!.exploit!, history) : null
+    this.expert.adapt(this.profile)
+    return this.profile
+  }
+
+  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+    checkSize(this.mlp, observation)
+    const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks))
+    return sampleStrategy(cards, strategy, random)
+  }
+}
+
 /** The engine for a network that's already parsed. */
 export function engineForModel(mlp: Mlp): TierEngine {
   const search = mlp.header.search
@@ -103,9 +136,14 @@ export function engineForModel(mlp: Mlp): TierEngine {
   return new PolicyEngine(mlp)
 }
 
-/** Build the engine a downloaded tier file describes. */
-export function createEngine(data: ArrayBuffer): TierEngine {
+/** Build the engine a downloaded tier file describes. With `variant` 'adaptive' the file must be an Expert's. */
+export function createEngine(data: ArrayBuffer, variant?: EngineVariant): TierEngine {
   const bytes = new Uint8Array(data)
+  if (variant === 'adaptive') {
+    const mlp = bytes.length >= 4 && GMLP_MAGIC.every((value, index) => bytes[index] === value) ? parseMlp(data) : null
+    if (!mlp?.header.search?.exploit) throw new Error('The adaptive rival needs an Expert model.')
+    return new AdaptiveEngine(mlp)
+  }
   if (bytes.length >= 4 && GMLP_MAGIC.every((value, index) => bytes[index] === value)) return engineForModel(parseMlp(data))
   return new PersonaEngine(parsePersonaFile(new TextDecoder().decode(bytes)))
 }

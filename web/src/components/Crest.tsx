@@ -1,7 +1,7 @@
 import type { Difficulty } from '../game/engine'
 import { personaFor } from '../game/personas'
 
-/** The symbol inside each crest: a lone pip, two overlapping rings, a doubled diamond, an eye. */
+/** The symbol inside each crest: a lone pip, two overlapping rings, a doubled diamond, an eye, an echo. */
 function Glyph({ id }: { id: Difficulty }) {
   switch (id) {
     case 'beginner':
@@ -25,6 +25,16 @@ function Glyph({ id }: { id: Difficulty }) {
         <g>
           <path d="M6.5 16C9.5 11.4 12.6 9.5 16 9.5S22.5 11.4 25.5 16C22.5 20.6 19.4 22.5 16 22.5S9.5 20.6 6.5 16Z" fill="none" strokeWidth="1.9" strokeLinejoin="round" />
           <circle cx="16" cy="16" r="2.9" stroke="none" />
+        </g>
+      )
+    case 'adaptive':
+      return (
+        <g>
+          <circle cx="10.5" cy="16" r="2.6" stroke="none" />
+          <g fill="none" strokeWidth="1.9">
+            <path d="M15.2 11.6a6.2 6.2 0 0 1 0 8.8" />
+            <path d="M19.4 8.4a10.6 10.6 0 0 1 0 15.2" />
+          </g>
         </g>
       )
   }

@@ -1,4 +1,5 @@
-import type { ModelManifest } from './types'
+import type { Difficulty } from '../game/engine'
+import type { EngineVariant, ModelEntry, ModelManifest } from './types'
 
 const MANIFEST_TIMEOUT_MS = 15000
 
@@ -33,6 +34,20 @@ export function loadManifest(manifestUrl: string): Promise<ModelManifest> {
     })
   }
   return cached
+}
+
+/**
+ * The file a rival plays and how. Echo (plan 6.5) plays the Expert's file with the adaptive
+ * engine, and its matches are recorded under that file's version plus `-adaptive`.
+ */
+export function modelFor(manifest: ModelManifest, tier: Difficulty): { entry: ModelEntry; variant?: EngineVariant } | null {
+  if (tier === 'adaptive') {
+    const expert = manifest.models.find((item) => item.difficulty === 'expert')
+    if (!expert || expert.engine !== 'exploit') return null
+    return { entry: { ...expert, modelVersion: `${expert.modelVersion}-adaptive`, engine: 'adaptive' }, variant: 'adaptive' }
+  }
+  const entry = manifest.models.find((item) => item.difficulty === tier)
+  return entry ? { entry } : null
 }
 
 /** Forget the cached catalogue, for tests and for recovering from a stale one. */

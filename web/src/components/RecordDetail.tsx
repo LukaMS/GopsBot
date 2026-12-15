@@ -3,7 +3,7 @@ import { RatingCard } from './RatingCard'
 import type { AchievementStatus } from '../game/achievements'
 import type { Rating } from '../game/rating'
 import { personaFor } from '../game/personas'
-import { FORM_LENGTH, TIERS, type Outcome, type RecordStats, type Tally } from '../game/stats'
+import { FORM_LENGTH, RIVALS, type Outcome, type RecordStats, type Tally } from '../game/stats'
 
 const LETTER: Record<Outcome, string> = { win: 'W', loss: 'L', draw: 'D' }
 const WORD: Record<Outcome, string> = { win: 'Won', loss: 'Lost', draw: 'Drawn' }
@@ -19,7 +19,7 @@ function streakText(stats: RecordStats): string {
   return `${length} ${NOUN[outcome]}${length === 1 ? '' : 's'} in a row`
 }
 
-function TierRow({ id, tally }: { id: (typeof TIERS)[number]; tally: Tally }) {
+function TierRow({ id, tally }: { id: (typeof RIVALS)[number]; tally: Tally }) {
   const persona = personaFor(id)
   return (
     <tr>
@@ -79,7 +79,7 @@ export function RecordDetail({ stats, rating, achievements }: { stats: RecordSta
           </tr>
         </thead>
         <tbody>
-          {TIERS.map((id) => <TierRow key={id} id={id} tally={stats.byTier[id]} />)}
+          {RIVALS.filter((id) => id !== 'adaptive' || stats.byTier[id].games > 0).map((id) => <TierRow key={id} id={id} tally={stats.byTier[id]} />)}
         </tbody>
       </table>
       </div>

@@ -1,6 +1,9 @@
 export const RANKS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] as const
 export type Rank = (typeof RANKS)[number]
-export type Difficulty = 'beginner' | 'casual' | 'skilled' | 'expert'
+/** The four calibrated tiers, weakest first (plan 2.3). */
+export type LadderTier = 'beginner' | 'casual' | 'skilled' | 'expert'
+/** Every rival: the ladder, plus Echo, who adapts to the player and so has no fixed strength (plan 6.5). */
+export type Difficulty = LadderTier | 'adaptive'
 export type RoundWinner = 'human' | 'bot' | 'tie'
 export type MatchWinner = 'human' | 'bot' | 'draw'
 export type MatchPhase = 'awaiting_bid' | 'complete'

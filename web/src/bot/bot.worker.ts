@@ -1,10 +1,17 @@
 /// <reference lib="webworker" />
 import { analyzePosition } from './analysis'
-import { createEngine, type TierEngine } from './engines'
-import type { WorkerRequest, WorkerResponse } from './types'
+import { AdaptiveEngine, createEngine, type TierEngine } from './engines'
+import type { EngineVariant, WorkerRequest, WorkerResponse } from './types'
 
-/** Verified tier engines by URL, so several tiers can be loaded at once and kept for the whole visit. */
+/**
+ * Verified tier engines by URL, so several tiers can be loaded at once and kept for the whole visit.
+ * Echo plays the Expert's file with its own engine, kept under `<url>#adaptive`.
+ */
 const engines = new Map<string, TierEngine>()
+
+function engineKey(modelUrl: string, variant?: EngineVariant): string {
+  return variant ? `${modelUrl}#${variant}` : modelUrl
+}
 
 function post(message: WorkerResponse): void {
   self.postMessage(message)
@@ -26,11 +33,18 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const message = event.data
   try {
     if (message.type === 'init') {
-      if (!engines.has(message.modelUrl)) engines.set(message.modelUrl, createEngine(await fetchVerifiedModel(message.modelUrl, message.sha256)))
+      const key = engineKey(message.modelUrl, message.variant)
+      if (!engines.has(key)) engines.set(key, createEngine(await fetchVerifiedModel(message.modelUrl, message.sha256), message.variant))
       post({ type: 'ready', requestId: message.requestId })
       return
     }
-    const engine = engines.get(message.modelUrl)
+    if (message.type === 'learn') {
+      const adaptive = engines.get(engineKey(message.modelUrl, 'adaptive'))
+      if (!(adaptive instanceof AdaptiveEngine)) throw new Error('The adaptive rival has not loaded.')
+      post({ type: 'learned', requestId: message.requestId, bids: adaptive.learn(message.bids)?.bids ?? 0 })
+      return
+    }
+    const engine = engines.get(message.type === 'choose' ? engineKey(message.modelUrl, message.variant) : message.modelUrl)
     if (!engine) throw new Error('The bot model has not loaded.')
     if (message.type === 'analyze') {
       if (!engine.searchModel) throw new Error('The coach needs a search model.')

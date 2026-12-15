@@ -105,3 +105,15 @@ test('meets WCAG AA on the home page once today\'s daily deal is played', async 
   await expect(page.locator('#daily')).toContainText('You won today’s deal, 50–41.')
   await expectNoViolations(page)
 })
+
+test('meets WCAG AA with Echo selected and the habits card showing', async ({ page }) => {
+  const bids = Array.from({ length: 13 }, (_, index) => [index + 1, index + 1])
+  const match = (id: string, seed: number) => ({ id, playedAt: '2026-12-01T10:00:00.000Z', difficulty: 'expert', modelVersion: 'v', humanScore: 40, botScore: 51, result: 'bot', seed, bids })
+  await page.addInitScript((data) => localStorage.setItem('gops.player-data.v1', JSON.stringify(data)), {
+    schemaVersion: 1, preferredDifficulty: 'adaptive', tutorialSeen: true, coachSeen: true, matches: [match('a', 3), match('b', 4), match('c', 5)],
+  })
+  await page.goto('/')
+  await expect(page.locator('.adaptive-card')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTestId('habits').getByText('Show as a table').click()
+  await expectNoViolations(page)
+})

@@ -40,10 +40,11 @@ describe('recap', () => {
     expect(trailing.biggestPot).toBeNull()
   })
 
-  it('moves up the tiers and stops at Expert', () => {
+  it('moves up the tiers, then to Echo, and stops there', () => {
     expect(nextTier('beginner')).toBe('casual')
     expect(nextTier('skilled')).toBe('expert')
-    expect(nextTier('expert')).toBeNull()
+    expect(nextTier('expert')).toBe('adaptive')
+    expect(nextTier('adaptive')).toBeNull()
   })
 
   it('describes each round in words', () => {

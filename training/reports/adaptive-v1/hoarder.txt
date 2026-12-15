@@ -1,0 +1,8 @@
+
+hoarder  (8 runs x 16 matches per bot, 217 s)
+  matches    Sable score  Echo score  Sable margin  Echo margin
+  1-1              1.000       1.000          28.8         28.8
+  2-4              0.917       0.896          16.9         22.7
+  5-8              0.891       0.984          16.8         31.3
+  9-16             0.883       0.977          18.5         32.8
+  all              0.898       0.965          18.4         30.3

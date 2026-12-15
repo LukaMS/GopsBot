@@ -84,6 +84,19 @@ describe('match in progress', () => {
     expect(loadPlayerData().matches).toEqual([good])
   })
 
+  it('keeps each match’s deal and bids for Echo, and drops malformed ones without losing the result', () => {
+    const state = applyBidPair(applyBidPair(startMatch(42), 13, 1), 2, 9)
+    const data = recordForfeit(state, 'adaptive', 'v-adaptive')
+    expect(data.matches[0]).toMatchObject({ difficulty: 'adaptive', seed: 42, bids: [[13, 1], [2, 9]] })
+    expect(loadPlayerData().matches[0]).toEqual(data.matches[0])
+
+    const good = { id: '1', playedAt: '2026-01-01', difficulty: 'expert', modelVersion: 'v', humanScore: 50, botScore: 41, result: 'human' }
+    const broken = [{ seed: -1, bids: [] }, { seed: 3, bids: [[0, 1]] }, { seed: 3, bids: 'x' }, { seed: 3.5, bids: [] }, { bids: [[1, 2]] }]
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, matches: [...broken.map((fields) => ({ ...good, ...fields })), { ...good, seed: 3, bids: [] }] }))
+    expect(loadPlayerData().matches).toEqual([...broken.map(() => good), { ...good, seed: 3, bids: [] }])
+    clearMatchInProgress()
+  })
+
   it('keeps working when storage throws (blocked or full)', () => {
     const fail = () => { throw new DOMException('blocked', 'SecurityError') }
     const spies = [

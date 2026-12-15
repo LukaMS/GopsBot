@@ -3,7 +3,8 @@ import type { Difficulty } from './engine'
 /**
  * Who each tier is, as a person sits across the table (plan 4.1). The copy speaks to temperament
  * and difficulty only: it must not describe how the engines play (plan 2.3), or it hands the
- * player a counter-strategy.
+ * player a counter-strategy. Echo (plan 6.5) is the exception: that it learns from your matches
+ * is the point of playing it, so its copy says so, but not how.
  */
 export interface Persona {
   readonly id: Difficulty
@@ -58,7 +59,19 @@ export const PERSONAS: readonly Persona[] = [
     detail: 'The strongest rival at the table. Few players leave with a win.',
     accent: '#e8998a',
   },
+  {
+    id: 'adaptive',
+    number: '05',
+    tier: 'Adaptive',
+    name: 'Echo',
+    style: 'Remembers how you play',
+    detail: 'Learns from every match you play on this device, then bids against your habits.',
+    accent: '#c9b8e8',
+  },
 ]
+
+/** The four calibrated rivals, in ladder order; Echo sits apart from them. */
+export const LADDER_PERSONAS: readonly Persona[] = PERSONAS.filter((persona) => persona.id !== 'adaptive')
 
 export function personaFor(difficulty: Difficulty): Persona {
   return PERSONAS.find((persona) => persona.id === difficulty) ?? PERSONAS[0]

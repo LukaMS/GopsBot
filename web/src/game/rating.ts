@@ -1,14 +1,15 @@
-import type { Difficulty } from './engine'
-import { outcomeOf, TIERS, type Outcome } from './stats'
+import type { LadderTier } from './engine'
+import { isLadderTier, outcomeOf, TIERS, type Outcome } from './stats'
 import type { MatchSummary } from './storage'
 
 /**
  * Where each tier sits on the Elo scale, from the shipped tiers' league
  * (`training/reports/league-tiers-v2/`, Bradley–Terry, a random bidder = 0). Adjacent tiers are
  * about 190 apart, and each beats the one below about 0.75 head to head. If a release changes the
- * tiers, update these from its league report.
+ * tiers, update these from its league report. Echo (plan 6.5) has no fixed strength, so matches
+ * against it don't count.
  */
-export const TIER_ELO: Readonly<Record<Difficulty, number>> = { beginner: 91, casual: 279, skilled: 461, expert: 672 }
+export const TIER_ELO: Readonly<Record<LadderTier, number>> = { beginner: 91, casual: 279, skilled: 461, expert: 672 }
 
 /** The latest matches that count, so a player who improves is not held back by old results. */
 export const RATING_WINDOW = 50
@@ -31,13 +32,13 @@ export interface Rating {
   readonly low: number
   readonly high: number
   /** The tier closest to the estimate. */
-  readonly level: Difficulty
+  readonly level: LadderTier
   /** Matches that went into the estimate. */
   readonly matches: number
 }
 
 export interface TierPoint {
-  readonly tier: Difficulty
+  readonly tier: LadderTier
   readonly elo: number
 }
 
@@ -51,7 +52,7 @@ export function expectedScore(rating: number, opponent: number): number {
 }
 
 /** The tier whose Elo is nearest. Below Beginner and above Expert clamp to those tiers. */
-export function nearestTier(elo: number): Difficulty {
+export function nearestTier(elo: number): LadderTier {
   let best = TIER_LADDER[0]
   for (const point of TIER_LADDER) if (Math.abs(point.elo - elo) < Math.abs(best.elo - elo)) best = point
   return best.tier
@@ -60,10 +61,10 @@ export function nearestTier(elo: number): Difficulty {
 /**
  * Maximum a-posteriori Elo from the latest matches (newest first, as storage keeps them). Each
  * match is a game against a tier of known Elo; a win scores 1, a draw ½, and a forfeit is a loss.
- * Returns null until MIN_RATED_MATCHES matches are in.
+ * Returns null until MIN_RATED_MATCHES matches are in. Matches against Echo are left out.
  */
 export function estimateRating(matches: readonly MatchSummary[]): Rating | null {
-  const recent = matches.slice(0, RATING_WINDOW)
+  const recent = matches.flatMap((match) => (isLadderTier(match.difficulty) ? [{ ...match, difficulty: match.difficulty }] : [])).slice(0, RATING_WINDOW)
   if (recent.length < MIN_RATED_MATCHES) return null
   const games = recent.map((match) => ({ opponent: TIER_ELO[match.difficulty], score: SCORE[outcomeOf(match)] }))
 

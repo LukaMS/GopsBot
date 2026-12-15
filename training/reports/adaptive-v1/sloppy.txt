@@ -1,0 +1,8 @@
+
+sloppy  (8 runs x 16 matches per bot, 217 s)
+  matches    Sable score  Echo score  Sable margin  Echo margin
+  1-1              0.875       0.875          22.1         22.1
+  2-4              0.917       1.000          23.2         30.0
+  5-8              0.750       0.875          13.6         25.4
+  9-16             0.953       0.891          21.4         26.1
+  all              0.891       0.906          19.9         26.4

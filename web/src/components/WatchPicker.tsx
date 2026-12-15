@@ -1,5 +1,5 @@
 import type { Difficulty } from '../game/engine'
-import { PERSONAS } from '../game/personas'
+import { LADDER_PERSONAS } from '../game/personas'
 import { Crest } from './Crest'
 
 interface WatchPickerProps {
@@ -14,7 +14,7 @@ function SeatChoice({ title, value, onPick }: { readonly title: string; readonly
     <div className="watch-seat" role="group" aria-label={title}>
       <span className="watch-seat-title">{title}</span>
       <div>
-        {PERSONAS.map((persona) => (
+        {LADDER_PERSONAS.map((persona) => (
           <button key={persona.id} type="button" aria-pressed={value === persona.id} onClick={() => onPick(persona.id)}>
             <Crest difficulty={persona.id} size={24} />
             <span>{persona.name}</span>

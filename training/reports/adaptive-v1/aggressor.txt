@@ -1,0 +1,8 @@
+
+aggressor  (8 runs x 16 matches per bot, 217 s)
+  matches    Sable score  Echo score  Sable margin  Echo margin
+  1-1              0.750       0.750          29.9         29.9
+  2-4              0.771       0.979          26.5         33.8
+  5-8              0.891       0.969          18.8         35.3
+  9-16             0.844       0.961          15.9         36.9
+  all              0.836       0.953          19.5         35.5

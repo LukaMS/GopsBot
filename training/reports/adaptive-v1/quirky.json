@@ -1,0 +1,2057 @@
+{
+ "runs": 8,
+ "matches": 16,
+ "seed": 1,
+ "results": {
+  "quirky": [
+   {
+    "run": 0,
+    "match": 0,
+    "bot": "expert",
+    "score": 1,
+    "margin": 47,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 29,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 29,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 3,
+    "bot": "expert",
+    "score": 1,
+    "margin": 49,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 7,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 5,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 6,
+    "bot": "expert",
+    "score": 1,
+    "margin": 49,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 7,
+    "bot": "expert",
+    "score": 1,
+    "margin": 61,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 8,
+    "bot": "expert",
+    "score": 1,
+    "margin": 11,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 10,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 11,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 12,
+    "bot": "expert",
+    "score": 0,
+    "margin": -17,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 13,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 23,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 15,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 0,
+    "bot": "expert",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 3,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 23,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 5,
+    "bot": "expert",
+    "score": 1,
+    "margin": 21,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 6,
+    "bot": "expert",
+    "score": 0,
+    "margin": -19,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 7,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 8,
+    "bot": "expert",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 45,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 10,
+    "bot": "expert",
+    "score": 1,
+    "margin": 9,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 11,
+    "bot": "expert",
+    "score": 1,
+    "margin": 38,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 12,
+    "bot": "expert",
+    "score": 1,
+    "margin": 5,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 13,
+    "bot": "expert",
+    "score": 1,
+    "margin": 29,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 15,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 0,
+    "bot": "expert",
+    "score": 0,
+    "margin": -9,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 55,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 38,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 3,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 5,
+    "bot": "expert",
+    "score": 1,
+    "margin": 9,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 6,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 7,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 8,
+    "bot": "expert",
+    "score": 1,
+    "margin": 22,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 10,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 11,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 12,
+    "bot": "expert",
+    "score": 1,
+    "margin": 17,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 13,
+    "bot": "expert",
+    "score": 1,
+    "margin": 11,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 51,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 15,
+    "bot": "expert",
+    "score": 1,
+    "margin": 21,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 0,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 3,
+    "bot": "expert",
+    "score": 1,
+    "margin": 15,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 11,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 5,
+    "bot": "expert",
+    "score": 0,
+    "margin": -7,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 6,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 7,
+    "bot": "expert",
+    "score": 1,
+    "margin": 17,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 8,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 10,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 11,
+    "bot": "expert",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 12,
+    "bot": "expert",
+    "score": 1,
+    "margin": 11,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 13,
+    "bot": "expert",
+    "score": 1,
+    "margin": 17,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 11,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 15,
+    "bot": "expert",
+    "score": 1,
+    "margin": 49,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 0,
+    "bot": "expert",
+    "score": 1,
+    "margin": 47,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 53,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 13,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 3,
+    "bot": "expert",
+    "score": 1,
+    "margin": 45,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 5,
+    "bot": "expert",
+    "score": 1,
+    "margin": 5,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 6,
+    "bot": "expert",
+    "score": 1,
+    "margin": 1,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 7,
+    "bot": "expert",
+    "score": 1,
+    "margin": 21,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 8,
+    "bot": "expert",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 1,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 10,
+    "bot": "expert",
+    "score": 1,
+    "margin": 43,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 11,
+    "bot": "expert",
+    "score": 0,
+    "margin": -15,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 12,
+    "bot": "expert",
+    "score": 1,
+    "margin": 41,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 13,
+    "bot": "expert",
+    "score": 0,
+    "margin": -3,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 17,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 15,
+    "bot": "expert",
+    "score": 1,
+    "margin": 23,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 0,
+    "bot": "expert",
+    "score": 0,
+    "margin": -17,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 3,
+    "bot": "expert",
+    "score": 0,
+    "margin": -9,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 21,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 5,
+    "bot": "expert",
+    "score": 0,
+    "margin": -15,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 6,
+    "bot": "expert",
+    "score": 1,
+    "margin": 24,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 7,
+    "bot": "expert",
+    "score": 1,
+    "margin": 11,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 8,
+    "bot": "expert",
+    "score": 0,
+    "margin": -15,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 13,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 10,
+    "bot": "expert",
+    "score": 0,
+    "margin": -19,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 11,
+    "bot": "expert",
+    "score": 1,
+    "margin": 7,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 12,
+    "bot": "expert",
+    "score": 1,
+    "margin": 7,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 13,
+    "bot": "expert",
+    "score": 1,
+    "margin": 33,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 45,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 15,
+    "bot": "expert",
+    "score": 1,
+    "margin": 15,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 0,
+    "bot": "expert",
+    "score": 1,
+    "margin": 41,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 47,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 5,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 3,
+    "bot": "expert",
+    "score": 1,
+    "margin": 29,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 29,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 5,
+    "bot": "expert",
+    "score": 1,
+    "margin": 47,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 6,
+    "bot": "expert",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 7,
+    "bot": "expert",
+    "score": 1,
+    "margin": 43,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 8,
+    "bot": "expert",
+    "score": 1,
+    "margin": 9,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 45,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 10,
+    "bot": "expert",
+    "score": 1,
+    "margin": 29,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 11,
+    "bot": "expert",
+    "score": 1,
+    "margin": 21,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 12,
+    "bot": "expert",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 13,
+    "bot": "expert",
+    "score": 0,
+    "margin": -17,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 15,
+    "bot": "expert",
+    "score": 0,
+    "margin": -5,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 0,
+    "bot": "expert",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 1,
+    "bot": "expert",
+    "score": 1,
+    "margin": 47,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 2,
+    "bot": "expert",
+    "score": 1,
+    "margin": 15,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 3,
+    "bot": "expert",
+    "score": 1,
+    "margin": 25,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 4,
+    "bot": "expert",
+    "score": 1,
+    "margin": 27,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 5,
+    "bot": "expert",
+    "score": 1,
+    "margin": 1,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 6,
+    "bot": "expert",
+    "score": 1,
+    "margin": 45,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 7,
+    "bot": "expert",
+    "score": 0,
+    "margin": -25,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 8,
+    "bot": "expert",
+    "score": 1,
+    "margin": 15,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 9,
+    "bot": "expert",
+    "score": 1,
+    "margin": 43,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 10,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 11,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 12,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 13,
+    "bot": "expert",
+    "score": 1,
+    "margin": 31,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 14,
+    "bot": "expert",
+    "score": 1,
+    "margin": 17,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 15,
+    "bot": "expert",
+    "score": 1,
+    "margin": 1,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 0,
+    "bot": "echo",
+    "score": 1,
+    "margin": 47,
+    "learned": 0
+   },
+   {
+    "run": 0,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 47,
+    "learned": 10
+   },
+   {
+    "run": 0,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 21,
+    "learned": 20
+   },
+   {
+    "run": 0,
+    "match": 3,
+    "bot": "echo",
+    "score": 1,
+    "margin": 49,
+    "learned": 31
+   },
+   {
+    "run": 0,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 35,
+    "learned": 43
+   },
+   {
+    "run": 0,
+    "match": 5,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 53
+   },
+   {
+    "run": 0,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 49,
+    "learned": 64
+   },
+   {
+    "run": 0,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 74
+   },
+   {
+    "run": 0,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 11,
+    "learned": 86
+   },
+   {
+    "run": 0,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 21,
+    "learned": 98
+   },
+   {
+    "run": 0,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 27,
+    "learned": 110
+   },
+   {
+    "run": 0,
+    "match": 11,
+    "bot": "echo",
+    "score": 1,
+    "margin": 17,
+    "learned": 121
+   },
+   {
+    "run": 0,
+    "match": 12,
+    "bot": "echo",
+    "score": 0,
+    "margin": -17,
+    "learned": 133
+   },
+   {
+    "run": 0,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 15,
+    "learned": 142
+   },
+   {
+    "run": 0,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 25,
+    "learned": 154
+   },
+   {
+    "run": 0,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 19,
+    "learned": 166
+   },
+   {
+    "run": 1,
+    "match": 0,
+    "bot": "echo",
+    "score": 1,
+    "margin": 37,
+    "learned": 0
+   },
+   {
+    "run": 1,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 25,
+    "learned": 8
+   },
+   {
+    "run": 1,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 33,
+    "learned": 20
+   },
+   {
+    "run": 1,
+    "match": 3,
+    "bot": "echo",
+    "score": 1,
+    "margin": 23,
+    "learned": 30
+   },
+   {
+    "run": 1,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 45,
+    "learned": 40
+   },
+   {
+    "run": 1,
+    "match": 5,
+    "bot": "echo",
+    "score": 1,
+    "margin": 15,
+    "learned": 50
+   },
+   {
+    "run": 1,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 27,
+    "learned": 62
+   },
+   {
+    "run": 1,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 51,
+    "learned": 74
+   },
+   {
+    "run": 1,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 21,
+    "learned": 83
+   },
+   {
+    "run": 1,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 7,
+    "learned": 95
+   },
+   {
+    "run": 1,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 15,
+    "learned": 107
+   },
+   {
+    "run": 1,
+    "match": 11,
+    "bot": "echo",
+    "score": 1,
+    "margin": 24,
+    "learned": 119
+   },
+   {
+    "run": 1,
+    "match": 12,
+    "bot": "echo",
+    "score": 1,
+    "margin": 27,
+    "learned": 129
+   },
+   {
+    "run": 1,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 23,
+    "learned": 140
+   },
+   {
+    "run": 1,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 33,
+    "learned": 147
+   },
+   {
+    "run": 1,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 33,
+    "learned": 158
+   },
+   {
+    "run": 2,
+    "match": 0,
+    "bot": "echo",
+    "score": 0,
+    "margin": -9,
+    "learned": 0
+   },
+   {
+    "run": 2,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 16,
+    "learned": 9
+   },
+   {
+    "run": 2,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 32,
+    "learned": 18
+   },
+   {
+    "run": 2,
+    "match": 3,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 28
+   },
+   {
+    "run": 2,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 30,
+    "learned": 39
+   },
+   {
+    "run": 2,
+    "match": 5,
+    "bot": "echo",
+    "score": 1,
+    "margin": 49,
+    "learned": 49
+   },
+   {
+    "run": 2,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 13,
+    "learned": 59
+   },
+   {
+    "run": 2,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 41,
+    "learned": 71
+   },
+   {
+    "run": 2,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 26,
+    "learned": 82
+   },
+   {
+    "run": 2,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 41,
+    "learned": 92
+   },
+   {
+    "run": 2,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 47,
+    "learned": 102
+   },
+   {
+    "run": 2,
+    "match": 11,
+    "bot": "echo",
+    "score": 1,
+    "margin": 33,
+    "learned": 114
+   },
+   {
+    "run": 2,
+    "match": 12,
+    "bot": "echo",
+    "score": 1,
+    "margin": 39,
+    "learned": 126
+   },
+   {
+    "run": 2,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 17,
+    "learned": 138
+   },
+   {
+    "run": 2,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 30,
+    "learned": 150
+   },
+   {
+    "run": 2,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 21,
+    "learned": 162
+   },
+   {
+    "run": 3,
+    "match": 0,
+    "bot": "echo",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 3,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 23,
+    "learned": 11
+   },
+   {
+    "run": 3,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 27,
+    "learned": 23
+   },
+   {
+    "run": 3,
+    "match": 3,
+    "bot": "echo",
+    "score": 1,
+    "margin": 35,
+    "learned": 33
+   },
+   {
+    "run": 3,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 17,
+    "learned": 43
+   },
+   {
+    "run": 3,
+    "match": 5,
+    "bot": "echo",
+    "score": 0,
+    "margin": -7,
+    "learned": 54
+   },
+   {
+    "run": 3,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 65
+   },
+   {
+    "run": 3,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 11,
+    "learned": 75
+   },
+   {
+    "run": 3,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 13,
+    "learned": 87
+   },
+   {
+    "run": 3,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 39,
+    "learned": 98
+   },
+   {
+    "run": 3,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 27,
+    "learned": 109
+   },
+   {
+    "run": 3,
+    "match": 11,
+    "bot": "echo",
+    "score": 1,
+    "margin": 36,
+    "learned": 121
+   },
+   {
+    "run": 3,
+    "match": 12,
+    "bot": "echo",
+    "score": 1,
+    "margin": 29,
+    "learned": 131
+   },
+   {
+    "run": 3,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 17,
+    "learned": 142
+   },
+   {
+    "run": 3,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 37,
+    "learned": 154
+   },
+   {
+    "run": 3,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 39,
+    "learned": 164
+   },
+   {
+    "run": 4,
+    "match": 0,
+    "bot": "echo",
+    "score": 1,
+    "margin": 47,
+    "learned": 0
+   },
+   {
+    "run": 4,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 35,
+    "learned": 9
+   },
+   {
+    "run": 4,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 33,
+    "learned": 20
+   },
+   {
+    "run": 4,
+    "match": 3,
+    "bot": "echo",
+    "score": 0,
+    "margin": -15,
+    "learned": 30
+   },
+   {
+    "run": 4,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 11,
+    "learned": 41
+   },
+   {
+    "run": 4,
+    "match": 5,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 53
+   },
+   {
+    "run": 4,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 11,
+    "learned": 62
+   },
+   {
+    "run": 4,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 11,
+    "learned": 73
+   },
+   {
+    "run": 4,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 45,
+    "learned": 85
+   },
+   {
+    "run": 4,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 19,
+    "learned": 97
+   },
+   {
+    "run": 4,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 49,
+    "learned": 107
+   },
+   {
+    "run": 4,
+    "match": 11,
+    "bot": "echo",
+    "score": 0,
+    "margin": -1,
+    "learned": 119
+   },
+   {
+    "run": 4,
+    "match": 12,
+    "bot": "echo",
+    "score": 1,
+    "margin": 61,
+    "learned": 131
+   },
+   {
+    "run": 4,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 19,
+    "learned": 140
+   },
+   {
+    "run": 4,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 11,
+    "learned": 152
+   },
+   {
+    "run": 4,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 23,
+    "learned": 164
+   },
+   {
+    "run": 5,
+    "match": 0,
+    "bot": "echo",
+    "score": 0,
+    "margin": -17,
+    "learned": 0
+   },
+   {
+    "run": 5,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 27,
+    "learned": 10
+   },
+   {
+    "run": 5,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 49,
+    "learned": 22
+   },
+   {
+    "run": 5,
+    "match": 3,
+    "bot": "echo",
+    "score": 1,
+    "margin": 39,
+    "learned": 33
+   },
+   {
+    "run": 5,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 45
+   },
+   {
+    "run": 5,
+    "match": 5,
+    "bot": "echo",
+    "score": 1,
+    "margin": 7,
+    "learned": 56
+   },
+   {
+    "run": 5,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 35,
+    "learned": 68
+   },
+   {
+    "run": 5,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 47,
+    "learned": 78
+   },
+   {
+    "run": 5,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 5,
+    "learned": 88
+   },
+   {
+    "run": 5,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 1,
+    "learned": 100
+   },
+   {
+    "run": 5,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 13,
+    "learned": 112
+   },
+   {
+    "run": 5,
+    "match": 11,
+    "bot": "echo",
+    "score": 1,
+    "margin": 33,
+    "learned": 124
+   },
+   {
+    "run": 5,
+    "match": 12,
+    "bot": "echo",
+    "score": 1,
+    "margin": 7,
+    "learned": 135
+   },
+   {
+    "run": 5,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 45,
+    "learned": 147
+   },
+   {
+    "run": 5,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 45,
+    "learned": 159
+   },
+   {
+    "run": 5,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 3,
+    "learned": 171
+   },
+   {
+    "run": 6,
+    "match": 0,
+    "bot": "echo",
+    "score": 1,
+    "margin": 41,
+    "learned": 0
+   },
+   {
+    "run": 6,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 39,
+    "learned": 12
+   },
+   {
+    "run": 6,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 43,
+    "learned": 22
+   },
+   {
+    "run": 6,
+    "match": 3,
+    "bot": "echo",
+    "score": 1,
+    "margin": 45,
+    "learned": 34
+   },
+   {
+    "run": 6,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 37,
+    "learned": 46
+   },
+   {
+    "run": 6,
+    "match": 5,
+    "bot": "echo",
+    "score": 1,
+    "margin": 41,
+    "learned": 56
+   },
+   {
+    "run": 6,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 53,
+    "learned": 67
+   },
+   {
+    "run": 6,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 43,
+    "learned": 76
+   },
+   {
+    "run": 6,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 88
+   },
+   {
+    "run": 6,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 47,
+    "learned": 98
+   },
+   {
+    "run": 6,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 29,
+    "learned": 109
+   },
+   {
+    "run": 6,
+    "match": 11,
+    "bot": "echo",
+    "score": 0,
+    "margin": -13,
+    "learned": 120
+   },
+   {
+    "run": 6,
+    "match": 12,
+    "bot": "echo",
+    "score": 1,
+    "margin": 23,
+    "learned": 128
+   },
+   {
+    "run": 6,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 17,
+    "learned": 140
+   },
+   {
+    "run": 6,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 15,
+    "learned": 151
+   },
+   {
+    "run": 6,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 55,
+    "learned": 161
+   },
+   {
+    "run": 7,
+    "match": 0,
+    "bot": "echo",
+    "score": 1,
+    "margin": 39,
+    "learned": 0
+   },
+   {
+    "run": 7,
+    "match": 1,
+    "bot": "echo",
+    "score": 1,
+    "margin": 33,
+    "learned": 10
+   },
+   {
+    "run": 7,
+    "match": 2,
+    "bot": "echo",
+    "score": 1,
+    "margin": 35,
+    "learned": 22
+   },
+   {
+    "run": 7,
+    "match": 3,
+    "bot": "echo",
+    "score": 1,
+    "margin": 25,
+    "learned": 31
+   },
+   {
+    "run": 7,
+    "match": 4,
+    "bot": "echo",
+    "score": 1,
+    "margin": 37,
+    "learned": 42
+   },
+   {
+    "run": 7,
+    "match": 5,
+    "bot": "echo",
+    "score": 1,
+    "margin": 11,
+    "learned": 54
+   },
+   {
+    "run": 7,
+    "match": 6,
+    "bot": "echo",
+    "score": 1,
+    "margin": 24,
+    "learned": 66
+   },
+   {
+    "run": 7,
+    "match": 7,
+    "bot": "echo",
+    "score": 1,
+    "margin": 23,
+    "learned": 77
+   },
+   {
+    "run": 7,
+    "match": 8,
+    "bot": "echo",
+    "score": 1,
+    "margin": 7,
+    "learned": 87
+   },
+   {
+    "run": 7,
+    "match": 9,
+    "bot": "echo",
+    "score": 1,
+    "margin": 49,
+    "learned": 99
+   },
+   {
+    "run": 7,
+    "match": 10,
+    "bot": "echo",
+    "score": 1,
+    "margin": 51,
+    "learned": 109
+   },
+   {
+    "run": 7,
+    "match": 11,
+    "bot": "echo",
+    "score": 1,
+    "margin": 37,
+    "learned": 121
+   },
+   {
+    "run": 7,
+    "match": 12,
+    "bot": "echo",
+    "score": 1,
+    "margin": 47,
+    "learned": 131
+   },
+   {
+    "run": 7,
+    "match": 13,
+    "bot": "echo",
+    "score": 1,
+    "margin": 31,
+    "learned": 143
+   },
+   {
+    "run": 7,
+    "match": 14,
+    "bot": "echo",
+    "score": 1,
+    "margin": 17,
+    "learned": 154
+   },
+   {
+    "run": 7,
+    "match": 15,
+    "bot": "echo",
+    "score": 1,
+    "margin": 23,
+    "learned": 165
+   }
+  ]
+ }
+}

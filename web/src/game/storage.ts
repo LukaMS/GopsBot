@@ -23,6 +23,9 @@ export interface MatchSummary {
   readonly biggestPot?: number
   /** The player won the last round's pot. */
   readonly tookFinalPot?: boolean
+  /** The deal and every round's bids (player, bot), so the match can be replayed (plan 6.5). Older matches don't have them. */
+  readonly seed?: number
+  readonly bids?: ReadonlyArray<readonly [Rank, Rank]>
 }
 
 export type RevealSpeed = 'relaxed' | 'normal' | 'fast'
@@ -68,7 +71,7 @@ const defaults: PlayerData = {
 }
 
 function isDifficulty(value: unknown): value is Difficulty {
-  return value === 'beginner' || value === 'casual' || value === 'skilled' || value === 'expert'
+  return value === 'beginner' || value === 'casual' || value === 'skilled' || value === 'expert' || value === 'adaptive'
 }
 
 function isMatchSummary(value: unknown): value is MatchSummary {
@@ -76,6 +79,22 @@ function isMatchSummary(value: unknown): value is MatchSummary {
   const item = value as Partial<MatchSummary>
   return (item.result === 'human' || item.result === 'bot' || item.result === 'draw') && isDifficulty(item.difficulty)
     && typeof item.humanScore === 'number' && typeof item.botScore === 'number'
+}
+
+const isRank = (value: unknown): value is Rank => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 13
+
+function isBidList(value: unknown): value is ReadonlyArray<readonly [Rank, Rank]> {
+  return Array.isArray(value) && value.length <= 13
+    && value.every((pair) => Array.isArray(pair) && pair.length === 2 && isRank(pair[0]) && isRank(pair[1]))
+}
+
+/** A summary whose replay fields are malformed keeps its result but loses the fields. */
+function withValidReplay(summary: MatchSummary): MatchSummary {
+  if (summary.seed === undefined && summary.bids === undefined) return summary
+  if (Number.isInteger(summary.seed) && (summary.seed as number) >= 0 && (summary.seed as number) <= 0xffffffff && isBidList(summary.bids)) return summary
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { seed, bids, ...rest } = summary
+  return rest
 }
 
 /** Storage can be full, blocked or disabled. Writes are best effort, so the game keeps working in memory. */
@@ -109,7 +128,7 @@ export function loadPlayerData(): PlayerData {
       coachSeen: parsed.coachSeen === true,
       settings: parseSettings(parsed.settings),
       // A malformed entry (another build, or edited storage) is dropped rather than crashing the record.
-      matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES) : [],
+      matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES).map(withValidReplay) : [],
       daily: Array.isArray(parsed.daily) ? parsed.daily.filter(isDailyResult).reduce<readonly DailyResult[]>((all, item) => withDailyResult(all, item), []) : [],
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements.filter(isAchievementUnlock).filter((unlock, index, all) => all.findIndex((item) => item.id === unlock.id) === index) : [],
     }
@@ -184,6 +203,8 @@ function summarize(state: MatchState, difficulty: Difficulty, modelVersion: stri
     biggestPot: wonPots.length > 0 ? Math.max(...wonPots) : 0,
     // A forfeit never reaches the last round, so it can't take the final pot.
     tookFinalPot: state.phase === 'complete' && lastRound?.winner === 'human',
+    seed: state.seed,
+    bids: state.history.map((round) => [round.humanBid, round.botBid] as const),
   }
 }
 

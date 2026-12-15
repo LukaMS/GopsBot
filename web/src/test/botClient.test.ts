@@ -3,12 +3,15 @@ import { BotClient } from '../bot/client'
 import { forgetManifest, loadManifest } from '../bot/catalogue'
 import type { SearchPosition } from '../bot/search'
 import type { WorkerRequest, WorkerResponse } from '../bot/types'
+import type { Rank } from '../game/engine'
 
 class FakeWorker {
   static instances: FakeWorker[] = []
   /** Models each worker fetched, to count downloads. */
   readonly fetched: string[] = []
   readonly loadedModels = new Set<string>()
+  /** How many bids each `learn` request carried. */
+  readonly lessons: number[] = []
   terminated = false
   silent = false
   onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null = null
@@ -29,6 +32,9 @@ class FakeWorker {
         this.onmessage?.({ data: { type: 'ready', requestId: message.requestId } } as MessageEvent<WorkerResponse>)
       } else if (!this.loadedModels.has(message.modelUrl)) {
         this.onmessage?.({ data: { type: 'error', requestId: message.requestId, message: 'not loaded' } } as MessageEvent<WorkerResponse>)
+      } else if (message.type === 'learn') {
+        this.lessons.push(message.bids.length)
+        this.onmessage?.({ data: { type: 'learned', requestId: message.requestId, bids: message.bids.length } } as MessageEvent<WorkerResponse>)
       } else if (message.type === 'analyze') {
         const cards = [...message.position.own].sort((a, b) => a - b)
         this.onmessage?.({
@@ -139,6 +145,30 @@ describe('BotClient', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect((await again).rank).toBe(4)
     expect(FakeWorker.instances).toHaveLength(2)
+  })
+
+  it('teaches Echo, sends the variant with each bid, and teaches a replaced worker again', async () => {
+    const bot = new BotClient()
+    await expect(bot.learn([])).rejects.toThrow('Only the adaptive rival learns')
+    await bot.initialize('/m/expert.gmlp', 'ee', 'adaptive')
+    const bid = { hand: [1, 2] as Rank[], prize: 1 as Rank, carried: 0, unrevealed: [2] as Rank[], bid: 1 as Rank, weight: 1 }
+    expect(await bot.learn([bid, bid, bid])).toBe(3)
+    const sent: WorkerRequest[] = []
+    const post = FakeWorker.instances[0].postMessage.bind(FakeWorker.instances[0])
+    FakeWorker.instances[0].postMessage = (message: WorkerRequest) => {
+      sent.push(message)
+      post(message)
+    }
+    await bot.choose(observation, [6])
+    expect(sent).toMatchObject([{ type: 'choose', modelUrl: '/m/expert.gmlp', variant: 'adaptive' }])
+    FakeWorker.instances[0].crash()
+    await bot.choose(observation, [6])
+    expect(FakeWorker.instances[1].lessons).toEqual([3])
+    // Switching to a plain tier stops the lessons.
+    await bot.initialize('/m/a.gmlp', 'aa')
+    FakeWorker.instances[1].crash()
+    await bot.choose(observation, [6])
+    expect(FakeWorker.instances[2].lessons).toEqual([])
   })
 
   it('starts a fresh worker after terminate', async () => {

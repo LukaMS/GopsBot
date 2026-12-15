@@ -1,0 +1,8 @@
+
+noisy-match  (8 runs x 16 matches per bot, 219 s)
+  matches    Sable score  Echo score  Sable margin  Echo margin
+  1-1              0.875       0.875          27.3         27.3
+  2-4              0.875       0.833          20.7         14.6
+  5-8              0.703       0.828          13.7         19.8
+  9-16             0.781       0.867          14.3         20.9
+  all              0.785       0.852          16.2         19.8

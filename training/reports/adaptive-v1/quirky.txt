@@ -1,0 +1,8 @@
+
+quirky  (8 runs x 16 matches per bot, 218 s)
+  matches    Sable score  Echo score  Sable margin  Echo margin
+  1-1              0.750       0.750          28.0         28.0
+  2-4              0.958       0.958          31.3         31.3
+  5-8              0.875       0.969          21.3         28.8
+  9-16             0.891       0.953          22.3         25.6
+  all              0.891       0.945          24.1         27.6
