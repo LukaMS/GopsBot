@@ -2,14 +2,14 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-12-14)
+## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** **4.1** (personas for the tiers), the first open task in §3 of the plan. 1.7 is done: `release` reproduced the shipped 2.3 tiers and every gate passed.
+- **Next:** the first open task in §3 of the plan (5.5, then 5.4, 5.1…). 4.1 is done.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 24 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.2–4.5. Push only when the user asks.
+- **Not pushed:** 25 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -736,6 +736,17 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Tests:** `test_release.py`, 8 tests (each gate refusing alone, the shipped 2.3 league passing, refusal leaving the models folder alone, install with stale-file cleanup, cache reuse, dry run, skipped probe). Python 169, web lint, 89 unit tests and build pass. Playwright wasn't rerun: no web source changed, only the manifest gained an ignored key.
 - **Gotcha:** the console on Windows is cp1252, so printing the report's `≥` crashed the command after it had installed. The CLI now prints an ASCII-safe copy; the files are UTF-8.
 - **Not verified:** gate thresholds against real players; one seed.
+
+### 4.1 Tier personas (2026-12-15)
+- **`web/src/game/personas.ts`** is the one source: tier, name, one-line style, picker blurb and accent colour for each tier. Pip (Beginner, "Throws away high cards"), Juno (Casual, "Half sloppy, half sharp"), Mara (Skilled, "Mirrors the prize, precisely"), Sable (Expert, "Reads you and punishes it"). The styles describe what the 2.3 engines really do, and the blurbs no longer oversell them.
+- **`components/Crest.tsx`:** a round SVG badge in the accent colour with dark ink glyphs (pip, two rings, doubled diamond, eye). It's decorative (`aria-hidden`), and the name always sits beside it in text. The accents are light, so the dark ink is ≥ 4.5:1 on each (a unit test checks this).
+- **Where it shows:**
+  - Picker cards: crest, tier, persona name, blurb and the style line (it replaces the old "Open table / No mercy" tags). On phones the crest sits top-right, left of the selection check.
+  - In-game: the header pill is crest + name + tier (the pill is `role="img"` with an aria-label, and on phones only the crest shows), and the bot zone label reads "Sable · Reads you and punishes it" instead of "SELF-PLAY BOT".
+  - Results: a large crest, "Sable takes it." on a loss, and the persona line under the title. The score still says "Bot".
+- **Tests:** `personas.test.ts` (3). The e2e selectors that matched the old blurbs (`/Beginner Still learning/`, `/Casual A thoughtful/`) now use the persona names (`/Beginner Pip/`, `/Casual Juno/`), and the "SELF-PLAY BOT" ready marker is `.bot-zone .rival-name`. 92 unit tests, lint, the build and 22 e2e pass. Python was not touched. Screenshots checked at 1366×860 and 390×844.
+- **Gotcha:** axe flags `aria-label` on a plain span (`aria-prohibited-attr`); give it a role.
+- **Not verified:** real phones and Safari. The names and crests are my choice; change them in `personas.ts` if you want others.
 
 ## Working notes for future sessions
 

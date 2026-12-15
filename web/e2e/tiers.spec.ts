@@ -8,7 +8,7 @@ async function enter(page: Page, tier: string) {
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: new RegExp(tier) }).first().click()
   await page.getByRole('button', { name: `Play ${tier}` }).click()
-  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 30000 })
+  await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 30000 })
 }
 
 async function playRound(page: Page, round: number) {

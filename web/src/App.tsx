@@ -10,6 +10,8 @@ import { PlayingCard } from './components/PlayingCard'
 import { SettingsDialog } from './components/SettingsDialog'
 import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
+import { Crest } from './components/Crest'
+import { PERSONAS, personaFor } from './game/personas'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { rankFromKey } from './game/keys'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
@@ -75,21 +77,8 @@ function thinkingPause(difficulty: Difficulty): number {
   return low + Math.random() * (high - low)
 }
 
-const DIFFICULTIES: ReadonlyArray<{
-  id: Difficulty
-  number: string
-  label: string
-  detail: string
-  accent: string
-}> = [
-  { id: 'beginner', number: '01', label: 'Beginner', detail: 'Still learning when to hold back.', accent: 'Open table' },
-  { id: 'casual', number: '02', label: 'Casual', detail: 'A thoughtful opponent for relaxed games.', accent: 'House favourite' },
-  { id: 'skilled', number: '03', label: 'Skilled', detail: 'Tracks the deck and protects leverage.', accent: 'Sharp play' },
-  { id: 'expert', number: '04', label: 'Expert', detail: 'Searches every bid and punishes your habits.', accent: 'No mercy' },
-]
-
 function difficultyLabel(difficulty: Difficulty): string {
-  return DIFFICULTIES.find((item) => item.id === difficulty)?.label ?? difficulty
+  return personaFor(difficulty).tier
 }
 
 function SettingsIcon() {
@@ -114,6 +103,7 @@ export function App() {
   const initialData = useMemo(() => loadPlayerData(), [])
   const [screen, setScreen] = useState<Screen>('home')
   const [difficulty, setDifficulty] = useState<Difficulty>(initialData.preferredDifficulty)
+  const rival = personaFor(difficulty)
   const [playerData, setPlayerData] = useState<PlayerData>(initialData)
   const [showTutorial, setShowTutorial] = useState(!initialData.tutorialSeen)
   const [match, setMatch] = useState<MatchState | null>(null)
@@ -433,7 +423,7 @@ export function App() {
           <button className="brand-button" type="button" onClick={returnHome} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
           <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
           <div className="game-actions">
-            <span className={`difficulty-pill ${difficulty}`}>{difficultyLabel(difficulty)}</span>
+            <span className={`difficulty-pill ${difficulty}`} role="img" aria-label={`Rival: ${rival.name}, ${rival.tier}`}><Crest difficulty={difficulty} size={22} /><span className="pill-name">{rival.name}</span><span className="pill-tier">{rival.tier}</span></span>
             <button
               ref={ledgerToggleRef}
               className="ledger-toggle"
@@ -493,7 +483,7 @@ export function App() {
             onClick={revealing ? skipRevealBeat : undefined}
           >
             <div className="bot-zone">
-              <div className="player-label"><span className="status-dot" />SELF-PLAY BOT<span className="zone-count">{match.remainingBotBids.length} left</span></div>
+              <div className="player-label"><Crest difficulty={difficulty} size={20} className="zone-crest" /><span className="rival-name">{rival.name}</span><span className="rival-style">{rival.style}</span><span className="zone-count">{match.remainingBotBids.length} left</span></div>
               {settings.countingAids && <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} />}
             </div>
 
@@ -580,9 +570,10 @@ export function App() {
     return withLabels(
       <main className="results-page">
         <div className="results-card">
-          <AppMark />
+          <Crest difficulty={difficulty} size={64} className="results-crest" />
           <p className="eyebrow">Match complete · {difficultyLabel(difficulty)}</p>
-          <h1>{draw ? 'An even table.' : won ? 'Well played.' : 'The bot takes it.'}</h1>
+          <h1>{draw ? 'An even table.' : won ? 'Well played.' : `${rival.name} takes it.`}</h1>
+          <p className="results-rival">{rival.name} · {rival.style}</p>
           <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? 'You read the table better across thirteen rounds.' : 'Review the ledger, adjust your timing, and deal again.'}</p>
           <div className="final-score">
             <div><span>You</span><strong>{match.humanScore}</strong></div>
@@ -651,7 +642,7 @@ export function App() {
           <p>Each level plays its own style, and each one beats the level below it in head-to-head testing.</p>
         </div>
         <div className="difficulty-grid">
-          {DIFFICULTIES.map((item) => (
+          {PERSONAS.map((item) => (
             <button
               className={`difficulty-card ${difficulty === item.id ? 'selected' : ''}`}
               type="button"
@@ -660,10 +651,11 @@ export function App() {
               aria-pressed={difficulty === item.id}
             >
               <span className="difficulty-number">{item.number}</span>
-              <span className={`difficulty-signal ${item.id}`}><i /><i /><i /><i /></span>
-              <strong>{item.label}</strong>
+              <span className={`difficulty-signal ${item.id}`}><Crest difficulty={item.id} size={44} /><span className="signal-bars" aria-hidden="true"><i /><i /><i /><i /></span></span>
+              <strong>{item.tier}</strong>
+              <span className="difficulty-name">{item.name}</span>
               <span className="difficulty-detail">{item.detail}</span>
-              <span className="difficulty-accent">{item.accent}</span>
+              <span className="difficulty-accent">{item.style}</span>
               <span className="selection-check">✓</span>
             </button>
           ))}

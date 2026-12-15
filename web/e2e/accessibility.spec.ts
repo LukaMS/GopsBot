@@ -41,7 +41,7 @@ test('meets WCAG AA on the home page, in dialogs and at the table', async ({ pag
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
+  await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 50000 })
   await expectNoViolations(page)
 })
 
@@ -52,7 +52,7 @@ test('outcomes never rely on colour alone', async ({ page }) => {
   await page.reload()
   await page.getByRole('button', { name: 'Close tutorial' }).click()
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
+  await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 50000 })
 
   // The prize strip separates outcomes by shape: filled, outlined, dashed.
   const look = (status: string) => page.locator(`.prize-slot.${status}`).first().evaluate((slot) => {

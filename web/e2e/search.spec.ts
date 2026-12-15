@@ -30,7 +30,7 @@ test('a search bot plays a full match in the browser', async ({ page }) => {
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Expert/ }).first().click()
   await page.getByRole('button', { name: 'Play Expert' }).click()
-  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 30000 })
+  await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 30000 })
 
   const table = page.locator('section.table')
   const latencies: number[] = []

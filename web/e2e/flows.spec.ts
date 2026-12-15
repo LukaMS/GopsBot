@@ -8,9 +8,9 @@ async function enterBeginnerTable(page: Page) {
   await page.goto('/')
   const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
-  await page.getByRole('button', { name: /Beginner Still learning/i }).click()
+  await page.getByRole('button', { name: /Beginner Pip/i }).click()
   await page.getByRole('button', { name: 'Play Beginner' }).click()
-  await expect(page.getByText('SELF-PLAY BOT')).toBeVisible({ timeout: 50000 })
+  await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 50000 })
 }
 
 async function waitForNextRound(page: Page, round: number) {
@@ -117,7 +117,7 @@ test('resumes after a reload and confirms before forfeiting', async ({ page }) =
   // If the new match can't load, nothing is forfeited: the saved match and the record stay as they were.
   // (Beginner and the catalogue are already cached, so block a tier that hasn't been fetched yet.)
   await page.route('**/models/casual-v2.gmlp', (route) => route.abort())
-  await page.getByRole('button', { name: /Casual A thoughtful/i }).click()
+  await page.getByRole('button', { name: /Casual Juno/i }).click()
   await page.getByRole('button', { name: 'Play Casual' }).click()
   await replace.getByRole('button', { name: 'Forfeit and start' }).click()
   await expect(page.getByText('The bot couldn’t take its seat.')).toBeVisible()
