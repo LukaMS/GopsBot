@@ -53,17 +53,16 @@ jobs:
         working-directory: web
         run: npm run test:e2e -- --project=chromium --project=mobile-chromium
 
-  deploy:
+  # Build and deploy run in separate jobs: deploy-pages sometimes can't find an artifact uploaded
+  # moments earlier in the same job (actions/deploy-pages#458), and the job hand-off gives the
+  # artifact time to become visible.
+  build-pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: quality
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -82,6 +81,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist
+
+  deploy:
+    needs: build-pages
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

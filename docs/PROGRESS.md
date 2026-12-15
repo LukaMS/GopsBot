@@ -799,6 +799,7 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 
 - **Failure:** the push of 1.7–5.3 failed CI in `test_export_tiers_writes_files_that_load_back_as_the_same_engines`: `ppo-deck13-u350` was 1.53e-5 off against a fixed 1e-5 bound. Its logits reach about 45, where one float32 step is 3.8e-6, and the runner's BLAS sums in another order (4 steps off; this machine 2). The weights were fine.
 - **Fix:** `_export_checkpoint` now bounds the error relative to the output above 1 (`|diff| / max(1, |torch|) ≤ 1e-5`). The manifest still records the absolute maximum difference.
+- **Deploy:** with the checks green, `deploy-pages` then failed three times with "No artifacts named github-pages" although the upload had succeeded (a known GitHub bug, actions/deploy-pages#458; re-running a job adds a second artifact and fails on "Multiple artifacts"). The workflow now uploads in a `build-pages` job and deploys in a separate `deploy` job, the workaround reported there.
 
 ## Working notes for future sessions
 
