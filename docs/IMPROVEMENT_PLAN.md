@@ -153,7 +153,8 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 - [x] **6.9 [S] Achievements** (beat each tier, win without ties, win the final pot, etc.).
   - ✅ Done when (the line has none, so these are my choices): 12 achievements in the record section, earned or locked, with the date earned: First win, Beat Pip / Juno / Mara / Sable, Beat every rival, Clean sheet (a win with no tied round), Final pot (won the last round), Big pot (a pot of 20 or more), On a roll (5 wins in a row), Daily habit (7 Daily Deals in a row), Regular (10 matches). `game/achievements.ts`, `components/AchievementList.tsx`; optional fields on the match summary (`ties`, `biggestPot`, `tookFinalPot`) and an optional `achievements` list in `PlayerData` (schema stays v1). Unlocks are kept even when their match falls off the 100-match history.
 - [ ] **6.10 [S] Achievement unlocks on the results page.** Show the achievements a finished match just earned, next to the results card.
-- [ ] **6.6 [M] Watch mode.** Bot vs bot with commentary, to learn by watching Expert play.
+- [x] **6.6 [M] Watch mode.** Bot vs bot with commentary, to learn by watching Expert play.
+  - ✅ Done when (the line has none, so this is my choice): on the home screen, pick any two tiers; the two bots play a full match on a fresh deal, round by round, with commentary for each round, and the player can pause, step with "Next round", change speed, and start a new deal. `game/watch.ts` (commentary, seat swap), `components/WatchMode.tsx`, `components/WatchPicker.tsx`. Each seat has its own worker, so two Experts never share state.
 - [ ] **6.5 [L] Adaptive opponent** (see 2.3): track your bid-vs-prize tendencies across matches (locally) and best-respond.
 - [ ] **6.7 [L] Variants.** Quick game (7 or 9 cards; needs deck size in the observation or per-size models), "ties discard" rule, and open-hand mode.
 

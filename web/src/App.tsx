@@ -15,6 +15,8 @@ import { PlayingCard } from './components/PlayingCard'
 import { SettingsDialog } from './components/SettingsDialog'
 import { BotHand, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
+import { WatchMode } from './components/WatchMode'
+import { WatchPicker } from './components/WatchPicker'
 import { coachTip } from './game/coach'
 import { Crest } from './components/Crest'
 import { RecordDetail } from './components/RecordDetail'
@@ -51,7 +53,7 @@ import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
 import { playerPosition, suggestedBids } from './game/review'
 import type { SearchPosition } from './bot/search'
 
-type Screen = 'home' | 'game' | 'results'
+type Screen = 'home' | 'game' | 'results' | 'watch'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 /** Which deal to play: a challenge or a rematch. Without one, the match is dealt at random. */
 type Deal = { readonly seed?: number; readonly tier?: Difficulty; /** The date key, when this is the day's daily deal. */ readonly daily?: string }
@@ -139,6 +141,9 @@ export function App() {
   const rival = personaFor(difficulty)
   const [playerData, setPlayerData] = useState<PlayerData>(initialData)
   const [showTutorial, setShowTutorial] = useState(false)
+  /** Watch mode (plan 6.6): who sits where. `run` changes for each new deal, which restarts the watched match. */
+  const [watchSeats, setWatchSeats] = useState<{ left: Difficulty; right: Difficulty }>({ left: 'expert', right: 'skilled' })
+  const [watchRun, setWatchRun] = useState(0)
   const [match, setMatch] = useState<MatchState | null>(null)
   const [selectedBid, setSelectedBid] = useState<Rank | null>(null)
   const [modelEntry, setModelEntry] = useState<ModelEntry | null>(null)
@@ -535,6 +540,12 @@ export function App() {
     setResumable(null)
   }
 
+  if (screen === 'watch') {
+    return withLabels(
+      <WatchMode key={`${watchSeats.left}-${watchSeats.right}-${watchRun}`} left={watchSeats.left} right={watchSeats.right} onNewDeal={() => setWatchRun((count) => count + 1)} onExit={() => setScreen('home')} />,
+    )
+  }
+
   if (screen === 'game' && match) {
     const flipping = reveal?.stage === 'flip'
     const settling = reveal?.stage === 'settle'
@@ -898,6 +909,8 @@ export function App() {
         </div>
         {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={() => requestNewGame()}>Retry</button></div>}
       </section>
+
+      <WatchPicker left={watchSeats.left} right={watchSeats.right} onChange={(left, right) => setWatchSeats({ left, right })} onWatch={() => { setWatchRun((count) => count + 1); setScreen('watch') }} />
 
       <section className="record-section" id="statistics">
         <div>

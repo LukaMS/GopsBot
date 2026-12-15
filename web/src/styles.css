@@ -647,3 +647,68 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
   .achievement-list { grid-template-columns: 1fr; }
   .achievement:nth-child(even) { padding-left: 0; border-left: 0; }
 }
+
+/* Watch mode (plan 6.6) */
+.watch-section { max-width: 1284px; margin: 0 auto; padding: 56px 0 24px; display: grid; gap: 22px; border-top: 1px solid var(--line); }
+.home-page > .watch-section { margin-inline: max(48px, calc((100vw - 1284px) / 2)); }
+.watch-section-copy h2 { margin: 0 0 10px; font-family: var(--display); font-size: clamp(1.6rem, 3vw, 2.3rem); letter-spacing: -.03em; }
+.watch-section-copy p:not(.eyebrow) { max-width: 640px; margin: 0; color: var(--ink-soft); line-height: 1.6; }
+.watch-seats { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.watch-seat { display: grid; gap: 8px; }
+.watch-seat-title { font-size: .72rem; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+.watch-seat > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.watch-seat button { min-height: 64px; padding: 8px 6px; display: grid; justify-items: center; align-content: center; gap: 2px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-weight: 700; cursor: pointer; }
+.watch-seat button small { color: var(--ink-soft); font-size: .72rem; font-weight: 600; }
+.watch-seat button[aria-pressed='true'] { border-color: var(--felt); background: var(--felt); color: var(--paper); box-shadow: inset 0 0 0 1px var(--felt); }
+.watch-seat button[aria-pressed='true'] small { color: var(--felt-soft); }
+.watch-start { justify-self: start; }
+
+.watch-shell { display: flex; flex-direction: column; }
+.watch-tag { padding: 4px 12px; border: 1px solid rgba(247,243,233,.2); border-radius: 20px; color: var(--felt-soft); font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.watch-players { width: min(760px, 100%); margin: 14px auto 0; padding: 0 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.watch-player { padding: 10px 14px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; border: 1px solid rgba(247,243,233,.14); background: rgba(247,243,233,.05); }
+.watch-player.right { grid-template-columns: auto 1fr auto; }
+.watch-player.clinched { border-color: #a8d7b4; }
+.watch-player strong { display: block; font-size: .95rem; }
+.watch-player span { color: var(--felt-soft); font-size: .75rem; }
+.watch-score { font-family: var(--display); font-size: 2rem; font-variant-numeric: tabular-nums; }
+.watch-stage { flex: 1; width: min(900px, 100%); margin: 14px auto 0; padding: 22px 20px 26px; display: grid; gap: 18px; justify-items: center; background: radial-gradient(circle at 50% 38%, #225648 0, var(--felt) 45%, #12372f 100%); }
+.watch-loading { margin: 60px 0; color: var(--felt-soft); }
+.watch-duel .watch-empty { width: 78px; height: 112px; display: grid; place-items: center; border: 2px dashed rgba(247,243,233,.3); border-radius: 8px; color: var(--felt-soft); font-size: 1.6rem; }
+.watch-commentary { width: min(640px, 100%); padding: 16px 20px; border: 1px solid rgba(247,243,233,.2); background: rgba(8,30,25,.55); line-height: 1.55; }
+.watch-commentary .eyebrow { color: #e59b58; margin-bottom: 8px; }
+.watch-commentary p:not(.eyebrow) { margin: 0 0 6px; font-size: .95rem; }
+.watch-commentary .watch-next { color: var(--felt-soft); font-size: .85rem; }
+.watch-controls { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 14px; }
+.watch-controls .secondary-button { color: var(--paper); border-color: rgba(247,243,233,.25); }
+.watch-controls button:disabled { opacity: .6; cursor: wait; }
+.watch-speed { display: inline-flex; border: 1px solid rgba(247,243,233,.25); }
+.watch-speed button { min-height: 48px; padding: 0 16px; border: 0; background: transparent; color: var(--paper); font-size: .8rem; font-weight: 700; cursor: pointer; }
+.watch-speed button[aria-pressed='true'] { background: var(--paper); color: var(--ink); }
+.watch-points { margin: 0; color: var(--felt-soft); font-size: .8rem; }
+.watch-summary { width: min(900px, 100%); margin: 0 auto; padding: 30px 20px 6px; text-align: center; }
+.watch-summary .eyebrow { color: #e59b58; }
+.watch-summary .watch-controls { margin-top: 24px; }
+.watch-summary h2 { margin: 0; font-family: var(--display); font-size: clamp(1.8rem, 5vw, 3rem); letter-spacing: -.04em; }
+.watch-log { width: min(900px, 100%); margin: 0 auto; padding: 24px 20px 48px; }
+.watch-log h2 { margin: 0 0 12px; color: var(--deep-soft); font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; }
+.watch-log ol { margin: 0; padding: 0; list-style: none; }
+.watch-log li { padding: 12px 0; display: grid; grid-template-columns: 34px 1fr; gap: 2px 12px; border-bottom: 1px solid rgba(247,243,233,.1); }
+.watch-log-round { grid-row: 1 / 3; color: var(--deep-soft); font-variant-numeric: tabular-nums; }
+.watch-log-bids { font-size: .8rem; font-weight: 700; }
+.watch-log-text { color: var(--felt-soft); font-size: .85rem; line-height: 1.5; }
+@media (max-width: 620px) {
+  .watch-section { padding: 40px 0 16px; }
+  .home-page > .watch-section { margin-inline: 16px; }
+  .watch-seats { grid-template-columns: 1fr; }
+  .watch-seat button small { font-size: .7rem; }
+  .watch-players { padding: 0 12px; gap: 8px; }
+  .watch-player { padding: 8px 10px; gap: 8px; grid-template-columns: auto 1fr; }
+  .watch-player .watch-score { grid-column: 2; justify-self: start; font-size: 1.5rem; }
+  .watch-player span, .watch-tag { font-size: .7rem; }
+  .watch-stage { padding: 16px 12px 20px; }
+  .watch-commentary { padding: 12px 14px; }
+  .watch-commentary p:not(.eyebrow) { font-size: .88rem; }
+  .watch-controls .primary-button, .watch-controls .secondary-button, .watch-controls .watch-speed { flex: 1 1 140px; }
+  .watch-speed button { flex: 1; }
+}

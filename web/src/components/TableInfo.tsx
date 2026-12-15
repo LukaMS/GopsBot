@@ -37,12 +37,21 @@ const PRIZE_STATUS_LABEL: Record<PrizeStatus, string> = {
   unclaimed: 'left unclaimed',
 }
 
+function prizeStatusLabel(status: PrizeStatus, names?: { readonly human: string; readonly bot: string }): string {
+  if (!names) return PRIZE_STATUS_LABEL[status]
+  if (status === 'human') return `won by ${names.human}`
+  if (status === 'bot') return `won by ${names.bot}`
+  return PRIZE_STATUS_LABEL[status]
+}
+
 interface PrizeStripProps {
   readonly statuses: ReadonlyMap<Rank, PrizeStatus>
+  /** Who the two sides are; the game says You and Bot, watch mode names both players. */
+  readonly names?: { readonly human: string; readonly bot: string }
 }
 
 /** All thirteen prizes in rank order: filled if you took one, outlined if the bot did, dashed while carried. */
-export function PrizeStrip({ statuses }: PrizeStripProps) {
+export function PrizeStrip({ statuses, names }: PrizeStripProps) {
   const rankLabel = useRankLabel()
   const upcoming = RANKS.filter((rank) => statuses.get(rank) === 'upcoming')
   const upcomingPoints = upcoming.reduce((sum, rank) => sum + rank, 0)
@@ -54,14 +63,14 @@ export function PrizeStrip({ statuses }: PrizeStripProps) {
           return (
             <li key={rank} className={`prize-slot ${status}`}>
               <span aria-hidden="true">{rankLabel(rank)}</span>
-              <span className="sr-only">{`${rankLabel(rank)} of diamonds, ${PRIZE_STATUS_LABEL[status]}`}</span>
+              <span className="sr-only">{`${rankLabel(rank)} of diamonds, ${prizeStatusLabel(status, names)}`}</span>
             </li>
           )
         })}
       </ol>
       <p className="prize-legend">
-        <span className="legend human">You</span>
-        <span className="legend bot">Bot</span>
+        <span className="legend human">{names?.human ?? 'You'}</span>
+        <span className="legend bot">{names?.bot ?? 'Bot'}</span>
         <span className="legend carried">Carried</span>
         <span className="legend-upcoming">{upcoming.length ? `${upcoming.length} to come · ${upcomingPoints} pts` : 'No prizes left to deal'}</span>
       </p>

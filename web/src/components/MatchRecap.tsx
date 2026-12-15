@@ -8,13 +8,13 @@ const HEIGHT = 120
 const PAD = 6
 
 /** Cumulative score of both sides over the 13 rounds. You are a solid line, the bot a dashed one. */
-export function ScoreChart({ match }: { readonly match: MatchState }) {
+export function ScoreChart({ match, names = { left: 'You', right: 'Bot' } }: { readonly match: MatchState; readonly names?: { readonly left: string; readonly right: string } }) {
   const { human, bot } = scoreSeries(match.history)
   const top = Math.max(1, ...human, ...bot)
   const x = (index: number) => PAD + (index / (human.length - 1)) * (WIDTH - PAD * 2)
   const y = (value: number) => HEIGHT - PAD - (value / top) * (HEIGHT - PAD * 2)
   const path = (series: readonly number[]) => series.map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join(' ')
-  const label = `Score after each round. You finished on ${match.humanScore}, the bot on ${match.botScore}.`
+  const label = `Score after each round. ${names.left} finished on ${match.humanScore}, ${names.right} on ${match.botScore}.`
   return (
     <figure className="score-chart">
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={label} preserveAspectRatio="none">
@@ -23,8 +23,8 @@ export function ScoreChart({ match }: { readonly match: MatchState }) {
         <path className="chart-line human" d={path(human)} />
       </svg>
       <figcaption>
-        <span className="chart-key human"><i aria-hidden="true" />You {match.humanScore}</span>
-        <span className="chart-key bot"><i aria-hidden="true" />Bot {match.botScore}</span>
+        <span className="chart-key human"><i aria-hidden="true" />{names.left} {match.humanScore}</span>
+        <span className="chart-key bot"><i aria-hidden="true" />{names.right} {match.botScore}</span>
         <span className="chart-axis">Round 1 → 13 · up to {top} points</span>
       </figcaption>
     </figure>

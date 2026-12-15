@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the rest of Phase 6 (new features). 6.10 (achievement unlocks on the results page) is the follow-up from 6.9; the user picks the rest.
+- **Next:** the rest of Phase 6 (new features). 6.10 (achievement unlocks on the results page) is the follow-up from 6.9; 6.5 and 6.7 are the large ones left; the user picks.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3 and 6.2 commits are local until the user asks for a push.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9 and 6.6 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,14 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.6 Watch mode (2026-12-15)
+- **What it does:** a "Watch mode" section on the home screen (between the rival picker and the record) lets you pick a left and a right player from the four tiers (default Sable v Mara). "Watch this match" opens a screen where the two bots play a whole match on a fresh deal. Each round shows both bids and the prize, a commentary box (a headline plus up to two notes) and a preview of the next prize; the round-by-round log underneath keeps every round's commentary, newest first. Controls: Pause / Play on, Next round (steps by hand), Slow / Normal / Fast (7 s / 4.2 s / 1.5 s between rounds), New deal. At the end: the winner, a score chart with both names, Watch another deal, Back to home. Two players of one tier show as "Sable (left)" and "Sable (right)".
+- **How the bots take their seats:** the left player is the engine's `human` seat and the right player the `bot` seat, so the rules, match state and chart code are reused. `swapSides(state)` gives the left player the bot's view for `encodeBotObservation`. Each seat has its own `BotClient` (its own worker), because the Expert follows one match at a time and two Experts in one worker would share state per model file. Models are verified by hash as usual and are mostly in the HTTP cache already.
+- **Commentary (`game/watch.ts`, `commentRound`):** rule-based, from the state before the round and its result. Headline: who won how many points with which card (or the tie and the carried pot). Notes, in priority order, at most two: clinched the match; a swing in the lead (a first lead from level scores isn't one); a big card spent on a pot of 6 or less (winner beat the other card by 4+ ranks); a pot of 9+ given up with a card of 3 or lower; a one-rank edge on a pot of 9+; ties (what carries, or that the stakes are growing); the high-card count (one side holds 2+ more cards of 10 or higher). The last two rounds get a closing note, and choices in the forced last round get no comment. It describes what happened, never what a player should have done, in line with the persona copy rule. It does not use the coach's analysis, so it does not say what best play was; that would be a follow-up.
+- **Other changes:** `ScoreChart` and `PrizeStrip` take optional names (default You / Bot, so the game screens are unchanged). New CSS block "Watch mode" in `styles.css`; phone layout is one column, text at least 0.7 rem.
+- **Tests:** `watch.test.ts` (15: the swap and the observation each bot sees, names, round announcements, each commentary rule, labels, singular, the last round, at most three lines); `e2e/watch.spec.ts` (a full Expert v Skilled match stepped by hand with 13 commentary entries and the summary; fast autoplay and a new deal; same-tier names and Back to home; axe on the watch screen). Lint, 169 unit tests, build, 60 e2e (chromium and mobile-chromium) pass. Python untouched. Screenshots of the picker, the table mid-match and the end at 1366×860 and 390×844 checked; they found three wording bugs ("with a A", "takes the lead" in round 1, "1 points"), a header that showed the next round while the commentary described the last (it now reads "Played 04 / 13"), and the buttons crowding the chart.
+- **Not verified:** real phones and Safari; two Experts at once on a slow phone (two workers, each loading the 660 KB Expert file, and Expert rounds 2 and 8 cost up to about 0.2 s each in Node); whether the commentary is useful to a beginner, since it was only read by me. A match left running on another tab keeps playing.
 
 ### 6.9 Achievements (2026-12-15)
 - **What it does:** the home record gets an "Achievements · n of 12" list under the rating card. Each row shows the title, what it takes, and either "Earned <date>" or "Locked". The status is written out, so it doesn't rely on colour. A note says the round-level badges only count matches from this version on.
