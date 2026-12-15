@@ -21,6 +21,7 @@ import { RecordDetail } from './components/RecordDetail'
 import { KeyMoments, RoundRecap, ScoreChart } from './components/MatchRecap'
 import { nextTier } from './game/recap'
 import { PERSONAS, personaFor } from './game/personas'
+import { estimateRating } from './game/rating'
 import { recordStats } from './game/stats'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank, type RoundResult } from './game/engine'
 import { rankFromKey } from './game/keys'
@@ -327,6 +328,7 @@ export function App() {
   const firstRun = !playerData.coachSeen && playerData.matches.length === 0 && !resumable
 
   const totals = useMemo(() => recordStats(playerData.matches), [playerData])
+  const rating = useMemo(() => estimateRating(playerData.matches), [playerData])
   const today = dailyKey()
   const dailyToday = playerData.daily.find((item) => item.date === today)
   const dailyRecord = dailyStats(playerData.daily, today)
@@ -907,7 +909,7 @@ export function App() {
           <div><dt>Draws</dt><dd>{totals.draws}</dd></div>
           <div><dt>Win rate</dt><dd>{totals.winRate === null ? '—' : `${Math.round(totals.winRate * 100)}%`}</dd></div>
         </dl>
-        {totals.games > 0 && <RecordDetail stats={totals} />}
+        {totals.games > 0 && <RecordDetail stats={totals} rating={rating} />}
         {(totals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
       </section>
 

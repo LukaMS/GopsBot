@@ -619,3 +619,15 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 @media (max-width: 380px) {
   .grade-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* Your rating (plan 6.2) */
+.rating-card { display: grid; gap: 6px; max-width: 640px; }
+.rating-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.rating-number { font-size: 2.2rem; font-variant-numeric: tabular-nums; }
+.rating-ladder { position: relative; height: 56px; margin: 10px 20px 4px; }
+.rating-ladder::before { content: ""; position: absolute; left: 0; right: 0; top: 14px; height: 3px; background: var(--ink-soft); opacity: .45; border-radius: 2px; }
+.rating-band { position: absolute; top: 10px; height: 11px; background: var(--ink-soft); opacity: .3; border-radius: 6px; }
+.rating-marker { position: absolute; top: 4px; width: 5px; height: 24px; margin-left: -2px; background: var(--red); border-radius: 3px; }
+.rating-tick { position: absolute; top: 12px; transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; }
+.rating-tick i { width: 2px; height: 8px; background: var(--ink-soft); }
+.rating-tick b { font-size: .72rem; font-weight: 600; color: var(--ink-soft); }

@@ -1,3 +1,5 @@
+import { RatingCard } from './RatingCard'
+import type { Rating } from '../game/rating'
 import { personaFor } from '../game/personas'
 import { FORM_LENGTH, TIERS, type Outcome, type RecordStats, type Tally } from '../game/stats'
 
@@ -36,10 +38,11 @@ function TierRow({ id, tally }: { id: (typeof TIERS)[number]; tally: Tally }) {
 }
 
 /** Streaks, the last few results and the breakdown by rival. Only shown once there is a match. */
-export function RecordDetail({ stats }: { stats: RecordStats }) {
+export function RecordDetail({ stats, rating }: { stats: RecordStats; rating: Rating | null }) {
   const form = stats.form
   return (
     <div className="record-detail">
+      <RatingCard rating={rating} matches={stats.games} />
       <div className="record-streaks">
         <div>
           <p className="record-label">Current streak</p>

@@ -252,6 +252,9 @@ test('the record breaks results down by rival, with the streak and the last ten'
   await expect(rows.nth(0)).toContainText('50%')
   await expect(rows.nth(1)).toContainText('0%')
   await expect(rows.nth(3)).toContainText('100%')
+
+  // Five matches are enough for a rating, and it names a tier.
+  await expect(page.getByTestId('rating')).toContainText(/You play at about (Beginner|Casual|Skilled|Expert) level/)
 })
 
 test('the results page recaps the match and offers a rematch, the next tier and the picker', async ({ page }) => {

@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the rest of Phase 6 (new features): 6.2 Your rating is next in the suggested order, but the user picks.
+- **Next:** the rest of Phase 6 (new features): 6.9 Achievements is next in the suggested order, but the user picks.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1 and 6.3 commits are local until the user asks for a push.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3 and 6.2 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,13 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.2 Your rating (2026-12-15)
+- **What it does:** the home record starts with a "Your rating" card: an Elo number, "You play at about Skilled level", a ladder with Pip, Juno, Mara and Sable marked and the 80% range shaded, and a note on the range. Under 3 matches it says how many more are needed.
+- **Method (`game/rating.ts`):** each saved match is one game against a tier of known Elo (win 1, draw ½, forfeit 0). The estimate is the posterior peak under a weak Normal prior (Casual, sd 300), found by bisection, so a perfect or empty record stays finite. The range is 1.28 posterior sd. Only the latest 50 matches count, so improvement shows. The level is the nearest tier by Elo.
+- **Calibration:** `TIER_ELO` = 91 / 279 / 461 / 672, the Bradley–Terry ratings in `training/reports/league-tiers-v2/` (a random bidder = 0). Adjacent gaps are 188, 182 and 211, and each tier beats the one below about 0.75. If a release changes the tiers, update the numbers from its league report.
+- **Tests:** `rating.test.ts` (9: minimum matches, tier order, an even record lands on its tier, direction, stronger opponents count more, finite extremes and range width, draws and forfeits, the 50-match window, nearest tier) and an e2e check in the record test. Lint, 140 unit tests, build and 52 e2e (chromium and mobile-chromium) pass. Python untouched. Screenshots at 1366×860 and 390×844 checked.
+- **Limits:** the rating is only as good as the calibration, which is bot-vs-bot. Matches against one tier give a narrow view, since the ladder is 4 points. Above Sable's 672 the number extrapolates. Daily deals count as Sable matches. **Not verified:** real phones and Safari; whether the scale feels right to people.
 
 ### 6.3 Daily Deal (2026-12-15)
 - **What it does:** a Daily Deal card sits between the hero and the rival picker. The deal is `dailySeed(date)`, a 32-bit FNV-1a hash of `gops-daily:YYYY-MM-DD`, so every device deals the same prizes. The date is the player's **local** calendar date, so the deal changes at their midnight (a UTC day would change it mid-afternoon in some places). The rival is always Sable (Expert). One try a day: once today's is finished, the card shows the result, the streak, and the share block instead of a Play button.
