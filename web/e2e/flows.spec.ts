@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { dailyKey, dailySeed } from '../src/game/daily'
 
 // Loading the bot can take most of a minute on a cold CI runner with several browsers starting
 // at once, so these tests need more than Playwright's default 30 s budget (the load wait alone is 50 s).
@@ -324,4 +325,70 @@ test('"Not now" dismisses a challenge and asks before forfeiting a saved match',
   await page.getByRole('button', { name: 'Resume instead' }).click()
   // The saved match has one bid, so it resumes at round 2.
   await expect(page.locator('.round-marker strong')).toHaveText('02', { timeout: 50000 })
+})
+
+test('the daily deal is the same seed for everyone, played once, shared as an emoji grid', async ({ page }) => {
+  const today = dailyKey()
+  await page.goto('/')
+  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  if (await closeTutorial.isVisible()) await closeTutorial.click()
+  await expect(page.getByRole('heading', { name: 'Today’s deal is the same for everyone.' })).toBeVisible()
+  await page.getByRole('button', { name: 'Play today’s deal' }).click()
+  await expect(page.locator('.bot-zone .rival-name')).toHaveText('Sable', { timeout: 50000 })
+  await page.keyboard.press('5')
+  await page.keyboard.press('Enter')
+  await waitForNextRound(page, 2)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.match-in-progress.v1') ?? 'null'))
+  expect(saved).toMatchObject({ seed: dailySeed(today), difficulty: 'expert', daily: today })
+
+  // Leaving and coming back resumes the same daily deal rather than offering a new one.
+  await page.getByRole('button', { name: 'Return to home' }).click()
+  await expect(page.getByRole('button', { name: 'Resume today’s deal' })).toBeVisible()
+  await page.evaluate((key) => {
+    // Seven forced rounds, hoping to clinch: Finish now plays out the rest, otherwise the test plays them by hand.
+    const prizes = JSON.parse(localStorage.getItem('gops.match-in-progress.v1') ?? '{}')
+    const bids = [[13, 1], [12, 2], [11, 3], [10, 4], [9, 5], [8, 6], [7, 7]]
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ ...prizes, bids, daily: key }))
+  }, today)
+  await page.reload()
+  await page.getByRole('button', { name: 'Resume today’s deal' }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  const finish = page.getByRole('button', { name: /Finish now/ })
+  if (await finish.isVisible()) {
+    await finish.click()
+  } else {
+    // This seed's deal didn't clinch after seven forced bids: play the rest by hand.
+    for (let round = 8; round <= 13; round += 1) {
+      await page.getByRole('button', { name: /^Bid .* of spades/ }).first().click()
+      await page.getByRole('button', { name: /^Play / }).click()
+      if (round < 13) await waitForNextRound(page, round + 1)
+    }
+  }
+  await expect(page.getByRole('textbox', { name: 'Result to share' })).toBeVisible({ timeout: 30000 })
+  const shareText = await page.getByRole('textbox', { name: 'Result to share' }).inputValue()
+  expect(shareText).toMatch(/^GOPS Daily .+ vs Sable\n(won|lost|drew) \d+–\d+\n[🟩🟥🟨⬛]{13}\nhttp/u)
+
+  const record = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.player-data.v1') ?? 'null').daily as Array<{ date: string; rounds: string }>)
+  expect(record).toHaveLength(1)
+  expect(record[0].date).toBe(today)
+  expect(record[0].rounds).toHaveLength(13)
+
+  // Once played, the home card shows the result and no second try.
+  await page.getByRole('button', { name: 'Change difficulty' }).click()
+  await expect(page.getByRole('button', { name: 'Play today’s deal' })).toHaveCount(0)
+  await expect(page.locator('#daily')).toContainText('Streak: 1 day in a row')
+  await expect(page.locator('#daily').getByRole('textbox', { name: 'Result to share' })).toHaveValue(shareText)
+})
+
+test('forfeiting a daily deal records it as played', async ({ page }) => {
+  const today = dailyKey()
+  await page.goto('/')
+  await page.evaluate((key) => {
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'expert', modelVersion: 'test', seed: 5, bids: [[13, 1]], daily: key }))
+  }, today)
+  await page.reload()
+  await page.getByRole('button', { name: 'Forfeit', exact: true }).click()
+  await page.getByRole('alertdialog', { name: 'Forfeit this match?' }).getByRole('button', { name: 'Forfeit' }).click()
+  await expect(page.locator('#daily')).toContainText('You left today’s deal unfinished')
+  await expect(page.getByRole('button', { name: 'Play today’s deal' })).toHaveCount(0)
 })

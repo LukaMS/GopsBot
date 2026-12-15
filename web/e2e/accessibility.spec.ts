@@ -93,3 +93,15 @@ test('the coach\'s hint and post-game review meet WCAG AA', async ({ page }) => 
   await page.getByText('Round by round').click()
   await expectNoViolations(page)
 })
+
+test('meets WCAG AA on the home page once today\'s daily deal is played', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => {
+    const now = new Date()
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, daily: [{ date, result: 'human', humanScore: 50, botScore: 41, rounds: 'WLWTWWLLWWLWW' }] }))
+  })
+  await page.reload()
+  await expect(page.locator('#daily')).toContainText('You won today’s deal, 50–41.')
+  await expectNoViolations(page)
+})

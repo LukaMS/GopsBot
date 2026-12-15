@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the rest of Phase 6 (new features): 6.3 Daily Deal is next in the suggested order, but the user picks.
+- **Next:** the rest of Phase 6 (new features): 6.2 Your rating is next in the suggested order, but the user picks.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8 and 6.1 commits are local until the user asks for a push.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1 and 6.3 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,17 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.3 Daily Deal (2026-12-15)
+- **What it does:** a Daily Deal card sits between the hero and the rival picker. The deal is `dailySeed(date)`, a 32-bit FNV-1a hash of `gops-daily:YYYY-MM-DD`, so every device deals the same prizes. The date is the player's **local** calendar date, so the deal changes at their midnight (a UTC day would change it mid-afternoon in some places). The rival is always Sable (Expert). One try a day: once today's is finished, the card shows the result, the streak, and the share block instead of a Play button.
+- **Share text:** `GOPS Daily 15 Dec vs Sable` / `won 50–41` / 13 squares (🟩 you took the pot, 🟥 the bot did, 🟨 tie, ⬛ rounds never played) / link to the page without query or hash. The results page and the home card show the grid, the text in a read-only box (also the copy fallback when the clipboard is blocked) and a "Copy result" button. The grid has a plain-words `aria-label`.
+- **Streak:** days in a row with a finished deal, ending today or yesterday (so it stays alive until the day is over), plus the best streak and wins. It counts *playing*, not winning: Expert beats most people, and a win streak would almost always read 0.
+- **Rules I chose:** the first result of a date stands. Leaving a daily match pauses it like any match (the Daily card then says "Resume today's deal"). Forfeiting it after at least one bid records it as played, a loss with the grid so far, so the deal can't be retried for a better grid; forfeiting before any bid records nothing. "Finish now" works on a daily and records what was played. "Rematch same deal" starts an ordinary practice match with the daily's seed, not a daily.
+- **Storage (schema stays v1):** `PlayerData.daily` (newest first, at most 400, each validated by `isDailyResult`; older saves read as empty), and an optional `daily` date key on the saved match so a resumed match knows it is a daily. Reset local data clears both.
+- **Key files:** `web/src/game/daily.ts` (seed, keys, stats, grid, share text), `components/DailyDeal.tsx`, `storage.ts` (`recordDaily`), `App.tsx` (`dailyMatch` state, `Deal.daily`, `recordDailyResult`), `styles.css`.
+- **Tests:** `src/test/daily.test.ts` (11, including a pinned seed for 2026-12-15 so a refactor can't change everyone's deal, streaks across gaps, month, year and leap-day boundaries, the first result standing, grid and share text); e2e in `flows.spec.ts` (the daily seeds the saved match from `dailySeed`, resumes, finishes, shows the grid and the streak, no second try; a forfeit counts as played) and an axe run in `accessibility.spec.ts` for the played state (the unplayed card is covered by the existing home run). Lint, 131 unit tests, the build and 52 e2e (chromium and mobile-chromium) pass. Python untouched. Screenshots at 1366×860 and 390×844 checked; the grid first wrapped to two rows on desktop and was tightened.
+- **Gotcha:** the pinned seed in the unit test was first a made-up number; the real output is 3547949947, now pinned. It guards against change, it isn't an independent check of the hash.
+- **Not verified:** real phones and Safari; the clipboard button in a real browser (the e2e tests read the box, they don't press Copy); the emoji rendering on every OS; behaviour across a midnight rollover with the page open (the card recomputes the date on each render, but nothing re-renders at midnight by itself). The streak is local, so clearing browser data or switching device resets it.
 
 ### 6.1 Coach / post-game analysis
 - **How a bid is graded:** `bot/analysis.ts` takes the matrix game the Expert plays in that position. That is the shipped round-1 matrix, the network search, or the exact endgame payoffs from 5 cards; `search.ts` gains `searchPayoff` for this. It solves the matrix and values each bid against the rival's equilibrium column mix, as an expected match score `(v + 1) / 2`. The loss is the best bid's value minus the played bid's value, so equilibrium bids lose 0.

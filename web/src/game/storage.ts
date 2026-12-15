@@ -1,3 +1,4 @@
+import { isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
 import { applyBidPair, startMatch, type CardLabelStyle, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
 
 const STORAGE_KEY = 'gops.player-data.v1'
@@ -40,6 +41,8 @@ export interface PlayerData {
   readonly coachSeen: boolean
   readonly settings: Settings
   readonly matches: readonly MatchSummary[]
+  /** Finished daily deals, newest first (plan 6.3). Older saves have none. */
+  readonly daily: readonly DailyResult[]
 }
 
 export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false }
@@ -51,6 +54,7 @@ const defaults: PlayerData = {
   coachSeen: false,
   settings: DEFAULT_SETTINGS,
   matches: [],
+  daily: [],
 }
 
 function isDifficulty(value: unknown): value is Difficulty {
@@ -96,6 +100,7 @@ export function loadPlayerData(): PlayerData {
       settings: parseSettings(parsed.settings),
       // A malformed entry (another build, or edited storage) is dropped rather than crashing the record.
       matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES) : [],
+      daily: Array.isArray(parsed.daily) ? parsed.daily.filter(isDailyResult).reduce<readonly DailyResult[]>((all, item) => withDailyResult(all, item), []) : [],
     }
   } catch {
     return defaults
@@ -127,6 +132,14 @@ export function markTutorialSeen(): PlayerData {
 
 export function markCoachSeen(): PlayerData {
   const data = { ...loadPlayerData(), coachSeen: true }
+  savePlayerData(data)
+  return data
+}
+
+/** Keep a daily deal's result. The first result of a date stands. */
+export function recordDaily(result: DailyResult): PlayerData {
+  const current = loadPlayerData()
+  const data = { ...current, daily: withDailyResult(current.daily, result) }
   savePlayerData(data)
   return data
 }
@@ -179,6 +192,8 @@ interface StoredMatch {
   readonly modelVersion: string
   readonly seed: number
   readonly bids: ReadonlyArray<readonly [Rank, Rank]>
+  /** The date key when this is a daily deal. */
+  readonly daily?: string
 }
 
 export interface SavedMatch {
@@ -186,9 +201,11 @@ export interface SavedMatch {
   readonly difficulty: Difficulty
   readonly modelVersion: string
   readonly state: MatchState
+  /** The date key when this is a daily deal. */
+  readonly daily?: string
 }
 
-export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, modelVersion: string): void {
+export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, modelVersion: string, daily?: string): void {
   if (state.phase === 'complete') {
     clearMatchInProgress()
     return
@@ -200,6 +217,7 @@ export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, m
     modelVersion,
     seed: state.seed,
     bids: state.history.map((round) => [round.humanBid, round.botBid] as const),
+    ...(daily ? { daily } : {}),
   }
   try {
     localStorage.setItem(MATCH_KEY, JSON.stringify(stored))
@@ -220,7 +238,7 @@ export function loadMatchInProgress(): SavedMatch | null {
       clearMatchInProgress()
       return null
     }
-    return { savedAt: stored.savedAt, difficulty: stored.difficulty, modelVersion: String(stored.modelVersion), state }
+    return { savedAt: stored.savedAt, difficulty: stored.difficulty, modelVersion: String(stored.modelVersion), state, ...(isDailyKey(stored.daily) ? { daily: stored.daily } : {}) }
   } catch {
     clearMatchInProgress()
     return null

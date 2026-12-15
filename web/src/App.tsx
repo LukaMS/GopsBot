@@ -8,6 +8,7 @@ import { ChallengeShare } from './components/ChallengeShare'
 import { CoachReview } from './components/CoachReview'
 import { useMatchReview } from './components/useMatchReview'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { DailyCard, DailyShare } from './components/DailyDeal'
 import { usePrefersReducedMotion, useTicker } from './components/motion'
 import { playSound, type SoundName } from './components/sound'
 import { PlayingCard } from './components/PlayingCard'
@@ -31,6 +32,7 @@ import {
   loadPlayerData,
   markCoachSeen,
   markTutorialSeen,
+  recordDaily,
   recordForfeit,
   recordMatch,
   saveMatchInProgress,
@@ -42,6 +44,7 @@ import {
   type Settings,
 } from './game/storage'
 import { carriedPrizes, matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
+import { DAILY_TIER, dailyKey, dailyLabel, dailyResultOf, dailySeed, dailyStats, siteLink } from './game/daily'
 import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
 import { playerPosition, suggestedBids } from './game/review'
 import type { SearchPosition } from './bot/search'
@@ -49,7 +52,7 @@ import type { SearchPosition } from './bot/search'
 type Screen = 'home' | 'game' | 'results'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 /** Which deal to play: a challenge or a rematch. Without one, the match is dealt at random. */
-type Deal = { readonly seed?: number; readonly tier?: Difficulty }
+type Deal = { readonly seed?: number; readonly tier?: Difficulty; /** The date key, when this is the day's daily deal. */ readonly daily?: string }
 
 /**
  * A round resolves in two beats: both bids flip face up over the prize (``flip``), then the
@@ -157,6 +160,8 @@ export function App() {
   const [coaching, setCoaching] = useState(false)
   const [tipDismissed, setTipDismissed] = useState(0)
   const [hint, setHint] = useState<Hint | null>(null)
+  /** The date key when the current match is a daily deal (plan 6.3). */
+  const [dailyMatch, setDailyMatch] = useState<string | null>(null)
   /** Counts matches started this visit, so a hint never carries into the next match on the same deal. */
   const [matchNumber, setMatchNumber] = useState(0)
   /** Which home-screen action the current load (and any load error) belongs to. */
@@ -233,8 +238,8 @@ export function App() {
   // Every change to a live match is saved, so a refresh or a trip home never loses it.
   useEffect(() => {
     if (screen !== 'game' || !match || match.phase === 'complete') return
-    saveMatchInProgress(match, difficulty, modelEntry?.modelVersion ?? 'unknown')
-  }, [screen, match, difficulty, modelEntry])
+    saveMatchInProgress(match, difficulty, modelEntry?.modelVersion ?? 'unknown', dailyMatch ?? undefined)
+  }, [screen, match, difficulty, modelEntry, dailyMatch])
 
   const onGameKey = useEffectEvent((event: KeyboardEvent) => {
     if (screen !== 'game' || !match || match.phase === 'complete' || showTutorial || ledgerOpen || showSettings) return
@@ -322,6 +327,9 @@ export function App() {
   const firstRun = !playerData.coachSeen && playerData.matches.length === 0 && !resumable
 
   const totals = useMemo(() => recordStats(playerData.matches), [playerData])
+  const today = dailyKey()
+  const dailyToday = playerData.daily.find((item) => item.date === today)
+  const dailyRecord = dailyStats(playerData.daily, today)
 
   function selectDifficulty(next: Difficulty) {
     setDifficulty(next)
@@ -355,6 +363,7 @@ export function App() {
       setCoaching(guided)
       setTipDismissed(0)
       setHint(null)
+      setDailyMatch(resume?.daily ?? replay?.daily ?? null)
       setMatchNumber((count) => count + 1)
       if (guided) setPlayerData(markCoachSeen())
       // "Try next tier" makes that tier the default. A challenge (which has a seed) only sets this session's rival.
@@ -366,7 +375,7 @@ export function App() {
       setLastEngine(null)
       setLoadState('ready')
       setScreen('game')
-      if (replay?.seed !== undefined) dismissChallenge()
+      if (replay?.seed !== undefined && !replay.daily) dismissChallenge()
       sound('deal')
     } catch (caught) {
       setLoadState('error')
@@ -396,6 +405,7 @@ export function App() {
         // Record straight away so leaving during the final reveal cannot lose the result.
         clearMatchInProgress()
         setPlayerData(recordMatch(next, difficulty, modelEntry?.modelVersion ?? 'unknown'))
+        recordDailyResult(next)
       }
       setMatch(next)
       setSelectedBid(null)
@@ -444,6 +454,7 @@ export function App() {
       }
       clearMatchInProgress()
       setPlayerData(recordMatch(state, difficulty, modelEntry?.modelVersion ?? 'unknown'))
+      recordDailyResult(state)
       setMatch(state)
       setThinking(false)
       setScreen('results')
@@ -471,8 +482,19 @@ export function App() {
     window.history.replaceState(null, '', window.location.pathname)
   }
 
+  /** A finished daily deal goes into the daily record as well as the match history. */
+  function recordDailyResult(finished: MatchState) {
+    const result = dailyMatch ? dailyResultOf(dailyMatch, finished) : null
+    if (result) setPlayerData(recordDaily(result))
+  }
+
   function forfeitSavedMatch(saved: SavedMatch | null = resumable) {
-    if (saved) setPlayerData(recordForfeit(saved.state, saved.difficulty, saved.modelVersion))
+    if (saved) {
+      setPlayerData(recordForfeit(saved.state, saved.difficulty, saved.modelVersion))
+      // An abandoned daily deal counts as played once a round has been bid, so it can't be retried for a better grid.
+      const forfeited = saved.daily && saved.state.history.length > 0 ? dailyResultOf(saved.daily, saved.state, true) : null
+      if (forfeited) setPlayerData(recordDaily(forfeited))
+    }
     clearMatchInProgress()
     setResumable(null)
   }
@@ -494,6 +516,7 @@ export function App() {
     setLedgerOpen(false)
     setScreen('home')
     setCoaching(false)
+    setDailyMatch(null)
     setMatch(null)
     setSelectedBid(null)
     setError(null)
@@ -724,11 +747,12 @@ export function App() {
     const draw = match.winner === 'draw'
     const upNext = won ? nextTier(difficulty) : null
     const loading = loadState === 'loading'
+    const dailyDone = dailyMatch ? playerData.daily.find((item) => item.date === dailyMatch) : undefined
     return withLabels(
       <main className="results-page">
         <div className="results-card">
           <Crest difficulty={difficulty} size={64} className="results-crest" />
-          <p className="eyebrow">Match complete · {difficultyLabel(difficulty)}</p>
+          <p className="eyebrow">{dailyMatch ? `Daily Deal · ${dailyLabel(dailyMatch)}` : 'Match complete'} · {difficultyLabel(difficulty)}</p>
           <h1>{draw ? 'An even table.' : won ? 'Well played.' : `${rival.name} takes it.`}</h1>
           <p className="results-rival">{rival.name} · {rival.style}</p>
           <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? 'You read the table better across thirteen rounds.' : 'Look back at the moments below, adjust your timing, and deal again.'}</p>
@@ -738,6 +762,7 @@ export function App() {
             <div><span>Bot</span><strong>{match.botScore}</strong></div>
           </div>
           {match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
+          {dailyDone && <DailyShare result={dailyDone} rivalName={rival.name} link={siteLink(window.location.href)} />}
           <div className="results-actions">
             {upNext && (
               <button className="primary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { tier: upNext })} disabled={loading}>
@@ -825,6 +850,17 @@ export function App() {
           <span className="hero-caption">Every bid changes<br />what comes next.</span>
         </div>
       </section>
+
+      <DailyCard
+        date={today}
+        rivalName={personaFor(DAILY_TIER).name}
+        played={dailyToday ?? null}
+        inProgress={resumable?.daily === today}
+        stats={dailyRecord}
+        loading={loadState === 'loading'}
+        onPlay={() => (resumable?.daily === today ? void startGame(resumable) : requestNewGame({ seed: dailySeed(today), tier: DAILY_TIER, daily: today }))}
+        link={siteLink(window.location.href)}
+      />
 
       <section className="difficulty-section" id="rival" aria-labelledby="difficulty-title">
         <div className="section-heading">
