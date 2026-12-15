@@ -280,3 +280,59 @@ def test_regret_matching_fallback_is_close_to_an_equilibrium():
         # An approximate fallback: neither side can gain more than about 1e-2 by deviating.
         assert (rows @ payoff).min() >= exact - 2e-2 and (payoff @ columns).max() <= exact + 2e-2
         assert (payoff @ columns).max() - (rows @ payoff).min() < 2e-2
+
+
+def _small_games(random: np.random.Generator, count: int) -> list[np.ndarray]:
+    """Random games up to 7x7: Gaussian, small integers (many saddles and ties), duplicated rows and
+    columns, and endgame-like entries a hair apart."""
+    games = [np.asarray(DUPLICATE_ROWS)]
+    for trial in range(count):
+        rows, columns = (int(size) for size in random.integers(1, 8, size=2))
+        kind = trial % 4
+        if kind == 0:
+            payoff = random.normal(size=(rows, columns))
+        elif kind == 1:
+            payoff = random.integers(-3, 4, size=(rows, columns)).astype(np.float64)
+        elif kind == 2:
+            payoff = random.normal(size=(rows, columns))
+            payoff[random.integers(rows)] = payoff[0]
+            payoff[:, random.integers(columns)] = payoff[:, 0]
+        else:
+            payoff = 1.0 + 1e-5 * random.integers(-5, 6, size=(rows, columns)) / 91
+        games.append(payoff)
+    return games
+
+
+def test_small_games_are_solved_bit_for_bit_like_the_numpy_simplex():
+    """Plan 2.7: the plain-Python solver for small games must not change a single result, because the
+    TS port and the fixtures follow the NumPy simplex exactly."""
+    from training.gops_rl.solver import SMALL_GAME, _solve_matrix_game_numpy, solve_small_game
+
+    assert SMALL_GAME == 7
+    mixed = 0
+    for payoff in _small_games(np.random.default_rng(11), 4000):
+        value, rows, columns = _solve_matrix_game_numpy(payoff)
+        small = solve_small_game(payoff.tolist())
+        assert small is not None
+        assert small[0] == value
+        np.testing.assert_array_equal(small[1], rows)
+        np.testing.assert_array_equal(small[2], columns)
+        through, through_rows, through_columns = solve_matrix_game(payoff)
+        assert through == value and isinstance(through_rows, np.ndarray)
+        np.testing.assert_array_equal(through_rows, rows)
+        np.testing.assert_array_equal(through_columns, columns)
+        mixed += rows.max() < 1
+    assert mixed > 1000
+
+
+def test_exact_solver_values_are_plain_left_to_right_sums():
+    """The reveal average adds left to right, as the TS port does. (Python's sum() compensates
+    plain floats, which would make the two drift apart by an ulp now and then.)"""
+    solver = ExactSolver(5, "win_loss", tiebreak=1e-3)
+    solver.game_value()
+    for (own, opponent, prizes, carried, margin), value in list(solver._values.items())[::7]:
+        total = 0.0
+        reveals = solver._cards[prizes]
+        for prize in reveals:
+            total += solver._solve(own, opponent, prizes & ~(1 << (prize - 1)), carried + prize, margin)[0]
+        assert type(value) is float and value == total / len(reveals)

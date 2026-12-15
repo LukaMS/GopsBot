@@ -57,6 +57,7 @@ class ValueSearchAgent:
         self.endgame_cards = endgame_cards
         self.endgame_tiebreak = endgame_tiebreak
         self._endgame: ExactSolver | None = None
+        self._openings: dict[tuple[int, int], np.ndarray] = {}
 
     @classmethod
     def from_checkpoint(
@@ -68,19 +69,24 @@ class ValueSearchAgent:
         default_name = f"search-endgame:{Path(checkpoint).stem}" if endgame_cards else f"search:{Path(checkpoint).stem}"
         return cls(model, payload["config"].get("reward", "margin"), device, seed, name or default_name, endgame_cards=endgame_cards)
 
-    def endgame_solver(self, deck_size: int) -> ExactSolver:
-        """The exact solver for the last ``endgame_cards`` rounds, created on first use."""
+    def endgame_solver(self, deck_size: int, fresh: bool = True) -> ExactSolver:
+        """The exact solver for the last ``endgame_cards`` rounds, created on first use.
+
+        A full memo is emptied only when ``fresh`` (the first endgame round, which solves new
+        subtrees anyway): emptying it later in a game would make the later rounds solve their
+        subtrees again (plan 2.7).
+        """
         solver = self._endgame
         if solver is None or solver.deck_size != deck_size:
             solver = self._endgame = ExactSolver(deck_size, self.reward, tiebreak=self.endgame_tiebreak)
-        elif solver.matrix_games > self.endgame_memo_limit:
+        elif fresh and solver.matrix_games > self.endgame_memo_limit:
             solver.clear()
         return solver
 
     def solve_endgame(self, observations, legal_masks, state, players) -> tuple[np.ndarray, np.ndarray]:
         """Exact equilibrium bid distributions (N, 13) and values (N,), in the solver's reward units
         (the model's reward plus the tie-break)."""
-        solver = self.endgame_solver(state.deck_size)
+        solver = self.endgame_solver(state.deck_size, fresh=state.deck_size - state.round_number + 1 >= min(self.endgame_cards, state.deck_size))
         own, rival, prizes, prize, carried, own_score, rival_score = _decode(observations, state, players)
         probabilities = np.zeros(legal_masks.shape, dtype=np.float64)
         values = np.zeros(legal_masks.shape[0], dtype=np.float64)
@@ -98,9 +104,15 @@ class ValueSearchAgent:
     def _values(self, deck_size: int, round_number: int, hands, unrevealed, prize, carried, scores) -> np.ndarray:
         environment = VectorGOPSEnvironment.from_positions(deck_size, round_number, hands, unrevealed, prize, carried, scores)
         observation = torch.as_tensor(environment.observe(0, self.observation_version), device=self.device)
+        rows = observation.shape[0]
+        # A matrix product gives the last rows of a batch whose length isn't a multiple of 4 another
+        # kernel, which rounds differently (about 1e-7). Padding to a multiple of 8 gives every
+        # position the same values in any batch, so splitting games over processes changes nothing.
+        if rows % 8:
+            observation = torch.cat([observation, observation.new_zeros(8 - rows % 8, observation.shape[1])])
         with torch.no_grad():
             values = [self.model(observation[start : start + 65536])[1] for start in range(0, observation.shape[0], 65536)]
-        return torch.cat(values).double().cpu().numpy()
+        return torch.cat(values)[:rows].double().cpu().numpy()
 
     # Child positions evaluated per network call (about 16 MB of v2 observations).
     children_per_chunk = 1 << 16
@@ -110,7 +122,23 @@ class ValueSearchAgent:
 
         All games share the round, so every game has k cards per hand and k - 1 face-down prizes,
         and the children form a dense (game, own bid, rival bid, next prize) grid.
+
+        Round 1 is the costliest round (13 x 13 x 12 children per game), but there are only
+        ``deck_size`` round-1 positions, one per first prize. They are searched once and remembered
+        (plan 2.7), which assumes the model doesn't change. A network pass gives every position
+        the same values whatever else is in its batch, so this changes nothing bit for bit.
         """
+        if state.round_number == 1:
+            key = (state.deck_size, self.observation_version)
+            openings = self._openings.get(key)
+            if openings is None:
+                positions, _, opening_state = opening_positions(state.deck_size, self.observation_version)
+                openings = self._openings[key] = self._payoff_matrices(positions, opening_state, 0)[1]
+            cards = np.broadcast_to(np.arange(1, state.deck_size + 1), (observations.shape[0], state.deck_size))
+            return cards.copy(), openings[np.asarray(state.current_prize) - 1].copy()
+        return self._payoff_matrices(observations, state, players)
+
+    def _payoff_matrices(self, observations: np.ndarray, state: BatchState, players) -> tuple[np.ndarray, np.ndarray]:
         count = observations.shape[0]
         rows = np.arange(count)
         seats = np.broadcast_to(np.asarray(players, dtype=np.int64), (count,))

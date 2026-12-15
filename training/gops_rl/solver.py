@@ -55,6 +55,18 @@ def solve_matrix_game(payoff: np.ndarray) -> tuple[float, np.ndarray, np.ndarray
     if matrix.ndim != 2 or matrix.size == 0:
         raise ValueError("The payoff must be a non-empty 2-D matrix")
     rows, columns = matrix.shape
+    if rows <= SMALL_GAME and columns <= SMALL_GAME and np.isfinite(matrix).all():
+        solution = solve_small_game(matrix.tolist())
+        if solution is None:
+            return regret_matching(matrix)
+        value, row_strategy, column_strategy = solution
+        return value, np.asarray(row_strategy), np.asarray(column_strategy)
+    return _solve_matrix_game_numpy(matrix)
+
+
+def _solve_matrix_game_numpy(matrix: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
+    """The NumPy simplex behind ``solve_matrix_game``, for games bigger than ``SMALL_GAME``."""
+    rows, columns = matrix.shape
     row_minima, column_maxima = matrix.min(axis=1), matrix.max(axis=0)
     lower, upper = row_minima.max(), column_maxima.min()
     if upper - lower <= 1e-12:
@@ -100,6 +112,80 @@ def solve_matrix_game(payoff: np.ndarray) -> tuple[float, np.ndarray, np.ndarray
     if not (total > 0 and row_sum > 0 and column_sum > 0):
         return regret_matching(matrix)
     return 1.0 / total - shift, row_strategy / row_sum, column_strategy / column_sum
+
+
+# Games up to this size per side are solved in plain Python (plan 2.7): the exact endgame solves about
+# a thousand 2x2 to 5x5 games per match, where NumPy's per-call overhead costs more than the arithmetic.
+SMALL_GAME = 7
+
+
+def solve_small_game(matrix: list[list[float]]) -> tuple[float, list[float], list[float]] | None:
+    """``solve_matrix_game`` on a small game given as nested lists, without NumPy.
+
+    The same saddle check, tableau and pivots in the same order, so the result is bit for bit the
+    NumPy path's (a test checks this on many random and degenerate games). Sums run left to right,
+    as NumPy's do below 8 elements. Returns ``None`` where the NumPy path would fall back to
+    regret matching.
+    """
+    rows, columns = len(matrix), len(matrix[0])
+    row_minima = [min(row) for row in matrix]
+    column_maxima = [max(column) for column in zip(*matrix)]
+    lower, upper = max(row_minima), min(column_maxima)
+    if upper - lower <= 1e-12:
+        row_strategy, column_strategy = [0.0] * rows, [0.0] * columns
+        row_strategy[row_minima.index(lower)] = 1.0
+        column_strategy[column_maxima.index(upper)] = 1.0
+        return float(lower), row_strategy, column_strategy
+
+    shift = 1.0 - min(row_minima)
+    tableau = []
+    for index, row in enumerate(matrix):
+        line = [value + shift for value in row] + [0.0] * rows + [1.0]
+        line[columns + index] = 1.0
+        tableau.append(line)
+    tableau.append([-1.0] * columns + [0.0] * (rows + 1))
+    variables = columns + rows
+    basis = list(range(columns, variables))
+    for _ in range(1000):
+        objective = tableau[rows]
+        entering = next((index for index in range(variables) if objective[index] < -_EPSILON), None)
+        if entering is None:
+            break
+        best_ratio, leaving = np.inf, -1
+        for row in range(rows):
+            entry = tableau[row][entering]
+            if entry > _PIVOT_EPSILON:
+                ratio = max(tableau[row][-1], 0.0) / entry
+                if ratio < best_ratio - _EPSILON or (abs(ratio - best_ratio) <= _EPSILON and basis[row] < basis[leaving]):
+                    best_ratio, leaving = ratio, row
+        if leaving < 0:
+            return None
+        divisor = tableau[leaving][entering]
+        pivot = [value / divisor for value in tableau[leaving]]
+        for row, line in enumerate(tableau):
+            if row != leaving:
+                factor = line[entering]
+                tableau[row] = [value - factor * step for value, step in zip(line, pivot)]
+        tableau[leaving] = pivot
+        basis[leaving] = entering
+    else:
+        return None
+
+    total = tableau[rows][-1]
+    column_strategy = [0.0] * columns
+    for row, variable in enumerate(basis):
+        if variable < columns:
+            column_strategy[variable] = tableau[row][-1]
+    row_strategy = [max(value, 0.0) for value in tableau[rows][columns:variables]]
+    column_strategy = [max(value, 0.0) for value in column_strategy]
+    row_sum = column_sum = 0.0
+    for value in row_strategy:
+        row_sum += value
+    for value in column_strategy:
+        column_sum += value
+    if not (total > 0 and row_sum > 0 and column_sum > 0):
+        return None
+    return 1.0 / total - shift, [value / row_sum for value in row_strategy], [value / column_sum for value in column_strategy]
 
 
 def regret_matching(payoff: np.ndarray, iterations: int = 5000) -> tuple[float, np.ndarray, np.ndarray]:
@@ -219,8 +305,11 @@ class ExactSolver:
         cached = self._values.get(key)
         if cached is None:
             reveals = self._cards[prizes]
-            cached = sum(self._solve(own, opponent, _without(prizes, prize), carried + prize, margin)[0] for prize in reveals) / len(reveals)
-            self._values[key] = cached
+            # Left to right, as the TS port adds. (Python's sum() compensates plain floats, so it differs.)
+            total = 0.0
+            for prize in reveals:
+                total += self._solve(own, opponent, _without(prizes, prize), carried + prize, margin)[0]
+            cached = self._values[key] = total / len(reveals)
         return cached + offset
 
     def strategy(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> tuple[float, dict[int, float]]:
@@ -235,7 +324,7 @@ class ExactSolver:
         if self.reward == "margin":
             offset, margin = self._utility[margin], 0
         value, probabilities = self._solve(*self._relabel(own, opponent), prizes, pot, margin)
-        return value + offset, dict(zip(self._cards[own], probabilities.tolist(), strict=True))
+        return value + offset, dict(zip(self._cards[own], probabilities, strict=True))
 
     def opening(self) -> dict[int, dict[int, float]]:
         """The equilibrium first bid for every possible first prize."""
@@ -270,29 +359,36 @@ class ExactSolver:
         if self.reward == "margin":
             offset, margin = self._utility[margin], 0
         # Relabelling keeps the order of the cards, so rows and columns still ascend.
-        return self._payoff(*self._relabel(own, opponent), prizes, pot, margin) + offset
+        return np.asarray(self._payoff(*self._relabel(own, opponent), prizes, pot, margin)) + offset
 
-    def _payoff(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> np.ndarray:
-        own_cards, opponent_cards = self._cards[own], self._cards[opponent]
-        payoff = np.empty((len(own_cards), len(opponent_cards)))
-        for row, bid in enumerate(own_cards):
-            own_left = _without(own, bid)
-            for column, rival_bid in enumerate(opponent_cards):
-                opponent_left = _without(opponent, rival_bid)
+    def _payoff(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> list[list[float]]:
+        value, cards = self.value, self._cards
+        own_cards, opponent_cards = cards[own], cards[opponent]
+        rows = []
+        for bid in own_cards:
+            own_left = own & ~(1 << (bid - 1))
+            row = []
+            for rival_bid in opponent_cards:
+                opponent_left = opponent & ~(1 << (rival_bid - 1))
                 if bid > rival_bid:
-                    payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin + pot)
+                    row.append(value(own_left, opponent_left, prizes, 0, margin + pot))
                 elif bid < rival_bid:
-                    payoff[row, column] = self.value(own_left, opponent_left, prizes, 0, margin - pot)
+                    row.append(value(own_left, opponent_left, prizes, 0, margin - pot))
                 else:
-                    payoff[row, column] = self.value(own_left, opponent_left, prizes, pot, margin)
-        return payoff
+                    row.append(value(own_left, opponent_left, prizes, pot, margin))
+            rows.append(row)
+        return rows
 
-    def _solve(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> tuple[float, np.ndarray]:
+    def _solve(self, own: int, opponent: int, prizes: int, pot: int, margin: int) -> tuple[float, list[float]]:
         key = (own, opponent, prizes, pot, margin)
         cached = self._games.get(key)
         if cached is None:
-            value, row_strategy, _ = solve_matrix_game(self._payoff(own, opponent, prizes, pot, margin))
-            cached = self._games[key] = (value, row_strategy)
+            payoff = self._payoff(own, opponent, prizes, pot, margin)
+            solution = solve_small_game(payoff) if len(payoff) <= SMALL_GAME else None
+            if solution is None:
+                value, row_strategy, _ = solve_matrix_game(np.asarray(payoff))
+                solution = (value, row_strategy.tolist(), None)
+            cached = self._games[key] = (solution[0], solution[1])
         return cached
 
 

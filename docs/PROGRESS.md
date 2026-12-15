@@ -2,14 +2,14 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-12-12)
+## Status (2026-12-14)
 
-- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0–2.6, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
+- **Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.2, 4.3, 4.4, 4.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** **2.7** (a faster Python endgame, so the probe gate is affordable) → 1.7 (`release` reproducing `training/configs/tiers-v2.json` with gates).
+- **Next:** **1.7** (`release` reproducing `training/configs/tiers-v2.json` with gates). Its probe gate now costs about an hour per Expert candidate (2.7).
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 23 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.2–4.5. Push only when the user asks.
+- **Not pushed:** 24 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.2–4.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -695,6 +695,33 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Not verified:** real phones and Safari; whether the gaps feel as big to people as to the bots (noisy-match is the only human proxy); the probe was not rerun (the Expert is 2.6's, probe 0.472). Every number is from one seed.
 - **For 1.7:** `release` can reuse `export_tiers` and `league --workers`. The Expert pairs dominate a league's time (about 5 games/s per process).
 - **For 4.1:** suggested personas: Beginner "throws away high cards", Casual "half sloppy, half sharp", Skilled "mirrors the prize, precisely", Expert "reads you and punishes it".
+
+### 2.7 An affordable endgame probe (2026-12-14)
+- **Result:** the default probe of the 2.6 Expert (`exploit:training/releases/value-deck13-i120.pt`, 300 updates × 512 games, seed 9182) now takes **3,786 s (63 min)** with `--workers 4`; the 2.6 run took 18,688 s (5.2 h) in one process. The score is the same: 0.4725 (0.458–0.489), with the same 1,887 wins, 2,107 losses and 6 draws, and the same six checkpoint scores. Report: `training/reports/probe-deck13-exploit-workers/`.
+- **Where the time went:**
+
+  | | Games/s |
+  |---|---:|
+  | Committed code, one process | 6.2–8.0 |
+  | This task, one process | 11.3–13.0 |
+  | This task, 4 workers (training and checks included) | about 43 |
+
+  The one-process rows are two 256-game batches of the Expert against random, one torch thread, measured on the same day with a probe using 4 other cores. The second batch is the faster one, because the endgame memo is warm.
+- **What changed (all in `training/gops_rl/`):**
+  - **`solver.py`: small games in plain Python.** `solve_small_game` solves games up to 7×7 (`SMALL_GAME`) on nested lists, with the saddle check, tableau and pivots of the NumPy simplex in the same order. `solve_matrix_game` and `ExactSolver._solve` use it, and `_payoff` builds lists, not arrays. The results are bit for bit the NumPy path's (tested on 4,000 random, integer, duplicated and near-tied games).
+  - **`solver.py`: reveal averages add left to right**, as the TS port does. Python's `sum()` compensates floats, which differed by an ulp now and then.
+  - **`search.py`: round 1 is searched once.** There are only 13 round-1 positions (one per first prize), and round 1 was the costliest network round (13 × 13 × 12 children per game). The matrices are cached per agent, which assumes the model doesn't change.
+  - **`search.py`: the endgame memo lasts a game.** `endgame_solver(fresh=…)` empties a full memo only at the first endgame round. Emptying it later made the following rounds solve their subtrees again.
+  - **`search.py`: the network batch is padded to a multiple of 8 rows.** A matrix product gives the last rows of a batch whose length isn't a multiple of 4 another kernel, which rounds differently (about 1e-7). With the padding a position gets the same values in any batch, at any thread count.
+  - **New `parallel.py`: `ParallelAgent`.** It splits each batch into contiguous chunks, one per worker process; each worker has its own copy of the agent (one torch thread) and returns bid probabilities. The bids are drawn in the parent from one random stream, so a parallel search bot plays exactly the serial one's bids with the same seed (tested for `search-endgame` and `exploit`, both seats, two matches in a row). The same games always go to the same worker, so the stateful Expert sees whole matches.
+  - **`cli.py`: `probe --workers N`**, by default one per physical core, at most 8. Only search bots get workers (`parallel_if_worthwhile`); for the others the inter-process traffic costs more than it saves.
+- **Not done, from the plan's options:** margin-only solves for decided positions, a closed form for 2×2 games, and a batched endgame across games. The target was met without them.
+- **No rule changed,** so the TS port is untouched. `contracts/fixtures/search-parity.json` was refreshed because of the padding: matrices moved by at most 1.8e-7, values by 3.3e-8 and strategies by 2.1e-5 (the tolerance is 1e-3). The TS tests pass against it.
+- **How the acceptance run was made:** `--workers 4`, `OMP_NUM_THREADS=4` for the training step, and below-normal priority, because other projects were using the machine. So 63 min is a throttled figure; 8 workers weren't timed.
+- **Memory:** a worker peaks at about 0.75 GB (torch plus the endgame memo), so the default 8 workers need about 6 GB. A first attempt was stopped at update 150 when another job took the memory. The probe can't resume, so it started again from zero.
+- **Tests:** Python 161 (10 new: the small-game solver against NumPy, left-to-right sums, values independent of the batch split at 1 and 4 threads, round 1 searched once, the memo surviving later rounds, and `test_parallel.py` with 5). Web: lint, 89 unit tests and the build. Playwright wasn't run, since no web source changed.
+- **Not verified:** the time with 8 workers, and a probe of `tier:web/public/models/expert-v2.gmlp` (a test checks that it equals `exploit:`, so the result should be the same). One seed.
+- **For 1.7:** the probe gate costs about an hour per Expert candidate. `league --workers` (2.3) runs pairs in processes and doesn't use `ParallelAgent`; don't combine the two without counting processes and memory.
 
 ## Working notes for future sessions
 

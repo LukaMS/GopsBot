@@ -11,6 +11,7 @@ from .contracts import write_fixtures
 from .export import export_release
 from .league_eval import parse_agent_spec, run_league
 from .ppo import resolve_device, train
+from .parallel import ParallelAgent, default_workers, parallel_if_worthwhile
 from .probe import ProbeSettings, probe_report, write_probe_report
 from .solver import ExactSolver, ExactSolverAgent, describe_solution, exploitability_report, render_exploitability_markdown
 from .value_iteration import train_values
@@ -113,6 +114,13 @@ def build_parser() -> argparse.ArgumentParser:
     probe_parser.add_argument("--seed", type=int, default=ProbeSettings.seed)
     probe_parser.add_argument("--exact", action="store_true", help="Also compute the exact exploitability (up to about 6 cards)")
     probe_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
+    probe_parser.add_argument(
+        "--workers",
+        type=int,
+        default=default_workers(),
+        help="Processes that play a search bot's games (default: one per physical core, at most 8; 1 plays them in this "
+        "process). Other agents always play in this process. The bids, and so the result, don't depend on it.",
+    )
     probe_parser.add_argument("--output", type=Path, default=Path("training/reports/probe"))
 
     search_export_parser = commands.add_parser(
@@ -193,7 +201,9 @@ def _run_probe_command(args: argparse.Namespace) -> Path:
     device = resolve_device(args.device)
     agents = []
     for index, spec in enumerate(args.agents, start=1):
-        agents += parse_agent_spec(spec, device, args.seed + index)
+        seed = args.seed + index
+        built = parse_agent_spec(spec, device, seed)
+        agents += [parallel_if_worthwhile(agent, spec, args.workers, seed, position, str(device)) for position, agent in enumerate(built)]
     settings = ProbeSettings(
         deck_size=args.deck_size,
         updates=args.updates,
@@ -202,7 +212,12 @@ def _run_probe_command(args: argparse.Namespace) -> Path:
         evaluation_games=args.evaluation_games,
         seed=args.seed,
     )
-    report = probe_report(agents, settings, device, args.exact, progress=lambda line: print(line, flush=True))
+    try:
+        report = probe_report(agents, settings, device, args.exact, progress=lambda line: print(line, flush=True))
+    finally:
+        for agent in agents:
+            if isinstance(agent, ParallelAgent):
+                agent.close()
     return write_probe_report(report, args.output)
 
 

@@ -29,7 +29,7 @@ class ExactValues(torch.nn.Module):
         pot = o[:, 39:52].argmax(axis=1) + 1 + np.rint(o[:, 52] * maximum).astype(int)
         margin = np.rint((o[:, 53] - o[:, 54]) * maximum).astype(int)
         values = [self.solver.strategy(int(own[i]), int(rival[i]), int(face_down[i]), int(pot[i]), int(margin[i]))[0] for i in range(len(o))]
-        return None, torch.tensor(values)
+        return None, torch.tensor(values, dtype=torch.float64)
 
 
 @pytest.mark.parametrize("reward", ["win_loss", "margin"])
@@ -122,7 +122,63 @@ def test_payoff_matrices_do_not_depend_on_chunking():
     same_cards, chunked = agent.payoff_matrices(observation, state, players)
     assert cards.shape == (40, 5) and whole.shape == (40, 5, 5)
     np.testing.assert_array_equal(cards, same_cards)
-    np.testing.assert_allclose(whole, chunked, atol=1e-6)
+    np.testing.assert_array_equal(whole, chunked)
+
+
+def _random_games(deck_size: int, games: int, rounds: int, seed: int = 3):
+    from training.gops_rl.vector_env import VectorGOPSEnvironment, deal_seeds
+
+    random = np.random.default_rng(seed)
+    environment = VectorGOPSEnvironment(deck_size)
+    state = environment.reset(deal_seeds(random, games))
+    for _ in range(rounds):
+        bids = [np.where(environment.legal_mask(seat) > 0, random.random((games, 13)), -1).argmax(axis=1) + 1 for seat in (0, 1)]
+        state = environment.step(*bids)
+    return environment, state
+
+
+@pytest.mark.parametrize("threads", [1, 4])
+def test_a_position_gets_the_same_values_however_the_batch_is_split(threads: int):
+    """Plan 2.7: the values of a game don't depend on the rest of its batch (the network batch is
+    padded to a multiple of 8 rows), so splitting games over processes changes no bid. In round 3
+    (11 cards) a game has 1,210 children, so odd chunks give the row counts the padding exists for."""
+    from training.gops_rl.contracts import SEARCH_CHECKPOINT
+    from training.gops_rl.vector_env import BatchState
+
+    # The shipped value net (256 x 3): small test nets don't reach the kernel that rounds differently.
+    agent = ValueSearchAgent.from_checkpoint(SEARCH_CHECKPOINT, torch.device("cpu"))
+    environment, state = _random_games(13, 21, 2)
+    observation = environment.observe(0, 2)
+    previous = torch.get_num_threads()
+    try:
+        torch.set_num_threads(4)
+        cards, whole = agent.payoff_matrices(observation, state, 0)
+        torch.set_num_threads(threads)
+        parts = []
+        for start, stop in [(0, 1), (1, 4), (4, 11), (11, 18), (18, 21)]:
+            part = BatchState(13, state.round_number, state.current_prize[start:stop], state.carried_pot[start:stop], state.scores[start:stop])
+            parts.append(agent.payoff_matrices(observation[start:stop], part, 0)[1])
+    finally:
+        torch.set_num_threads(previous)
+    np.testing.assert_array_equal(np.concatenate(parts), whole)
+
+
+def test_round_one_is_searched_once_per_prize():
+    from training.gops_rl.model import ActorCritic
+
+    torch.manual_seed(2)
+    agent = ValueSearchAgent(ActorCritic(32, 60), "win_loss", torch.device("cpu"), observation_version=2)
+    environment, state = _random_games(6, 45, 0)
+    calls = []
+    search = agent._payoff_matrices
+    agent._payoff_matrices = lambda *arguments: calls.append(arguments[0].shape[0]) or search(*arguments)
+    for seat in (0, 1):
+        observation = environment.observe(seat, 2)
+        cards, cached = agent.payoff_matrices(observation, state, seat)
+        direct_cards, direct = search(observation, state, seat)
+        np.testing.assert_array_equal(cards, direct_cards)
+        np.testing.assert_array_equal(cached, direct)
+    assert calls == [6]  # the six openings, once
 
 
 def test_exported_search_model_carries_the_openings(tmp_path: Path):
@@ -208,6 +264,8 @@ def test_search_endgame_agent_spec_and_memo_limit(tmp_path: Path):
     solver = agent.endgame_solver(4)
     solver.value(solver.full, solver.full, solver.full, 0, 0)
     agent.endgame_memo_limit = 1
+    # A full memo survives the later endgame rounds and is emptied before the next fresh endgame.
+    assert agent.endgame_solver(4, fresh=False) is solver and solver.matrix_games > 1
     assert agent.endgame_solver(4) is solver and solver.matrix_games == 0
     with pytest.raises(ValueError):
         ValueSearchAgent(ActorCritic(16, 60), "win_loss", torch.device("cpu"), endgame_cards=-1)

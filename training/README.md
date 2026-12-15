@@ -52,10 +52,10 @@ Agents expose exact bid distributions through `action_probabilities`: policies, 
 
 ## Best-response probe
 
-Above about 6 cards an exact best response isn't practical, so `gops_rl/probe.py` trains one: a fresh PPO agent plays only the frozen target for a fixed budget (default 300 updates × 512 games), and its score is the number. A target with a heavy search cost slows the probe to the search's speed.
+Above about 6 cards an exact best response isn't practical, so `gops_rl/probe.py` trains one: a fresh PPO agent plays only the frozen target for a fixed budget (default 300 updates × 512 games), and its score is the number. A target with a heavy search cost slows the probe to the search's speed. Search bots (`search:`, `search-endgame:`, `exploit:` and the Expert tier) therefore play their games in `--workers` processes, by default one per physical core (at most 8). The bids don't depend on the number of workers (`gops_rl/parallel.py`). The default probe of the Expert takes 63 min with `--workers 4` (`training/reports/probe-deck13-exploit-workers/`). Allow about 0.75 GB of memory per worker.
 
 ```powershell
-.venv\Scripts\python -m training.gops_rl probe --agent "expert=mlp:web/public/models/expert-v1.gmlp" --output training/reports/probe
+.venv\Scripts\python -m training.gops_rl probe --agent "tier:web/public/models/expert-v2.gmlp" --output training/reports/probe
 # On small decks, check the probe against the true value:
 .venv\Scripts\python -m training.gops_rl probe --deck-size 5 --updates 200 --games-per-update 256 --exact --agent noisy-match
 ```
