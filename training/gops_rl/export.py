@@ -48,7 +48,14 @@ def _export_checkpoint(checkpoint: Path, output: Path, search: dict | None = Non
         float(np.max(np.abs(torch_logits.numpy() - mlp_logits))),
         float(np.max(np.abs(torch_value.numpy() - mlp_value))),
     )
-    if maximum_difference > 1e-5:
+    # Relative above 1: logits reach about 45, where one float32 step is 3.8e-6, and the sum order of
+    # a matrix product differs between BLAS builds (CI's runner was 4 steps off, this machine 2).
+    # A wrong export is off by orders of magnitude more.
+    scaled_difference = max(
+        float(np.max(np.abs(torch_logits.numpy() - mlp_logits) / np.maximum(1.0, np.abs(torch_logits.numpy())))),
+        float(np.max(np.abs(torch_value.numpy() - mlp_value) / np.maximum(1.0, np.abs(torch_value.numpy())))),
+    )
+    if scaled_difference > 1e-5:
         output.unlink(missing_ok=True)
         raise RuntimeError(f"Weight-file parity failed for {checkpoint.name}: {maximum_difference}")
     return maximum_difference, int(payload["update"]), model.observation_version
