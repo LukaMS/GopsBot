@@ -4,7 +4,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
 - **Next:** the rest of Phase 6 (new features). Every task in Phases 0–5 is done, and 6.4 is done too, so the user needs to pick which feature to build first.
@@ -28,6 +28,13 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.8 PWA / offline install
+- `web/public/manifest.webmanifest` (relative `start_url`/`scope`, so it works under the `/GopsBot/` base) with icons `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, rendered from `favicon.svg` with Playwright's Chromium.
+- `web/vite-plugin-offline.ts` runs in `closeBundle`, lists every file in `dist/` (except `sw.js`, maps, `og.jpg`), hashes them for the cache name, and writes `dist/sw.js`. The worker precaches everything on install (including the `.gmlp` models), serves cache-first, and answers every navigation (`?seed=…` challenge links too) with the cached `index.html`. Old caches are deleted on activate. No `skipWaiting`: a new version takes over once all tabs close, so a running page never mixes old and new hashed files.
+- Registered in `main.tsx` only when `import.meta.env.PROD`.
+- **Gotchas:** `cache.match` needs `ignoreVary: true`, because the preview server's `Vary` header made module-script requests miss the cache. Playwright now uses `serviceWorkers: 'block'` globally so `page.route` interception in other specs still works; `e2e/offline.spec.ts` opts back in.
+- Verified: lint, 109 unit tests, 40 e2e (chromium + mobile-chromium) incl. an offline reload. **Not verified:** the install prompt on a real phone, and iOS Safari. No UI change, so no screenshots.
 
 ### 0.1 Baseline commit
 - This folder started as an unconnected copy of the GitHub repo's "Init Commit" with no `.git` history, so it was committed fresh on `main`.

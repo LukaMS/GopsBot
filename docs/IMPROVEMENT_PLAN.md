@@ -142,7 +142,8 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 ### Later — new features (Phase 6). Ask the user which to build first; this order is only a suggestion
 - [x] **6.4 [S] Challenge links.** URL `?seed=…&tier=…` to send a friend the exact deal.
   - ✅ Done when (the line has none, so these are my choices): opening `?seed=…&tier=…` offers that deal on the home screen, "Play this deal" plays it with the same seed against that tier, and the results page has a copyable link. The banner never starts a match by itself, so a saved match still gets its usual confirmation. Opening a link doesn't change the saved default tier. `game/challenge.ts`, `components/ChallengeShare.tsx`, `App.tsx`.
-- [ ] **6.8 [M] PWA/offline install** (web manifest + service worker; the app is fully static).
+- [x] **6.8 [M] PWA/offline install** (web manifest + service worker; the app is fully static).
+  - ✅ Done: `public/manifest.webmanifest` + icons (192, 512, maskable), and `web/vite-plugin-offline.ts` writes `dist/sw.js` at build time, precaching every built file plus the model files (cache name = content hash). Production only. Works under any `BASE_PATH`. `e2e/offline.spec.ts` reloads offline.
 - [ ] **6.1 [L] Coach / post-game analysis.** Use Expert's value net and search to grade each of your bids (expected-value loss vs best play) and highlight your 2–3 biggest mistakes. In-game "hint" button on Beginner/Casual.
 - [ ] **6.3 [M] Daily Deal.** Date-seeded prize order that's the same for everyone, played vs Expert, with a local streak and a shareable emoji result grid.
 - [ ] **6.2 [M] Your rating.** Estimate a player Elo from results against calibrated tiers ("You play at about Skilled level").

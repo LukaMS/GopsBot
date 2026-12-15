@@ -1,9 +1,10 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { offlinePlugin } from './vite-plugin-offline'
 
 export default defineConfig({
   base: process.env.BASE_PATH || '/',
-  plugins: [react()],
+  plugins: [react(), offlinePlugin()],
   test: {
     globals: true,
     environment: 'jsdom',
