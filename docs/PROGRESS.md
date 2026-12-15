@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** Phase 6 (new features). Every task in Phases 0–5 is done, so the user needs to pick which feature to build first.
+- **Next:** the rest of Phase 6 (new features). Every task in Phases 0–5 is done, and 6.4 is done too, so the user needs to pick which feature to build first.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 31 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5 and 5.1–5.5. Push only when the user asks.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4 commit is local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -800,6 +800,20 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Failure:** the push of 1.7–5.3 failed CI in `test_export_tiers_writes_files_that_load_back_as_the_same_engines`: `ppo-deck13-u350` was 1.53e-5 off against a fixed 1e-5 bound. Its logits reach about 45, where one float32 step is 3.8e-6, and the runner's BLAS sums in another order (4 steps off; this machine 2). The weights were fine.
 - **Fix:** `_export_checkpoint` now bounds the error relative to the output above 1 (`|diff| / max(1, |torch|) ≤ 1e-5`). The manifest still records the absolute maximum difference.
 - **Deploy:** with the checks green, `deploy-pages` then failed three times with "No artifacts named github-pages" although the upload had succeeded (a known GitHub bug, actions/deploy-pages#458; re-running a job adds a second artifact and fails on "Multiple artifacts"). The workflow now uploads in a `build-pages` job and deploys in a separate `deploy` job, the workaround reported there.
+
+### 6.4 Challenge links (2026-12-15)
+- **What changed:**
+  - `?seed=…&tier=…` opens the home screen with a banner: "Juno is waiting with a friend's deal", with "Play this deal" and "Not now". Play starts that deal against that tier, and the banner is dismissed and its query removed from the address bar once the match starts.
+  - If a match is saved, Play asks first, with the usual "Start a new match?" confirmation. "Resume instead" keeps the saved match.
+  - The results page has a "Challenge a friend" box: a read-only link and a "Copy link" button. If the clipboard isn't available, the text is selected instead.
+- **Key files:** `web/src/game/challenge.ts` (`parseChallenge`, `challengeUrl`), `web/src/components/ChallengeShare.tsx`, `web/src/App.tsx` (`challenge` state, `requestNewGame(deal)`, `dismissChallenge`), and `styles.css`.
+- **Validation:** a seed must be an integer from 0 to 2³²−1, and the tier must be one of the four ids. Anything else opens the normal home screen.
+- **Choices (the plan line had no done-when, so these are mine):**
+  - The banner never starts a match by itself, so a link can't silently forfeit a saved match or skip the picker.
+  - A challenge doesn't change the saved default tier. "Try next tier" still does, as before.
+- **Tests:** `src/test/challenge.test.ts` (4: parsing, malformed links, building, round trip). `e2e/flows.spec.ts` gained "a challenge link offers the friend's deal and plays it with the same seed", "Not now dismisses a challenge and asks before forfeiting a saved match", and a share-link check in the results test. 109 unit tests, lint, build and 36 e2e (chromium and mobile-chromium) pass. Screenshots at 1366×860 and 390×844 were checked by eye.
+- **Gotcha:** the banner has no error message of its own. If loading fails after "Play this deal", the error appears in the picker below the banner, which a phone user may not scroll to. Models are preloaded, so this is rare. Put the error on the banner if it shows up.
+- **Not verified:** real phones and Safari; the copy button in a real browser (the e2e tests don't press it); the link on the deployed site, which needs a push.
 
 ## Working notes for future sessions
 

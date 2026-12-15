@@ -3,6 +3,7 @@ import { loadManifest } from './bot/catalogue'
 import { BotClient } from './bot/client'
 import type { BotEngine, ModelEntry } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
+import { ChallengeShare } from './components/ChallengeShare'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { usePrefersReducedMotion, useTicker } from './components/motion'
 import { playSound, type SoundName } from './components/sound'
@@ -38,9 +39,12 @@ import {
   type Settings,
 } from './game/storage'
 import { carriedPrizes, matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
+import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
 
 type Screen = 'home' | 'game' | 'results'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
+/** Which deal to play: a challenge or a rematch. Without one, the match is dealt at random. */
+type Deal = { readonly seed?: number; readonly tier?: Difficulty }
 
 /**
  * A round resolves in two beats: both bids flip face up over the prize (``flip``), then the
@@ -108,7 +112,9 @@ function AppMark() {
 export function App() {
   const initialData = useMemo(() => loadPlayerData(), [])
   const [screen, setScreen] = useState<Screen>('home')
-  const [difficulty, setDifficulty] = useState<Difficulty>(initialData.preferredDifficulty)
+  /** A challenge link (`?seed=…&tier=…`) is offered on the home screen until it is played or dismissed. */
+  const [challenge, setChallenge] = useState<Challenge | null>(() => parseChallenge(window.location.search))
+  const [difficulty, setDifficulty] = useState<Difficulty>(challenge?.tier ?? initialData.preferredDifficulty)
   const rival = personaFor(difficulty)
   const [playerData, setPlayerData] = useState<PlayerData>(initialData)
   const [showTutorial, setShowTutorial] = useState(false)
@@ -128,6 +134,8 @@ export function App() {
   const ledgerCloseRef = useRef<HTMLButtonElement | null>(null)
   const [resumable, setResumable] = useState<SavedMatch | null>(() => loadMatchInProgress())
   const [confirm, setConfirm] = useState<Confirm>(null)
+  /** The deal waiting on the replace-match confirmation. */
+  const [pendingDeal, setPendingDeal] = useState<Deal | undefined>(undefined)
   const [showSettings, setShowSettings] = useState(false)
   /** The current match is the guided first one, so rounds 1-3 carry coach tips. */
   const [coaching, setCoaching] = useState(false)
@@ -285,7 +293,7 @@ export function App() {
    * `forfeiting` is a saved match the player chose to give up; it is only recorded once the new
    * match has loaded, so a failed load leaves the saved match (and the record) untouched.
    */
-  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch, guided = false, replay?: { readonly seed?: number; readonly tier?: Difficulty }) {
+  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch, guided = false, replay?: Deal) {
     const tier = guided ? 'beginner' : resume?.difficulty ?? replay?.tier ?? difficulty
     setError(null)
     setLoadTarget(resume ? 'resume' : 'new')
@@ -306,7 +314,8 @@ export function App() {
       setCoaching(guided)
       setTipDismissed(0)
       if (guided) setPlayerData(markCoachSeen())
-      if (replay?.tier) setPlayerData(savePreference(tier))
+      // "Try next tier" makes that tier the default. A challenge (which has a seed) only sets this session's rival.
+      if (replay?.tier && replay.seed === undefined) setPlayerData(savePreference(tier))
       setMatch(resume?.state ?? startMatch(replay?.seed ?? createSeed()))
       setResumable(null)
       setSelectedBid(null)
@@ -314,6 +323,7 @@ export function App() {
       setLastEngine(null)
       setLoadState('ready')
       setScreen('game')
+      if (replay?.seed !== undefined) dismissChallenge()
       sound('deal')
     } catch (caught) {
       setLoadState('error')
@@ -403,9 +413,19 @@ export function App() {
   }
 
   /** Start a new match, asking first if that would forfeit a saved one. */
-  function requestNewGame() {
-    if (resumable) setConfirm('replace')
-    else void startGame()
+  function requestNewGame(deal?: Deal) {
+    if (resumable) {
+      setPendingDeal(deal)
+      setConfirm('replace')
+    } else {
+      void startGame(undefined, undefined, false, deal)
+    }
+  }
+
+  /** Take the challenge off the screen and out of the address bar, so a reload doesn't offer it again. */
+  function dismissChallenge() {
+    setChallenge(null)
+    window.history.replaceState(null, '', window.location.pathname)
   }
 
   function forfeitSavedMatch(saved: SavedMatch | null = resumable) {
@@ -659,6 +679,7 @@ export function App() {
             <button className="secondary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { seed: match.seed })} disabled={loading}>Rematch same deal</button>
             <button className="secondary-button" type="button" onClick={() => returnHome(true)}>Change difficulty</button>
           </div>
+          <ChallengeShare url={challengeUrl(window.location.href, { seed: match.seed, tier: difficulty })} rivalName={rival.name} />
           {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
           <ScoreChart match={match} />
           <KeyMoments match={match} labels={settings.cardLabels} />
@@ -678,6 +699,22 @@ export function App() {
           <a href="#statistics">Your record</a>
         </div>
       </nav>
+
+      {challenge && (
+        <section className="resume-banner challenge-banner" aria-labelledby="challenge-banner-title">
+          <div className="resume-copy">
+            <p className="eyebrow">Challenge · {personaFor(challenge.tier).tier}</p>
+            <h2 id="challenge-banner-title">{personaFor(challenge.tier).name} is waiting with a friend’s deal</h2>
+            <span>Deal {challenge.seed}. Same cards, same rival.</span>
+          </div>
+          <div className="resume-actions">
+            <button className="secondary-button" type="button" onClick={dismissChallenge}>Not now</button>
+            <button className="primary-button" type="button" onClick={() => requestNewGame({ seed: challenge.seed, tier: challenge.tier })} disabled={loadState === 'loading'}>
+              {loadState === 'loading' && loadTarget === 'new' ? 'Loading rival…' : 'Play this deal'} <span>→</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {resumable && (
         <section className="resume-banner" aria-labelledby="resume-title">
@@ -745,11 +782,11 @@ export function App() {
         </div>
         <div className="start-row">
           <div><span className="privacy-dot" /> Runs privately in your browser</div>
-          <button className="start-button" type="button" onClick={requestNewGame} disabled={loadState === 'loading'}>
+          <button className="start-button" type="button" onClick={() => requestNewGame()} disabled={loadState === 'loading'}>
             <span>{loadState === 'loading' && loadTarget === 'new' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}`}</span><b>{loadState === 'loading' && loadTarget === 'new' ? '···' : '→'}</b>
           </button>
         </div>
-        {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={requestNewGame}>Retry</button></div>}
+        {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={() => requestNewGame()}>Retry</button></div>}
       </section>
 
       <section className="record-section" id="statistics">
@@ -779,7 +816,7 @@ export function App() {
           title="Start a new match?"
           confirmLabel="Forfeit and start"
           secondary={{ label: 'Resume instead', onClick: () => { setConfirm(null); void startGame(resumable) } }}
-          onConfirm={() => { setConfirm(null); void startGame(undefined, resumable) }}
+          onConfirm={() => { setConfirm(null); void startGame(undefined, resumable, false, pendingDeal) }}
           onCancel={() => setConfirm(null)}
           tone="danger"
         >

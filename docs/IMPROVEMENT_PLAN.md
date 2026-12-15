@@ -140,7 +140,8 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - ✅ The record on the home page now has a "By rival" table (played, won, lost, drawn, win rate per tier), the current and best win streaks, and a last-10 strip of W/L/D letters. The numbers come from `game/stats.ts`, which the totals also use. Forfeits count as losses.
 
 ### Later — new features (Phase 6). Ask the user which to build first; this order is only a suggestion
-- [ ] **6.4 [S] Challenge links.** URL `?seed=…&tier=…` to send a friend the exact deal.
+- [x] **6.4 [S] Challenge links.** URL `?seed=…&tier=…` to send a friend the exact deal.
+  - ✅ Done when (the line has none, so these are my choices): opening `?seed=…&tier=…` offers that deal on the home screen, "Play this deal" plays it with the same seed against that tier, and the results page has a copyable link. The banner never starts a match by itself, so a saved match still gets its usual confirmation. Opening a link doesn't change the saved default tier. `game/challenge.ts`, `components/ChallengeShare.tsx`, `App.tsx`.
 - [ ] **6.8 [M] PWA/offline install** (web manifest + service worker; the app is fully static).
 - [ ] **6.1 [L] Coach / post-game analysis.** Use Expert's value net and search to grade each of your bids (expected-value loss vs best play) and highlight your 2–3 biggest mistakes. In-game "hint" button on Beginner/Casual.
 - [ ] **6.3 [M] Daily Deal.** Date-seeded prize order that's the same for everyone, played vs Expert, with a local streak and a shareable emoji result grid.
@@ -202,7 +203,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 ## 5. Execution order and models
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5. See `docs/PROGRESS.md` for the log. Only Phase 6 is open, and it waits for the user to pick.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, and 6.4. See `docs/PROGRESS.md` for the log. The rest of Phase 6 is open, and it waits for the user to pick.
 
 The open tasks in §3 are already in this order; `/next` and Control Center take the first unchecked one. Exception: while a long training run is going in the background, take the next task that doesn't need the CPU (a UI task) instead.
 

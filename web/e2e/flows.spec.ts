@@ -276,6 +276,7 @@ test('the results page recaps the match and offers a rematch, the next tier and 
 
   // A win offers the next tier; a rematch deals the same seed again.
   await expect(page.getByRole('button', { name: /Try Casual/ })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Challenge link' })).toHaveValue(/\?seed=42&tier=beginner$/)
   await page.getByRole('button', { name: 'Rematch same deal' }).click()
   await expect(page.locator('.round-marker strong')).toHaveText('01', { timeout: 50000 })
   await expect(page.locator('.bot-zone .rival-name')).toHaveText('Pip')
@@ -286,4 +287,41 @@ test('the results page recaps the match and offers a rematch, the next tier and 
   const seed = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.match-in-progress.v1') ?? 'null')?.seed)
   expect(seed).toBe(42)
   await page.getByRole('button', { name: 'Return to home' }).click()
+})
+
+test('a challenge link offers the friend\'s deal and plays it with the same seed', async ({ page }) => {
+  await page.goto('/?seed=42&tier=casual')
+  await expect(page.getByRole('heading', { name: /Juno is waiting/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Play this deal' }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('01', { timeout: 50000 })
+  await expect(page.locator('.bot-zone .rival-name')).toHaveText('Juno')
+  // The match is saved after the first bid, and the challenge leaves the address bar once it is played.
+  await page.keyboard.press('5')
+  await page.keyboard.press('Enter')
+  await waitForNextRound(page, 2)
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.match-in-progress.v1') ?? 'null'))
+  expect(saved?.seed).toBe(42)
+  expect(saved?.difficulty).toBe('casual')
+  expect(new URL(page.url()).search).toBe('')
+})
+
+test('"Not now" dismisses a challenge and asks before forfeiting a saved match', async ({ page }) => {
+  await page.goto('/?seed=7&tier=beginner')
+  await expect(page.getByRole('heading', { name: /Pip is waiting/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Not now' }).click()
+  await expect(page.getByRole('heading', { name: /Pip is waiting/ })).toHaveCount(0)
+  expect(new URL(page.url()).search).toBe('')
+
+  // With a match in progress, the challenge waits behind the usual confirmation.
+  await page.goto('/')
+  await page.evaluate(() => {
+    const bids = [[13, 1]]
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
+  })
+  await page.goto('/?seed=7&tier=beginner')
+  await page.getByRole('button', { name: 'Play this deal' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Start a new match?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Resume instead' }).click()
+  // The saved match has one bid, so it resumes at round 2.
+  await expect(page.locator('.round-marker strong')).toHaveText('02', { timeout: 50000 })
 })

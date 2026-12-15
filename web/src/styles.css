@@ -42,7 +42,14 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline
 .home-nav > div { display: flex; align-items: center; gap: 30px; }
 .home-nav button, .home-nav a:not(.brand) { border: 0; background: none; color: var(--ink); text-decoration: none; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
 .resume-banner { max-width: 1284px; margin: 26px auto 0; padding: 22px 26px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 30px; background: radial-gradient(circle at 20% 0, #225648, var(--felt-deep) 70%); color: var(--paper); box-shadow: 0 18px 40px rgba(14,45,39,.18); }
-.home-nav + .resume-banner { margin-inline: max(48px, calc((100vw - 1284px) / 2)); }
+.home-nav ~ .resume-banner, .home-nav ~ .challenge-banner { margin-inline: max(48px, calc((100vw - 1284px) / 2)); }
+.challenge-share { width: min(560px, 100%); margin: 30px auto 0; padding: 18px 20px; display: grid; gap: 12px; text-align: left; border: 1px solid rgba(247,243,233,.15); background: rgba(247,243,233,.05); }
+.challenge-share p { margin: 0; color: rgba(247,243,233,.7); font-size: .72rem; }
+.challenge-share .eyebrow { margin-bottom: 6px; color: #efc08a; }
+.challenge-field { display: flex; gap: 10px; }
+.challenge-field input { flex: 1; min-width: 0; padding: 12px 14px; border: 0; background: var(--paper); color: var(--ink); font: inherit; font-size: .72rem; }
+.challenge-field button { flex: none; color: var(--paper); border-color: rgba(247,243,233,.25); }
+.challenge-status { min-height: 1.2em; color: rgba(247,243,233,.75); font-size: .72rem; }
 .resume-copy .eyebrow { margin-bottom: 10px; color: #efc08a; }
 .resume-copy h2 { margin: 0 0 6px; font-family: var(--display); font-size: clamp(1.25rem, 2.4vw, 1.7rem); font-weight: 600; letter-spacing: -.02em; }
 .resume-copy span { color: var(--felt-soft); font-size: .72rem; }
@@ -475,7 +482,9 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
   .signal-bars { position: absolute; right: 25px; bottom: 14px; }
   .start-row { align-items: stretch; flex-direction: column-reverse; gap: 15px; }
   .start-button { width: 100%; }
-  .home-nav + .resume-banner { margin: 18px 16px 0; padding: 20px; }
+  .home-nav ~ .resume-banner, .home-nav ~ .challenge-banner { margin: 18px 16px 0; padding: 20px; }
+  .challenge-field { flex-direction: column; }
+  .challenge-field button { width: 100%; }
   .resume-actions { width: 100%; }
   .resume-actions button { flex: 1; }
   .confirm-modal { padding: 28px 22px 22px; }
