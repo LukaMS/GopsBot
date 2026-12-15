@@ -59,6 +59,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline
 .hero h1 { max-width: 730px; margin: 0; font-family: var(--display); font-size: clamp(3.5rem, 6.2vw, 6.7rem); line-height: 0.9; letter-spacing: -0.065em; font-weight: 620; }
 .hero h1 em { color: var(--red); font-weight: 430; }
 .hero-lede { max-width: 490px; margin: 34px 0 22px; color: #52655e; font-size: 1.03rem; line-height: 1.75; }
+.hero-rival { margin: 0 20px 14px 0; display: inline-flex; align-items: center; text-decoration: none; }
 .text-button { border: 0; border-bottom: 1px solid var(--ink); padding: 9px 0; background: none; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
 .text-button span { margin-left: 34px; }
 .hero-table { position: relative; height: 520px; min-width: 0; }

@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.5.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.4, 5.5.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the first open task in §3 of the plan (5.4, then 5.1…). 5.5 is done.
+- **Next:** the first open task in §3 of the plan (5.1, then 5.2, 5.3, then Phase 6 once the user picks).
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Not pushed:** 26 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5 and 5.5. Push only when the user asks.
+- **Not pushed:** 28 commits are ahead of `origin/main` with this one, so the live site still has the v1 bots and lacks 4.1–4.5, 5.4 and 5.5. Push only when the user asks.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -754,6 +754,13 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Test:** `flows.spec.ts` seeds a saved match (seed 42, the player winning the first seven rounds, 53 points with 38 left), resumes, checks "You have clinched it" and "6 rounds left", finishes, and checks the results page, the stored record (winner `human`, same human score), the cleared saved match and the record count. 92 unit tests, lint, build and 24 e2e (chromium and phone) pass. Python untouched. Screenshots at 1366×860 and 390×844 checked.
 - **Gotcha:** the first seeded bids had the bot tie on 7, which carried a pot and left the match unclinched; use bids that can't tie.
 - **Not verified:** the button against the Expert in a real match, and real phones. The button is deliberately quiet (underlined text); make it louder if people miss it.
+
+### 5.4 Start from the first screen on phones (2026-12-15)
+- **What changed:** the hero gets a "Choose your rival" link (`.primary-button.hero-rival`, `href="#rival"`) under the lede, and the picker section has `id="rival"` (`web/src/App.tsx`, `web/src/styles.css`). It's shown at every size, because the link does the same job on desktop.
+- **Screenshots:** 390×844 shows the link at y ≈ 478 px, above the fold, with the phone's text wrapping the "Learn the game" link onto its own line. 1366×860 shows the two side by side. Both were checked by eye after a spacing fix (the first version touched "Learn the game").
+- **Tests:** a new e2e test in `flows.spec.ts`, "the first screen links to the rival picker", checks the link is in the viewport, clicks it, and checks the picker heading is in view. Web: lint, 92 unit tests, the build, and 26 e2e (chromium and mobile-chromium) pass. Python untouched.
+- **Gotcha:** `.primary-button span` (margin 18 px) also applies to the link's arrow, so the link needs no extra span rule.
+- **Not verified:** real phones and Safari. The plan's done-when is a screenshot, and this was checked in headless Chromium only.
 
 ## Working notes for future sessions
 

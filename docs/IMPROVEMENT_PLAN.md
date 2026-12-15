@@ -125,7 +125,8 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - ✅ Personas Pip (Beginner, "Throws away high cards"), Juno (Casual, "Half sloppy, half sharp"), Mara (Skilled, "Mirrors the prize, precisely") and Sable (Expert, "Reads you and punishes it"), each with a crest and accent colour. They show on the picker cards, the in-game header and table label, and the results screen (`web/src/game/personas.ts`, `components/Crest.tsx`).
 - [x] **5.5 [S]** **Skip rounds that can't change the result.** Once someone has clinched (46 or more points), the remaining rounds are busywork: in a review match against Expert the bot clinched in round 8, leaving five rounds to click through. When the result is decided, offer "Finish now". It plays your remaining cards automatically (lowest first) without the reveal animations, then shows the results. The recorded winner doesn't change. *Done when:* an e2e test clinches early, uses "Finish now", and the record shows the same winner.
   - ✅ A "Finish now · N rounds left" button appears under the bid button once the match is clinched (not during a reveal, and only with two or more cards left). It plays your cards lowest first against the bot's normal engine with no reveals, records the match and opens the results (`finishNow` in `web/src/App.tsx`; `e2e/flows.spec.ts`).
-- [ ] **5.4 [S]** **Start a match from the first screen on phones.** At 390×844 the hero fills the whole first screen, so the tier picker and the Play button sit below the fold, and a new player sees no way to start. Add a "Choose your rival" button in the hero that scrolls to the picker, or move the picker up on phones. *Done when:* a 390×844 screenshot of the home page shows a way to start a match without scrolling.
+- [x] **5.4 [S]** **Start a match from the first screen on phones.** At 390×844 the hero fills the whole first screen, so the tier picker and the Play button sit below the fold, and a new player sees no way to start. Add a "Choose your rival" button in the hero that scrolls to the picker, or move the picker up on phones. *Done when:* a 390×844 screenshot of the home page shows a way to start a match without scrolling.
+  - ✅ A red "Choose your rival" button sits under the hero's lede, above "Learn the game". It links to the picker (`#rival`). At 390×844 it's at y ≈ 478 px, in the first screen; at 1366×860 it sits beside "Learn the game". The e2e test `the first screen links to the rival picker` covers both projects.
 - [ ] **5.1 [M]** First run: replace the auto-popup with a **guided first match** against Beginner, with inline coach tips for the first 3 rounds. Keep "How to play" available any time.
 - [ ] **5.2 [M]** Results page:
   - a score-over-rounds chart;
@@ -198,7 +199,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 ## 5. Execution order and models
 
-**Done:** 0.1–0.4, 1.1–1.6, 1.8, 2.0–2.6, all of Phase 3, and 4.2–4.5. See `docs/PROGRESS.md` for the log.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.4 and 5.5. See `docs/PROGRESS.md` for the log.
 
 The open tasks in §3 are already in this order; `/next` and Control Center take the first unchecked one. Exception: while a long training run is going in the background, take the next task that doesn't need the CPU (a UI task) instead.
 

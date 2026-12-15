@@ -664,6 +664,7 @@ export function App() {
           <p className="eyebrow"><span /> Game of Pure Strategy</p>
           <h1>Thirteen cards.<br /><em>Nothing</em> left to chance.</h1>
           <p className="hero-lede">Read the prize. Read the opponent. Outbid a rival that learned the game by playing itself.</p>
+          <a className="primary-button hero-rival" href="#rival">Choose your rival <span>↓</span></a>
           <button className="text-button" type="button" onClick={() => setShowTutorial(true)}>Learn the game <span>↗</span></button>
         </div>
         <div className="hero-table" aria-hidden="true">
@@ -676,7 +677,7 @@ export function App() {
         </div>
       </section>
 
-      <section className="difficulty-section" aria-labelledby="difficulty-title">
+      <section className="difficulty-section" id="rival" aria-labelledby="difficulty-title">
         <div className="section-heading">
           <div><p className="eyebrow">Choose your rival</p><h2 id="difficulty-title">How sharp should the table be?</h2></div>
           <p>Each level plays its own style, and each one beats the level below it in head-to-head testing.</p>

@@ -18,6 +18,17 @@ async function waitForNextRound(page: Page, round: number) {
   await expect(page.locator('.round-marker strong')).toHaveText(String(round).padStart(2, '0'))
 }
 
+test('the first screen links to the rival picker', async ({ page }) => {
+  await page.goto('/')
+  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  if (await closeTutorial.isVisible()) await closeTutorial.click()
+
+  const link = page.getByRole('link', { name: 'Choose your rival' })
+  await expect(link).toBeInViewport()
+  await link.click()
+  await expect(page.getByRole('heading', { name: 'How sharp should the table be?' })).toBeInViewport({ timeout: 5000 })
+})
+
 test('plays from the keyboard and by tapping the selected card again', async ({ page }) => {
   await enterBeginnerTable(page)
 
