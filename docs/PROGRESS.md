@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-15)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the rest of Phase 6 (new features): 6.9 Achievements is next in the suggested order, but the user picks.
+- **Next:** the rest of Phase 6 (new features). 6.10 (achievement unlocks on the results page) is the follow-up from 6.9; the user picks the rest.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
 - **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3 and 6.2 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,14 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.9 Achievements (2026-12-15)
+- **What it does:** the home record gets an "Achievements · n of 12" list under the rating card. Each row shows the title, what it takes, and either "Earned <date>" or "Locked". The status is written out, so it doesn't rely on colour. A note says the round-level badges only count matches from this version on.
+- **Badges (`game/achievements.ts`):** First win; Beat Pip, Juno, Mara and Sable (a win against each tier); Beat every rival; Clean sheet (a win with no tied round); Final pot (won the last round, win or lose); Big pot (a single pot of 20 or more, `BIG_POT`); On a roll (5 wins in a row, `WIN_STREAK_GOAL`); Daily habit (7 days in a row, `DAILY_STREAK_GOAL`); Regular (10 matches, `REGULAR_GOAL`).
+- **Storage:** `MatchSummary` gains three optional fields, `ties`, `biggestPot` and `tookFinalPot`, set in `summarize()`. `PlayerData` gains an optional `achievements` list of `{ id, earnedAt }`, so the schema stays v1. Missing fields fall back to empty. On every match or daily save, `withAchievements()` adds newly earned badges with the save time as their date. An unlock is never removed, so a badge survives its match dropping out of the 100-match history. Older matches have no round fields, so they can't earn Clean sheet, Final pot or Big pot. That is why the note is there.
+- **Tests:** `achievements.test.ts` (each rule's threshold, the sweep, round fields missing on old matches, unlocks keeping their first date, the stored unlock surviving a dropped match, validation) and two `storage.test.ts` cases (unlocks saved with the match's date and reloaded; saves without the field, and invalid or repeated unlocks dropped). Lint, 154 unit tests, build and 52 e2e (chromium and mobile-chromium) pass. Screenshots of the list at 1366×860 and 390×844 checked. The phone layout is one column.
+- **Not verified:** real phones and Safari. The screenshots used seeded local data, not a played-out match, so the "Earned <date>" values for round-level badges come from the seed, not from play.
+- **Follow-up:** 6.10 adds a results-page callout for the badges a finished match earned. It needs care, because a before/after diff would also flag old badges that get backfilled on the first save.
 
 ### 6.2 Your rating (2026-12-15)
 - **What it does:** the home record starts with a "Your rating" card: an Elo number, "You play at about Skilled level", a ladder with Pip, Juno, Mara and Sable marked and the 80% range shaded, and a note on the range. Under 3 matches it says how many more are needed.

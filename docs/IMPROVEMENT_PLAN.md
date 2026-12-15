@@ -150,7 +150,9 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
   - ✅ Done when (the line has none, so these are my choices): the home screen has a Daily Deal card; the deal is a hash of the player's local date (`game/daily.ts`), so it is the same on every device; one try per day against Sable (Expert); a streak of days played; a 13-square emoji grid with a copy button on the results page and the home card. A forfeit after a bid counts as played. Stored in `PlayerData.daily` (optional, so schema stays v1) and a `daily` tag on the saved match.
 - [x] **6.2 [M] Your rating.** Estimate a player Elo from results against calibrated tiers ("You play at about Skilled level").
   - ✅ Done when (the line has none, so these are my choices): the home record shows an estimated Elo, "You play at about <tier> level", an 80% range and a ladder marking Pip, Juno, Mara and Sable, from the latest 50 matches, after at least 3. Tier Elos come from `league-tiers-v2` (Bradley–Terry: 91 / 279 / 461 / 672). `game/rating.ts`, `components/RatingCard.tsx`; no storage change.
-- [ ] **6.9 [S] Achievements** (beat each tier, win without ties, win the final pot, etc.).
+- [x] **6.9 [S] Achievements** (beat each tier, win without ties, win the final pot, etc.).
+  - ✅ Done when (the line has none, so these are my choices): 12 achievements in the record section, earned or locked, with the date earned: First win, Beat Pip / Juno / Mara / Sable, Beat every rival, Clean sheet (a win with no tied round), Final pot (won the last round), Big pot (a pot of 20 or more), On a roll (5 wins in a row), Daily habit (7 Daily Deals in a row), Regular (10 matches). `game/achievements.ts`, `components/AchievementList.tsx`; optional fields on the match summary (`ties`, `biggestPot`, `tookFinalPot`) and an optional `achievements` list in `PlayerData` (schema stays v1). Unlocks are kept even when their match falls off the 100-match history.
+- [ ] **6.10 [S] Achievement unlocks on the results page.** Show the achievements a finished match just earned, next to the results card.
 - [ ] **6.6 [M] Watch mode.** Bot vs bot with commentary, to learn by watching Expert play.
 - [ ] **6.5 [L] Adaptive opponent** (see 2.3): track your bid-vs-prize tendencies across matches (locally) and best-respond.
 - [ ] **6.7 [L] Variants.** Quick game (7 or 9 cards; needs deck size in the observation or per-size models), "ties discard" rule, and open-hand mode.
@@ -230,3 +232,4 @@ The open tasks in §3 are already in this order; `/next` and Control Center take
 | 13 | **5.2** Results page | M | `sonnet` | UI, a chart, a recap |
 | 14 | **5.3** Stats by tier | S | `haiku` | Derived numbers from stored matches |
 | 15 | **6.x** Phase 6: ask the user first. Suggested order and models: 6.4 `haiku`, 6.8 `sonnet`, 6.1 `opus`, 6.3 `sonnet`, 6.2 `sonnet`, 6.9 `haiku`, 6.6 `sonnet`, 6.5 `opus`, 6.7 `opus` | | | 6.1, 6.5 and 6.7 reuse the search or need new training |
+| 16 | **6.10** Achievement unlocks on the results page | S | `haiku` | A small list on the results card, from the match's new unlocks |

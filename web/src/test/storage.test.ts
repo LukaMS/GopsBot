@@ -105,6 +105,31 @@ describe('match in progress', () => {
   })
 })
 
+describe('achievement records', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('saves unlocks with the date of the match that earned them, and keeps them on reload', () => {
+    let state = startMatch(4)
+    for (let rank = 1; rank <= 13; rank += 1) state = applyBidPair(state, rank as Rank, rank as Rank)
+    const data = recordMatch({ ...state, winner: 'human' }, 'casual', 'v')
+    const playedAt = data.matches[0].playedAt
+    expect(data.matches[0]).toMatchObject({ ties: 13, biggestPot: 0, tookFinalPot: false })
+    expect(data.achievements).toEqual([{ id: 'first-win', earnedAt: playedAt }, { id: 'beat-casual', earnedAt: playedAt }])
+    expect(loadPlayerData().achievements).toEqual(data.achievements)
+  })
+
+  it('treats saves from before achievements as having none, and drops invalid or repeated unlocks', () => {
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, matches: [] }))
+    expect(loadPlayerData().achievements).toEqual([])
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({
+      schemaVersion: 1,
+      matches: [],
+      achievements: [{ id: 'first-win', earnedAt: 'a' }, { id: 'first-win', earnedAt: 'b' }, { id: 'made-up', earnedAt: 'c' }, 'x'],
+    }))
+    expect(loadPlayerData().achievements).toEqual([{ id: 'first-win', earnedAt: 'a' }])
+  })
+})
+
 describe('keyboard ranks', () => {
   it('maps card keys and ignores others', () => {
     expect(['a', 'A', '1', '7', '0', 't', 'T', 'j', 'Q', 'k'].map(rankFromKey)).toEqual([1, 1, 1, 7, 10, 10, 10, 11, 12, 13])

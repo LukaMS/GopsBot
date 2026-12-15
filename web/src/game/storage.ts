@@ -1,4 +1,5 @@
-import { isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
+import { unlockAchievements, isAchievementUnlock, type AchievementUnlock } from './achievements'
+import { dailyKey, isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
 import { applyBidPair, startMatch, type CardLabelStyle, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
 
 const STORAGE_KEY = 'gops.player-data.v1'
@@ -16,6 +17,12 @@ export interface MatchSummary {
   readonly result: MatchWinner
   /** The player abandoned the match; it counts as a loss. */
   readonly forfeit?: boolean
+  /** Tied rounds in the match. Matches saved before plan 6.9 don't have the round fields. */
+  readonly ties?: number
+  /** The largest pot the player won in the match. */
+  readonly biggestPot?: number
+  /** The player won the last round's pot. */
+  readonly tookFinalPot?: boolean
 }
 
 export type RevealSpeed = 'relaxed' | 'normal' | 'fast'
@@ -43,6 +50,8 @@ export interface PlayerData {
   readonly matches: readonly MatchSummary[]
   /** Finished daily deals, newest first (plan 6.3). Older saves have none. */
   readonly daily: readonly DailyResult[]
+  /** Achievements earned so far, with the date each was first earned (plan 6.9). Older saves have none. */
+  readonly achievements: readonly AchievementUnlock[]
 }
 
 export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false }
@@ -55,6 +64,7 @@ const defaults: PlayerData = {
   settings: DEFAULT_SETTINGS,
   matches: [],
   daily: [],
+  achievements: [],
 }
 
 function isDifficulty(value: unknown): value is Difficulty {
@@ -101,6 +111,7 @@ export function loadPlayerData(): PlayerData {
       // A malformed entry (another build, or edited storage) is dropped rather than crashing the record.
       matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES) : [],
       daily: Array.isArray(parsed.daily) ? parsed.daily.filter(isDailyResult).reduce<readonly DailyResult[]>((all, item) => withDailyResult(all, item), []) : [],
+      achievements: Array.isArray(parsed.achievements) ? parsed.achievements.filter(isAchievementUnlock).filter((unlock, index, all) => all.findIndex((item) => item.id === unlock.id) === index) : [],
     }
   } catch {
     return defaults
@@ -136,22 +147,30 @@ export function markCoachSeen(): PlayerData {
   return data
 }
 
+/** Adds any newly earned achievements to the saved unlocks, dated `now` (plan 6.9). */
+function withAchievements(data: PlayerData, now: Date): PlayerData {
+  const input = { matches: data.matches, daily: data.daily, today: dailyKey(now) }
+  return { ...data, achievements: unlockAchievements(data.achievements, input, now.toISOString()) }
+}
+
 /** Keep a daily deal's result. The first result of a date stands. */
 export function recordDaily(result: DailyResult): PlayerData {
   const current = loadPlayerData()
-  const data = { ...current, daily: withDailyResult(current.daily, result) }
+  const data = withAchievements({ ...current, daily: withDailyResult(current.daily, result) }, new Date())
   savePlayerData(data)
   return data
 }
 
 function appendSummary(summary: MatchSummary): PlayerData {
   const current = loadPlayerData()
-  const data = { ...current, matches: [summary, ...current.matches].slice(0, MAX_MATCHES) }
+  const data = withAchievements({ ...current, matches: [summary, ...current.matches].slice(0, MAX_MATCHES) }, new Date(summary.playedAt))
   savePlayerData(data)
   return data
 }
 
 function summarize(state: MatchState, difficulty: Difficulty, modelVersion: string, result: MatchWinner, forfeit: boolean): MatchSummary {
+  const lastRound = state.history[state.history.length - 1]
+  const wonPots = state.history.filter((round) => round.winner === 'human').map((round) => round.awarded)
   return {
     id: `${Date.now()}-${state.seed}`,
     playedAt: new Date().toISOString(),
@@ -161,6 +180,10 @@ function summarize(state: MatchState, difficulty: Difficulty, modelVersion: stri
     botScore: state.botScore,
     result,
     ...(forfeit ? { forfeit: true } : {}),
+    ties: state.history.filter((round) => round.winner === 'tie').length,
+    biggestPot: wonPots.length > 0 ? Math.max(...wonPots) : 0,
+    // A forfeit never reaches the last round, so it can't take the final pot.
+    tookFinalPot: state.phase === 'complete' && lastRound?.winner === 'human',
   }
 }
 
