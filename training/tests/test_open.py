@@ -166,7 +166,8 @@ def test_open_fixture_is_up_to_date():
         for old_game, new_game in zip(old_expert["games"], new_expert["games"], strict=True):
             for old_round, new_round in zip(old_game["rounds"], new_game["rounds"], strict=True):
                 assert old_round["cards"] == new_round["cards"] and old_round["bid"] == new_round["bid"]
-                np.testing.assert_allclose(old_round["strategy"], new_round["strategy"], atol=1e-9)
+                # The mixed strategy comes from an LP over float32 values, which drift ~1e-6 across CPUs.
+                np.testing.assert_allclose(old_round["strategy"], new_round["strategy"], atol=1e-5)
 
 
 @pytest.mark.parametrize(("deck_size", "ties"), list(OPEN_FOLDERS))

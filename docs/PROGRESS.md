@@ -9,7 +9,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
 - **Next:** no open tasks in §3 remain; check the plan for new ones.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.7 (all three slices), 6.10, 6.11, 6.12 and 6.13 commits are local until the user asks for a push.
+- **Pushed:** every commit is on `origin/main` and live. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,11 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### Wrap-up: README, push, and two CPU-dependent float checks (2026-12-16, not a plan task)
+
+- **README** now describes the finished app (five rivals, variants, daily deal, coach, watch mode), links the live site and lists every npm script; the root `package.json` gained `preview`.
+- **CI failure on the push of 6.4–6.13:** three training tests passed here but failed on the Linux runner. `test_a_position_gets_the_same_values_however_the_batch_is_split` (passed CI once before) saw 1.5e-8 differences: some CPUs' float32 kernels round by batch shape despite the padding, so it now allows `atol=1e-6`. `test_open_fixture_is_up_to_date` compared LP mixed strategies at `atol=1e-9` and saw 1.4e-6 drift; it now uses 1e-5 (the other variant fixtures use 1e-6). Cards and bids are still compared exactly.
 
 ### 6.13 Load variant models on demand (2026-12-16)
 - **Change:** `web/vite-plugin-offline.ts`. `SKIP` now matches `models/<folder>/…`, so the precache keeps only the standard 13-card tiers (`models/*.json|gmlp` and `manifest.json`). In the worker, a fetch of a variant file is cache-first, stored on a network success; the fetch of a variant `manifest.json` also fetches every file the manifest lists (`cacheFolder`, kept alive with `event.waitUntil`), so a folder is complete after one visit. The cache name is a hash of the precache, so a new build drops the old runtime copies and they reload on demand.

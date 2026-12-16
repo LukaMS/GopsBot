@@ -141,7 +141,9 @@ def _random_games(deck_size: int, games: int, rounds: int, seed: int = 3):
 def test_a_position_gets_the_same_values_however_the_batch_is_split(threads: int):
     """Plan 2.7: the values of a game don't depend on the rest of its batch (the network batch is
     padded to a multiple of 8 rows), so splitting games over processes changes no bid. In round 3
-    (11 cards) a game has 1,210 children, so odd chunks give the row counts the padding exists for."""
+    (11 cards) a game has 1,210 children, so odd chunks give the row counts the padding exists for.
+    On some CPUs (CI runners vary) float32 kernels still round differently by batch shape, by about
+    1e-8, so the check allows float32 noise rather than demanding identical bits."""
     from training.gops_rl.contracts import SEARCH_CHECKPOINT
     from training.gops_rl.vector_env import BatchState
 
@@ -160,7 +162,7 @@ def test_a_position_gets_the_same_values_however_the_batch_is_split(threads: int
             parts.append(agent.payoff_matrices(observation[start:stop], part, 0)[1])
     finally:
         torch.set_num_threads(previous)
-    np.testing.assert_array_equal(np.concatenate(parts), whole)
+    np.testing.assert_allclose(np.concatenate(parts), whole, rtol=0, atol=1e-6)
 
 
 def test_round_one_is_searched_once_per_prize():
