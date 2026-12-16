@@ -72,6 +72,24 @@ def test_persona_validation_and_file_round_trip(tmp_path):
         read_persona(tmp_path / "bad.json")
 
 
+def test_persona_offset_shifts_the_aim_and_is_optional_in_files(tmp_path):
+    environment = _positions()
+    state, mask = environment.view(), environment.legal_mask(0)
+    # Aiming at prize + carry + 0.7 is the same as aiming at (prize + 0.7) + carry without an offset.
+    shifted = persona_probabilities(Persona(0.8, 0.5, 0.1, 2, offset=0.7), mask, state.current_prize, state.carried_pot)
+    moved = persona_probabilities(Persona(0.8, 0.5, 0.1, 2), mask, state.current_prize + 0.7, state.carried_pot)
+    np.testing.assert_allclose(shifted, moved, atol=1e-12)
+    assert not np.allclose(shifted, persona_probabilities(Persona(0.8, 0.5, 0.1, 2), mask, state.current_prize, state.carried_pot))
+    # Without an offset a file keeps its pre-6.12 bytes; with one it round-trips.
+    assert "offset" not in Persona(2.0).to_json()
+    assert Persona.from_json({"noise": 2.0, "carryWeight": 0.5, "waste": 0.1, "wasteCards": 2}).offset == 0
+    persona = Persona(0.4, 0.5, 0.0, 2, offset=0.45)
+    write_persona(persona, tmp_path / "offset.json")
+    assert read_persona(tmp_path / "offset.json") == persona
+    with pytest.raises(ValueError):
+        Persona(offset=float("nan"))
+
+
 def test_policy_tier_mixes_temperature_and_persona():
     torch.manual_seed(0)
     weights = decode_gmlp(encode_gmlp(ActorCritic(16, 60, "tanh", 2)))

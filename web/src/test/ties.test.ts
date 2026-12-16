@@ -8,6 +8,7 @@ import { createEngine } from '../bot/engines'
 import { ExpertEngine } from '../bot/exploit'
 import { parseMlp } from '../bot/mlp'
 import { modelTies, positionFromObservation } from '../bot/search'
+import { parsePersonaFile, personaDistribution, playDistribution } from '../bot/tiers'
 import type { ModelManifest } from '../bot/types'
 import { challengeUrl, parseChallenge } from '../game/challenge'
 import { applyBidPair, shuffledPrizes, startMatch, type DeckSize, type MatchState, type Rank } from '../game/engine'
@@ -195,6 +196,39 @@ describe('ties discard: shipped tiers', () => {
       if (entry.deckSize > 7) expect(sources.has('network')).toBe(true)
     }
   }, 60000)
+
+  it('plays the recalibrated discard ladders (plan 6.12) as Python does, offsets included', () => {
+    expect(fixture.tiers.map((entry) => entry.deckSize)).toEqual([13, 9, 7])
+    let difference = 0
+    let offsets = 0
+    for (const entry of fixture.tiers) {
+      const distributions = Object.entries(entry.files).map(([tier, { file, sha256 }]) => {
+        const bytes = readFileSync(resolve(models, file))
+        expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha256)
+        expect(createEngine(toArrayBuffer(bytes), undefined, entry.deckSize, 'discard').kind).toBe(file.endsWith('.json') ? 'persona' : 'policy')
+        if (file.endsWith('.json')) {
+          const persona = parsePersonaFile(bytes.toString('utf-8'))
+          if (persona.offset) offsets += 1
+          return [tier, (position: (typeof entry.positions)[number]) => personaDistribution(persona, position.cards, position.prize, position.carried)] as const
+        }
+        const model = parseMlp(toArrayBuffer(bytes))
+        if (model.header.play?.persona?.offset) offsets += 1
+        return [tier, (position: (typeof entry.positions)[number]) => playDistribution(model.header.play, model.forward(position.observation).logits, position.cards as Rank[], position.prize, position.carried)] as const
+      })
+      expect(entry.positions).toHaveLength(4 * entry.deckSize)
+      for (const position of entry.positions) {
+        for (const [tier, distribution] of distributions) {
+          const expected = position[tier as 'beginner' | 'casual' | 'skilled']
+          const actual = distribution(position)
+          expect(actual).toHaveLength(expected.length)
+          for (let i = 0; i < expected.length; i += 1) difference = Math.max(difference, Math.abs(actual[i] - expected[i]))
+        }
+      }
+    }
+    expect(difference).toBeLessThan(fixture.distributionTolerance)
+    // Skilled bids over the prize at every length, and so does the quick lengths' Casual (the 13-card one only wastes less).
+    expect(offsets).toBe(5)
+  })
 })
 
 describe('ties discard: links and storage', () => {

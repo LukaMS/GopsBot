@@ -3,9 +3,10 @@
  * `persona_probabilities` in `training/gops_rl/tiers.py`, checked against them by
  * `contracts/fixtures/tier-parity.json`.
  *
- * - A **persona** (Beginner) aims at `prize + carryWeight x carried pot` with Gaussian noise, plays
+ * - A **persona** (Beginner) aims at `prize + carryWeight x carried pot + offset` with Gaussian noise, plays
  *   the legal card nearest the aim, and with probability `waste` throws away one of its
- *   `wasteCards` highest cards instead.
+ *   `wasteCards` highest cards instead. The offset (plan 6.12, 0 when absent) lets the ties-discard
+ *   ladders bid a little over the prize.
  * - A **policy tier** (Casual, Skilled) samples a policy network at a temperature, optionally mixed
  *   with a persona: `(1 - personaWeight) softmax(logits / T) + personaWeight persona`.
  */
@@ -50,8 +51,8 @@ export function normalCdf(x: number): number {
 }
 
 export function validatePersona(persona: Persona): Persona {
-  const { noise, carryWeight, waste, wasteCards } = persona
-  if (!(noise > 0) || !Number.isFinite(carryWeight) || !(waste >= 0 && waste <= 1) || !Number.isInteger(wasteCards) || wasteCards < 1 || wasteCards > 13) {
+  const { noise, carryWeight, waste, wasteCards, offset = 0 } = persona
+  if (!(noise > 0) || !Number.isFinite(carryWeight) || !Number.isFinite(offset) || !(waste >= 0 && waste <= 1) || !Number.isInteger(wasteCards) || wasteCards < 1 || wasteCards > 13) {
     throw new Error('The persona settings are invalid.')
   }
   return persona
@@ -73,7 +74,7 @@ export function parsePersonaFile(text: string): Persona {
 export function personaDistribution(persona: Persona, cards: readonly number[], prize: number, carried: number): Float64Array {
   const count = cards.length
   const result = new Float64Array(count)
-  const aim = prize + persona.carryWeight * carried
+  const aim = prize + persona.carryWeight * carried + (persona.offset ?? 0)
   let lower = 0
   for (let i = 0; i < count; i += 1) {
     const upper = i + 1 < count ? normalCdf(((cards[i] + cards[i + 1]) / 2 - aim) / persona.noise) : 1

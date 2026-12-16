@@ -1,8 +1,8 @@
 {
-  "description": "Plan 6.7 ties discard, 9 cards: the lower tiers are tiers-quick9's personas; the Expert searches over a value net trained under the rule. League report in training/reports/league-quick9-discard/. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-quick9-discard.json --output web/public/models/quick9-discard",
+  "description": "Plan 6.7 ties discard, 9 cards: the lower tiers are personas; the Expert searches over a value net trained under the rule. League report in training/reports/league-quick9-discard/. Plan 6.12 recalibrated Casual and Skilled for the rule (a bid offset); see docs/PROGRESS.md. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-quick9-discard.json --output web/public/models/quick9-discard",
   "deckSize": 9,
   "ties": "discard",
-  "version": "q9d",
+  "version": "q9d2",
   "tiers": {
     "beginner": {
       "engine": "persona",
@@ -16,19 +16,21 @@
     "casual": {
       "engine": "persona",
       "persona": {
-        "noise": 2.0,
+        "noise": 1.7,
         "carryWeight": 0.5,
         "waste": 0.1,
-        "wasteCards": 2
+        "wasteCards": 2,
+        "offset": 0.3
       }
     },
     "skilled": {
       "engine": "persona",
       "persona": {
-        "noise": 0.25,
+        "noise": 0.4,
         "carryWeight": 0.5,
         "waste": 0.0,
-        "wasteCards": 2
+        "wasteCards": 2,
+        "offset": 0.45
       }
     },
     "expert": {

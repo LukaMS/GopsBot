@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16T18:00:51.130117+00:00",
+  "generatedAt": "2026-12-16T19:49:03.347692+00:00",
   "actionSize": 13,
   "deckSize": 9,
   "ties": "discard",
@@ -11,7 +11,7 @@
       "difficulty": "beginner",
       "label": "Beginner",
       "engine": "persona",
-      "file": "beginner-q9do.json",
+      "file": "beginner-q9do2.json",
       "observationSize": 60,
       "observationVersion": 2,
       "sha256": "0279be5e022aecd398d510867bfcba40fc4543e1566e41948fc6c2644e3fb85d",
@@ -31,17 +31,18 @@
       "difficulty": "casual",
       "label": "Casual",
       "engine": "persona",
-      "file": "casual-q9do.json",
+      "file": "casual-q9do2.json",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "43b8ef17bd1fcb67b3b3786b5429c70c93aa473295e667e438ca43e5f335b4d1",
+      "sha256": "d0c623f640c9231e9f58a9ec19b94c14803e544f9916140b8b8d828b50c98369",
       "modelVersion": "2.0.0-casual-deck9-discard-open",
       "trainingRun": "persona",
       "settings": {
-        "noise": 2.0,
+        "noise": 1.7,
         "carryWeight": 0.5,
         "waste": 0.1,
-        "wasteCards": 2
+        "wasteCards": 2,
+        "offset": 0.3
       },
       "metrics": {
         "parityMaxDifference": 0.0
@@ -51,17 +52,18 @@
       "difficulty": "skilled",
       "label": "Skilled",
       "engine": "persona",
-      "file": "skilled-q9do.json",
+      "file": "skilled-q9do2.json",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "5d007413ed90ecec5501c3bd92bd3d721f187db83cfdcf6c6c9eb69a6b85fec1",
+      "sha256": "353a21100633cf48c50e00c25645b60505c943da8ad86945944654178e4c3665",
       "modelVersion": "2.0.0-skilled-deck9-discard-open",
       "trainingRun": "persona",
       "settings": {
-        "noise": 0.25,
+        "noise": 0.4,
         "carryWeight": 0.5,
         "waste": 0.0,
-        "wasteCards": 2
+        "wasteCards": 2,
+        "offset": 0.45
       },
       "metrics": {
         "parityMaxDifference": 0.0
@@ -71,7 +73,7 @@
       "difficulty": "expert",
       "label": "Expert",
       "engine": "exploit",
-      "file": "expert-q9do.gmlp",
+      "file": "expert-q9do2.gmlp",
       "observationSize": 72,
       "observationVersion": 3,
       "sha256": "07cbbf5fa7e9aac411f7bda91bf75167ea4c58ce121ca44bb0635824fafab3aa",

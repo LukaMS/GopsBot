@@ -1,8 +1,8 @@
 {
-  "description": "Plan 6.7 open hand, 13 cards, ties discard: the prize order is dealt face up. The lower tiers are tiers-discard.json's (they don't read the order); the Expert searches over an open-hand (v3) value net that does. League report in training/reports/league-discard-open/. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-discard-open.json --output web/public/models/discard-open",
+  "description": "Plan 6.7 open hand, 13 cards, ties discard: the prize order is dealt face up. The lower tiers are tiers-discard.json's (they don't read the order); the Expert searches over an open-hand (v3) value net that does. League report in training/reports/league-discard-open/. Plan 6.12 recalibrated Casual and Skilled for the rule (a bid offset); see docs/PROGRESS.md. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-discard-open.json --output web/public/models/discard-open",
   "ties": "discard",
   "prizeOrder": "open",
-  "version": "v2do",
+  "version": "v2do2",
   "tiers": {
     "beginner": {
       "engine": "persona",
@@ -20,7 +20,7 @@
       "persona": {
         "noise": 3.0,
         "carryWeight": 0.5,
-        "waste": 0.3,
+        "waste": 0.2,
         "wasteCards": 3
       },
       "personaWeight": 0.6
@@ -28,12 +28,13 @@
     "skilled": {
       "engine": "policy",
       "checkpoint": "training/releases/ppo-deck13-baseline-u1050.pt",
-      "temperature": 1.0,
+      "temperature": 0.7,
       "persona": {
-        "noise": 0.4,
+        "noise": 0.5,
         "carryWeight": 0.5,
         "waste": 0.0,
-        "wasteCards": 3
+        "wasteCards": 3,
+        "offset": 1.0
       },
       "personaWeight": 0.6
     },

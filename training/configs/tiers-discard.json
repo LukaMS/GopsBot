@@ -1,7 +1,7 @@
 {
-  "description": "Plan 6.7 ties discard, 13 cards: the lower tiers are tiers-v2's (they play either rule); the Expert searches over a value net trained under the rule. League report in training/reports/league-discard/. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-discard.json --output web/public/models/discard",
+  "description": "Plan 6.7 ties discard, 13 cards: the lower tiers are tiers-v2's PPO policies; the Expert searches over a value net trained under the rule. League report in training/reports/league-discard/. Plan 6.12 recalibrated Casual and Skilled for the rule (a bid offset); see docs/PROGRESS.md. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-discard.json --output web/public/models/discard",
   "ties": "discard",
-  "version": "v2d",
+  "version": "v2d2",
   "tiers": {
     "beginner": {
       "engine": "persona",
@@ -19,7 +19,7 @@
       "persona": {
         "noise": 3.0,
         "carryWeight": 0.5,
-        "waste": 0.3,
+        "waste": 0.2,
         "wasteCards": 3
       },
       "personaWeight": 0.6
@@ -27,12 +27,13 @@
     "skilled": {
       "engine": "policy",
       "checkpoint": "training/releases/ppo-deck13-baseline-u1050.pt",
-      "temperature": 1.0,
+      "temperature": 0.7,
       "persona": {
-        "noise": 0.4,
+        "noise": 0.5,
         "carryWeight": 0.5,
         "waste": 0.0,
-        "wasteCards": 3
+        "wasteCards": 3,
+        "offset": 1.0
       },
       "personaWeight": 0.6
     },

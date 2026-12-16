@@ -134,6 +134,11 @@ describe('tier building blocks', () => {
     expect(wasteful[12]).toBeCloseTo(0.1 + 0.7 * plain[12], 12)
     expect(wasteful[9]).toBeCloseTo(0.7 * plain[9], 12)
     expect(() => parsePersonaFile('{"format":"gops-persona","formatVersion":1,"persona":{"noise":0,"carryWeight":0,"waste":0,"wasteCards":1}}')).toThrow(/invalid/)
+    // Plan 6.12: an offset shifts the aim, so aiming at 4 + 0.6 is aiming at 4.6 without one.
+    const shifted = personaDistribution({ noise: 1, carryWeight: 0.5, waste: 0.3, wasteCards: 3, offset: 0.6 }, cards, 4, 2)
+    const moved = personaDistribution({ noise: 1, carryWeight: 0.5, waste: 0.3, wasteCards: 3 }, cards, 4.6, 2)
+    shifted.forEach((p, i) => expect(p).toBeCloseTo(moved[i], 12))
+    expect(() => parsePersonaFile('{"format":"gops-persona","formatVersion":1,"persona":{"noise":1,"carryWeight":0,"waste":0,"wasteCards":1,"offset":"x"}}')).toThrow(/invalid/)
     expect(() => parsePersonaFile('not json')).toThrow(/not a GOPS model/)
   })
 

@@ -28,6 +28,7 @@ round-by-round strategies on both sides.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -47,15 +48,17 @@ PERSONA_FORMAT_VERSION = 1
 class Persona:
     """A noisy prize matcher that sometimes wastes a high card.
 
-    It aims at ``prize + carry_weight * carried pot`` plus Gaussian noise of sd ``noise`` and plays
-    the legal card nearest the aim. With probability ``waste`` it instead plays one of its
-    ``waste_cards`` highest cards, uniformly.
+    It aims at ``prize + carry_weight * carried pot + offset`` plus Gaussian noise of sd ``noise`` and
+    plays the legal card nearest the aim. With probability ``waste`` it instead plays one of its
+    ``waste_cards`` highest cards, uniformly. ``offset`` (plan 6.12) is written to the file only when
+    it isn't 0, so personas without one keep their bytes.
     """
 
     noise: float = 2.0
     carry_weight: float = 0.5
     waste: float = 0.15
     waste_cards: int = 3
+    offset: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.noise > 0:
@@ -64,13 +67,18 @@ class Persona:
             raise ValueError("persona waste must be in [0, 1]")
         if self.waste_cards < 1 or self.waste_cards > 13:
             raise ValueError("persona waste_cards must be in 1..13")
+        if not math.isfinite(self.offset):
+            raise ValueError("persona offset must be finite")
 
     def to_json(self) -> dict:
-        return {"noise": self.noise, "carryWeight": self.carry_weight, "waste": self.waste, "wasteCards": self.waste_cards}
+        data = {"noise": self.noise, "carryWeight": self.carry_weight, "waste": self.waste, "wasteCards": self.waste_cards}
+        if self.offset != 0:
+            data["offset"] = self.offset
+        return data
 
     @classmethod
     def from_json(cls, data: dict) -> "Persona":
-        return cls(float(data["noise"]), float(data["carryWeight"]), float(data["waste"]), int(data["wasteCards"]))
+        return cls(float(data["noise"]), float(data["carryWeight"]), float(data["waste"]), int(data["wasteCards"]), float(data.get("offset", 0.0)))
 
 
 def _normal_cdf(values: np.ndarray) -> np.ndarray:
@@ -87,7 +95,7 @@ def persona_probabilities(persona: Persona, legal_masks: np.ndarray, prize: np.n
     previous = np.concatenate([np.full((count, 1), -np.inf), below[:, :-1]], axis=1)
     above = np.minimum.accumulate(np.where(legal, values, np.inf)[:, ::-1], axis=1)[:, ::-1]
     following = np.concatenate([above[:, 1:], np.full((count, 1), np.inf)], axis=1)
-    aim = (np.asarray(prize, dtype=np.float64) + persona.carry_weight * np.asarray(carried, dtype=np.float64))[:, None]
+    aim = (np.asarray(prize, dtype=np.float64) + persona.carry_weight * np.asarray(carried, dtype=np.float64) + persona.offset)[:, None]
     with np.errstate(invalid="ignore"):
         lower = _normal_cdf(((values + previous) / 2 - aim) / persona.noise)
         upper = _normal_cdf(((values + following) / 2 - aim) / persona.noise)

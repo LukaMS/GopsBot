@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16T03:57:48.986704+00:00",
+  "generatedAt": "2026-12-16T19:19:36.315730+00:00",
   "actionSize": 13,
   "ties": "discard",
   "tierConfig": "training/configs/tiers-discard.json",
@@ -9,7 +9,7 @@
       "difficulty": "beginner",
       "label": "Beginner",
       "engine": "persona",
-      "file": "beginner-v2d.json",
+      "file": "beginner-v2d2.json",
       "observationSize": 60,
       "observationVersion": 2,
       "sha256": "151d4c601ac7c96eac367cfb5afc414739194f01d5e16fc8ee357342a61bed72",
@@ -29,10 +29,10 @@
       "difficulty": "casual",
       "label": "Casual",
       "engine": "policy",
-      "file": "casual-v2d.gmlp",
+      "file": "casual-v2d2.gmlp",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "d2f3da140ae482e7d1fefaf64acbc7b69e860c23fc0b2a112fa759cc6ed0727f",
+      "sha256": "29f8fdab49e8de1e9cd74c5181c3a2dc9110f015569c1138300755f05329643f",
       "modelVersion": "2.0.0-casual-discard",
       "trainingRun": "ppo-deck13-baseline-u1050",
       "settings": {
@@ -40,7 +40,7 @@
         "persona": {
           "noise": 3.0,
           "carryWeight": 0.5,
-          "waste": 0.3,
+          "waste": 0.2,
           "wasteCards": 3
         },
         "personaWeight": 0.6
@@ -53,19 +53,20 @@
       "difficulty": "skilled",
       "label": "Skilled",
       "engine": "policy",
-      "file": "skilled-v2d.gmlp",
+      "file": "skilled-v2d2.gmlp",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "f7762a43f4492284c45f6466272ba43b922c287caadd5d63874814c252cce9bc",
+      "sha256": "f5adfdf4173b5d536659deb3dbe8fc4022693c9ac2e82d611db50cc5feeff7ef",
       "modelVersion": "2.0.0-skilled-discard",
       "trainingRun": "ppo-deck13-baseline-u1050",
       "settings": {
-        "temperature": 1.0,
+        "temperature": 0.7,
         "persona": {
-          "noise": 0.4,
+          "noise": 0.5,
           "carryWeight": 0.5,
           "waste": 0.0,
-          "wasteCards": 3
+          "wasteCards": 3,
+          "offset": 1.0
         },
         "personaWeight": 0.6
       },
@@ -77,7 +78,7 @@
       "difficulty": "expert",
       "label": "Expert",
       "engine": "exploit",
-      "file": "expert-v2d.gmlp",
+      "file": "expert-v2d2.gmlp",
       "observationSize": 60,
       "observationVersion": 2,
       "sha256": "3c74d24961efa15e0e7e3c5d888d864c0a38a2ca6786ce46510775139ae0046d",

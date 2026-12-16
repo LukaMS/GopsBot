@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16T02:43:14.700754+00:00",
+  "generatedAt": "2026-12-16T19:19:50.652937+00:00",
   "actionSize": 13,
   "deckSize": 7,
   "ties": "discard",
@@ -10,7 +10,7 @@
       "difficulty": "beginner",
       "label": "Beginner",
       "engine": "persona",
-      "file": "beginner-q7d.json",
+      "file": "beginner-q7d2.json",
       "observationSize": 60,
       "observationVersion": 2,
       "sha256": "0279be5e022aecd398d510867bfcba40fc4543e1566e41948fc6c2644e3fb85d",
@@ -30,17 +30,18 @@
       "difficulty": "casual",
       "label": "Casual",
       "engine": "persona",
-      "file": "casual-q7d.json",
+      "file": "casual-q7d2.json",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "43b8ef17bd1fcb67b3b3786b5429c70c93aa473295e667e438ca43e5f335b4d1",
+      "sha256": "6c59e0123f1192b60c6a76bb41cfed525963186a1084758dcf41418273f7ca84",
       "modelVersion": "2.0.0-casual-deck7-discard",
       "trainingRun": "persona",
       "settings": {
-        "noise": 2.0,
+        "noise": 1.5,
         "carryWeight": 0.5,
-        "waste": 0.1,
-        "wasteCards": 2
+        "waste": 0.05,
+        "wasteCards": 2,
+        "offset": 0.5
       },
       "metrics": {
         "parityMaxDifference": 0.0
@@ -50,17 +51,18 @@
       "difficulty": "skilled",
       "label": "Skilled",
       "engine": "persona",
-      "file": "skilled-q7d.json",
+      "file": "skilled-q7d2.json",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "5d007413ed90ecec5501c3bd92bd3d721f187db83cfdcf6c6c9eb69a6b85fec1",
+      "sha256": "0f18b7a45ef21c7b5bd3e65b4282b9b5b33f2e55dc5a2803e55ff5741d5db0a9",
       "modelVersion": "2.0.0-skilled-deck7-discard",
       "trainingRun": "persona",
       "settings": {
-        "noise": 0.25,
+        "noise": 0.4,
         "carryWeight": 0.5,
         "waste": 0.0,
-        "wasteCards": 2
+        "wasteCards": 2,
+        "offset": 0.3
       },
       "metrics": {
         "parityMaxDifference": 0.0
@@ -70,7 +72,7 @@
       "difficulty": "expert",
       "label": "Expert",
       "engine": "exploit",
-      "file": "expert-q7d.gmlp",
+      "file": "expert-q7d2.gmlp",
       "observationSize": 60,
       "observationVersion": 2,
       "sha256": "4ca65892ca90ef85a55bf7a000500833c36bdf0f8894f2d3ba1b1ba3817abc7a",

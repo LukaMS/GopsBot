@@ -439,7 +439,9 @@ def ties_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
     - ``endgames``: exact endgame strategies under the rule (``ExactSolver(ties="discard")``) on
       positions reached by discard play;
     - ``experts``: for each length whose discard tiers are exported (``models/discard/``,
-      ``models/quick<N>-discard/``), the Expert's games under the rule, replayed round by round.
+      ``models/quick<N>-discard/``), the Expert's games under the rule, replayed round by round;
+    - ``tiers``: for the same folders, the Beginner, Casual and Skilled bid distributions on positions
+      reached under the rule (plan 6.12: their personas bid over the prize with an ``offset``).
     """
     from .agents import HEURISTICS
     from .environment import shuffled_prizes
@@ -517,9 +519,23 @@ def ties_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
             "games": [{"opponent": opponent, "rounds": rounds[game]} for game, opponent in enumerate(QUICK_EXPERT_OPPONENTS)],
         })
 
+    tiers = []
+    for deck_size, name in TIES_FOLDERS.items():
+        folder = models_dir / name
+        if not (folder / "manifest.json").exists():
+            continue
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        entries = {entry["difficulty"]: entry for entry in manifest["models"] if entry["difficulty"] in LOWER_TIERS}
+        agents = {tier: load_tier(folder / entry["file"], seed=31, name=tier) for tier, entry in entries.items()}
+        tiers.append({
+            "deckSize": deck_size,
+            "files": {tier: {"file": f"{name}/{entry['file']}", "sha256": _sha256(folder / entry["file"])} for tier, entry in entries.items()},
+            "positions": discard_tier_positions(agents, deck_size, 6120 + deck_size),
+        })
+
     return {
         "schemaVersion": 1,
-        "description": "The ties-discard rule (plan 6.7): seeded matches with every round's result and the bot's observations, exact endgames under the rule, and each discard Expert's games replayed round by round; the bot is seat 1 in the matches and seat 0 elsewhere.",
+        "description": "The ties-discard rule (plan 6.7): seeded matches with every round's result and the bot's observations, exact endgames under the rule, each discard Expert's games replayed round by round, and the lower tiers' bid distributions (plan 6.12); the bot is seat 1 in the matches and seat 0 elsewhere.",
         "valueTolerance": 1e-9,
         "endgameStrategyTolerance": 1e-6,
         "strategyTolerance": 1e-3,
@@ -527,7 +543,42 @@ def ties_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
         "matches": matches,
         "endgames": endgames,
         "experts": experts,
+        "distributionTolerance": 1e-6,
+        "tiers": tiers,
     }
+
+
+LOWER_TIERS = ("beginner", "casual", "skilled")
+
+
+def discard_tier_positions(agents: dict, deck_size: int, seed: int, games: int = 4) -> list[dict[str, Any]]:
+    """Every round of a few seeded discard games with random bids (about a third of them forced ties):
+    the position as the browser sees it (prize, legal cards, v2 observation) and each tier's bid
+    distribution there, from seat 0."""
+    random = np.random.default_rng(seed)
+    positions = []
+    for _ in range(games):
+        environment = VectorGOPSEnvironment(deck_size, "discard")
+        environment.reset(np.asarray([random.integers(1, 2**31)], dtype=np.uint64))
+        for _ in range(deck_size):
+            state = environment.view()
+            mask = environment.legal_mask(0)
+            case: dict[str, Any] = {
+                "round": int(state.round_number),
+                "prize": int(state.current_prize[0]),
+                "carried": int(state.carried_pot[0]),
+                "cards": (np.nonzero(mask[0])[0] + 1).tolist(),
+                "observation": [float(value) for value in environment.observe(0, 2)[0]],
+            }
+            for tier, agent in agents.items():
+                probabilities = agent.action_probabilities(environment.observe(0, agent.observation_version), mask, state, np.zeros(1, dtype=np.int64))
+                case[tier] = [float(probabilities[0, card - 1]) for card in case["cards"]]
+            positions.append(case)
+            own, rival = (np.nonzero(environment.hands[0, seat])[0] + 1 for seat in (0, 1))
+            bid = int(random.choice(own))
+            answer = bid if bid in rival and random.random() < 1 / 3 else int(random.choice(rival))
+            environment.step(np.asarray([bid]), np.asarray([answer]))
+    return positions
 
 
 # Echo's history in the adaptive fixture (plan 6.11): the player's style and the rival's, per match, oldest first.

@@ -1,9 +1,9 @@
 {
-  "description": "Plan 6.7 open hand, 7 cards, ties discard: the prize order is dealt face up. The lower tiers are tiers-quick7-discard.json's (they don't read the order); the Expert searches over an open-hand (v3) value net that does. League report in training/reports/league-quick7-discard-open/. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-quick7-discard-open.json --output web/public/models/quick7-discard-open",
+  "description": "Plan 6.7 open hand, 7 cards, ties discard: the prize order is dealt face up. The lower tiers are tiers-quick7-discard.json's (they don't read the order); the Expert searches over an open-hand (v3) value net that does. League report in training/reports/league-quick7-discard-open/. Plan 6.12 recalibrated Casual and Skilled for the rule (a bid offset); see docs/PROGRESS.md. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-quick7-discard-open.json --output web/public/models/quick7-discard-open",
   "deckSize": 7,
   "ties": "discard",
   "prizeOrder": "open",
-  "version": "q7do",
+  "version": "q7do2",
   "tiers": {
     "beginner": {
       "engine": "persona",
@@ -17,19 +17,21 @@
     "casual": {
       "engine": "persona",
       "persona": {
-        "noise": 2.0,
+        "noise": 1.5,
         "carryWeight": 0.5,
-        "waste": 0.1,
-        "wasteCards": 2
+        "waste": 0.05,
+        "wasteCards": 2,
+        "offset": 0.5
       }
     },
     "skilled": {
       "engine": "persona",
       "persona": {
-        "noise": 0.25,
+        "noise": 0.4,
         "carryWeight": 0.5,
         "waste": 0.0,
-        "wasteCards": 2
+        "wasteCards": 2,
+        "offset": 0.3
       }
     },
     "expert": {

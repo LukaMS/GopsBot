@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-16T16:17:52.346598+00:00",
+  "generatedAt": "2026-12-16T19:19:53.937212+00:00",
   "actionSize": 13,
   "deckSize": 7,
   "ties": "discard",
@@ -11,7 +11,7 @@
       "difficulty": "beginner",
       "label": "Beginner",
       "engine": "persona",
-      "file": "beginner-q7do.json",
+      "file": "beginner-q7do2.json",
       "observationSize": 60,
       "observationVersion": 2,
       "sha256": "0279be5e022aecd398d510867bfcba40fc4543e1566e41948fc6c2644e3fb85d",
@@ -31,17 +31,18 @@
       "difficulty": "casual",
       "label": "Casual",
       "engine": "persona",
-      "file": "casual-q7do.json",
+      "file": "casual-q7do2.json",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "43b8ef17bd1fcb67b3b3786b5429c70c93aa473295e667e438ca43e5f335b4d1",
+      "sha256": "6c59e0123f1192b60c6a76bb41cfed525963186a1084758dcf41418273f7ca84",
       "modelVersion": "2.0.0-casual-deck7-discard-open",
       "trainingRun": "persona",
       "settings": {
-        "noise": 2.0,
+        "noise": 1.5,
         "carryWeight": 0.5,
-        "waste": 0.1,
-        "wasteCards": 2
+        "waste": 0.05,
+        "wasteCards": 2,
+        "offset": 0.5
       },
       "metrics": {
         "parityMaxDifference": 0.0
@@ -51,17 +52,18 @@
       "difficulty": "skilled",
       "label": "Skilled",
       "engine": "persona",
-      "file": "skilled-q7do.json",
+      "file": "skilled-q7do2.json",
       "observationSize": 60,
       "observationVersion": 2,
-      "sha256": "5d007413ed90ecec5501c3bd92bd3d721f187db83cfdcf6c6c9eb69a6b85fec1",
+      "sha256": "0f18b7a45ef21c7b5bd3e65b4282b9b5b33f2e55dc5a2803e55ff5741d5db0a9",
       "modelVersion": "2.0.0-skilled-deck7-discard-open",
       "trainingRun": "persona",
       "settings": {
-        "noise": 0.25,
+        "noise": 0.4,
         "carryWeight": 0.5,
         "waste": 0.0,
-        "wasteCards": 2
+        "wasteCards": 2,
+        "offset": 0.3
       },
       "metrics": {
         "parityMaxDifference": 0.0
@@ -71,7 +73,7 @@
       "difficulty": "expert",
       "label": "Expert",
       "engine": "exploit",
-      "file": "expert-q7do.gmlp",
+      "file": "expert-q7do2.gmlp",
       "observationSize": 72,
       "observationVersion": 3,
       "sha256": "9190acb10fad0f14bf22e08d8d19344d226932dda4f9950c7b5e6532a1a07115",

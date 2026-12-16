@@ -172,6 +172,12 @@ def test_ties_fixture_is_up_to_date():
                 assert (old["bid"], old["rivalBid"]) == (new["bid"], new["rivalBid"])
                 np.testing.assert_allclose(old["strategy"], new["strategy"], atol=1e-6)
                 assert abs(old["budget"] - new["budget"]) < 1e-6
+    assert [(t["deckSize"], t["files"]) for t in expected["tiers"]] == [(t["deckSize"], t["files"]) for t in fresh["tiers"]]
+    for old_tiers, new_tiers in zip(expected["tiers"], fresh["tiers"], strict=True):
+        for old, new in zip(old_tiers["positions"], new_tiers["positions"], strict=True):
+            assert (old["prize"], old["cards"]) == (new["prize"], new["cards"])
+            for tier in ("beginner", "casual", "skilled"):
+                np.testing.assert_allclose(old[tier], new[tier], atol=1e-12)
 
 
 @pytest.mark.parametrize("deck_size", sorted(TIES_FOLDERS))
@@ -204,6 +210,28 @@ def test_shipped_discard_tiers_match_their_manifest_and_rule(deck_size):
         matrices[ties] = agent._payoff_matrices(observations, state, 0)[1]
     np.testing.assert_allclose(shipped, matrices["discard"], atol=1e-6)
     assert np.abs(shipped - matrices["carry"]).max() > 1e-3
+
+
+@pytest.mark.parametrize("deck_size", sorted(TIES_FOLDERS))
+def test_discard_ladders_bid_over_the_prize_and_the_open_ones_share_them(deck_size):
+    # Plan 6.12: Skilled under discard bids a little over the prize (a persona offset), and so does
+    # Casual on the quick lengths (the 13-card Casual only wastes less). The open-hand discard ladder
+    # reuses the same lower tiers.
+    folder = TIER_MODELS / TIES_FOLDERS[deck_size]
+    if not (folder / "manifest.json").exists():
+        pytest.skip(f"{folder.name} not exported")
+    models = {entry["difficulty"]: entry for entry in json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["models"]}
+    for tier in ("casual", "skilled"):
+        settings = models[tier]["settings"]
+        persona = settings.get("persona", settings)
+        assert persona.get("offset", 0) > 0 or (tier, deck_size) == ("casual", 13)
+    assert "offset" not in models["beginner"]["settings"]
+    open_folder = TIER_MODELS / f"{TIES_FOLDERS[deck_size]}-open"
+    if (open_folder / "manifest.json").exists():
+        opened = {entry["difficulty"]: entry for entry in json.loads((open_folder / "manifest.json").read_text(encoding="utf-8"))["models"]}
+        for tier in ("beginner", "casual", "skilled"):
+            assert opened[tier]["settings"] == models[tier]["settings"]
+            assert opened[tier]["trainingRun"] == models[tier]["trainingRun"]
 
 
 def test_export_refuses_a_checkpoint_trained_under_the_other_rule(tmp_path):

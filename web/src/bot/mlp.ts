@@ -67,7 +67,8 @@ export interface ExploitHeader {
 /** The `play` block of a policy model: sample at `temperature`, mixed with a persona (`tiers.ts`). */
 export interface PlayHeader {
   readonly temperature: number
-  readonly persona?: { readonly noise: number; readonly carryWeight: number; readonly waste: number; readonly wasteCards: number }
+  /** `offset` (plan 6.12) shifts the aim; a file without one aims at the prize. */
+  readonly persona?: { readonly noise: number; readonly carryWeight: number; readonly waste: number; readonly wasteCards: number; readonly offset?: number }
   readonly personaWeight?: number
 }
 
