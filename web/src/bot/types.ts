@@ -1,4 +1,4 @@
-import type { LadderTier, Rank, TieRule } from '../game/engine'
+import type { LadderTier, PrizeOrder, Rank, TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import type { PositionAnalysis } from './analysis'
 import type { SearchPosition } from './search'
@@ -28,6 +28,8 @@ export interface ModelManifest {
   readonly deckSize?: number
   /** The tie rule these tiers play (plan 6.7): `carry` when absent. */
   readonly ties?: TieRule
+  /** Whether these tiers play open-hand games, with the prize order face up (plan 6.7): `hidden` when absent. */
+  readonly prizeOrder?: PrizeOrder
   readonly models: readonly ModelEntry[]
 }
 
@@ -41,7 +43,7 @@ export type BotEngine = 'persona' | 'policy' | 'search' | 'exploit' | 'adaptive'
 export type EngineVariant = 'adaptive'
 
 export type WorkerRequest =
-  | { type: 'init'; requestId: number; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule }
+  | { type: 'init'; requestId: number; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule; prizeOrder?: PrizeOrder }
   | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
   | { type: 'analyze'; requestId: number; modelUrl: string; position: SearchPosition }
   | { type: 'learn'; requestId: number; modelUrl: string; bids: PlayerBid[] }

@@ -13,7 +13,7 @@ import { usePrefersReducedMotion, useTicker } from './components/motion'
 import { playSound, type SoundName } from './components/sound'
 import { PlayingCard } from './components/PlayingCard'
 import { SettingsDialog } from './components/SettingsDialog'
-import { BotHand, PrizeStrip } from './components/TableInfo'
+import { BotHand, PrizeQueue, PrizeStrip } from './components/TableInfo'
 import { Tutorial } from './components/Tutorial'
 import { WatchMode } from './components/WatchMode'
 import { WatchPicker } from './components/WatchPicker'
@@ -29,7 +29,7 @@ import { HabitsCard } from './components/HabitsCard'
 import { achievementStatus, type AchievementStatus } from './game/achievements'
 import { estimateRating } from './game/rating'
 import { recordStats } from './game/stats'
-import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, STANDARD_TIES, startMatch, totalPoints, type DeckSize, type Difficulty, type MatchState, type Rank, type RoundResult, type TieRule } from './game/engine'
+import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, STANDARD_ORDER, STANDARD_TIES, startMatch, totalPoints, type DeckSize, type Difficulty, type MatchState, type PrizeOrder, type Rank, type RoundResult, type TieRule } from './game/engine'
 import { rankFromKey } from './game/keys'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
 import {
@@ -49,6 +49,7 @@ import {
   saveMatchInProgress,
   savePreference,
   saveSettings,
+  savePrizeOrderPreference,
   saveTieRulePreference,
   type PlayerData,
   type RevealSpeed,
@@ -65,8 +66,8 @@ type Screen = 'home' | 'game' | 'results' | 'watch'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 /**
  * Which deal to play: a challenge or a rematch. Without a seed, the match is dealt at random. A deal
- * with a seed is a full standard game unless it names a quick game's `deckSize` or `tieRule`; one
- * without a seed takes the home screen's game length and tie rule unless it names them.
+ * with a seed is a full standard game unless it names a quick game's `deckSize`, a `tieRule` or a
+ * `prizeOrder`; one without a seed takes the home screen's choices unless it names them.
  */
 type Deal = {
   readonly seed?: number
@@ -75,6 +76,7 @@ type Deal = {
   readonly daily?: string
   readonly deckSize?: DeckSize
   readonly tieRule?: TieRule
+  readonly prizeOrder?: PrizeOrder
 }
 
 /** The game lengths on offer (plan 6.7): the full game and two quick ones, each with its own tiers. */
@@ -90,6 +92,12 @@ const TIE_CHOICES: readonly { readonly tieRule: TieRule; readonly name: string; 
   { tieRule: 'discard', name: 'Ties discard', detail: 'A tied prize is lost' },
 ]
 
+/** Whether the prize order is face up (plan 6.7, open hand). Open-hand games have their own Experts. */
+const ORDER_CHOICES: readonly { readonly prizeOrder: PrizeOrder; readonly name: string; readonly detail: string }[] = [
+  { prizeOrder: 'hidden', name: 'Hidden order', detail: 'Turned up one by one' },
+  { prizeOrder: 'open', name: 'Open hand', detail: 'All face up from the start' },
+]
+
 const ROUND_WORDS: Readonly<Record<DeckSize, string>> = { 13: 'thirteen', 9: 'nine', 7: 'seven' }
 
 function deckOf(state: MatchState): DeckSize {
@@ -97,13 +105,13 @@ function deckOf(state: MatchState): DeckSize {
 }
 
 /** Where a deal's tier files and manifest are served from. */
-function modelsBase(deckSize: DeckSize, tieRule: TieRule = STANDARD_TIES): string {
-  return `${import.meta.env.BASE_URL}${modelsFolder(deckSize, tieRule)}`
+function modelsBase(deckSize: DeckSize, tieRule: TieRule = STANDARD_TIES, prizeOrder: PrizeOrder = STANDARD_ORDER): string {
+  return `${import.meta.env.BASE_URL}${modelsFolder(deckSize, tieRule, prizeOrder)}`
 }
 
-/** The rule's note for headings: empty under the standard rule. */
-function tieNote(tieRule: TieRule | undefined): string {
-  return tieRule === 'discard' ? ' · ties discard' : ''
+/** The variants' note for headings: empty for the standard game. */
+function tieNote(tieRule: TieRule | undefined, prizeOrder?: PrizeOrder): string {
+  return `${prizeOrder === 'open' ? ' · open hand' : ''}${tieRule === 'discard' ? ' · ties discard' : ''}`
 }
 
 /**
@@ -192,6 +200,8 @@ export function App() {
   const [deckSize, setDeckSize] = useState<DeckSize>(initialData.preferredDifficulty === 'adaptive' ? FULL_DECK : initialData.preferredDeckSize)
   /** The tie rule picked on the home screen (plan 6.7); a challenge or a rematch keeps its own. */
   const [tieRule, setTieRule] = useState<TieRule>(initialData.preferredDifficulty === 'adaptive' ? STANDARD_TIES : initialData.preferredTieRule)
+  /** Whether the prize order is face up (plan 6.7, open hand); a challenge or a rematch keeps its own. */
+  const [prizeOrder, setPrizeOrder] = useState<PrizeOrder>(initialData.preferredDifficulty === 'adaptive' ? STANDARD_ORDER : initialData.preferredPrizeOrder)
   const [playerData, setPlayerData] = useState<PlayerData>(initialData)
   const [showTutorial, setShowTutorial] = useState(false)
   /** Watch mode (plan 6.6): who sits where. `run` changes for each new deal, which restarts the watched match. */
@@ -247,19 +257,20 @@ export function App() {
   }
 
   /**
-   * The coach reads positions with the Expert's search network for the deal's length and tie rule,
-   * loaded next to whichever tier is playing. A position's round and hand size give the deal's
-   * length; the rule is the match's.
+   * The coach reads positions with the Expert's search network for the deal's length, tie rule and
+   * prize order, loaded next to whichever tier is playing. A position's round and hand size give the
+   * deal's length; the rule and order are the match's.
    */
   async function coachAnalysis(position: SearchPosition): Promise<PositionAnalysis> {
     const length = position.round + position.own.length - 1
     const deck = isDeckSize(length) ? length : FULL_DECK
     const rule = match?.tieRule ?? STANDARD_TIES
-    const base = modelsBase(deck, rule)
+    const order = match?.prizeOrder ?? STANDARD_ORDER
+    const base = modelsBase(deck, rule, order)
     const manifest = await loadManifest(`${base}manifest.json`)
     const entry = manifest.models.find((item) => item.difficulty === 'expert')
     if (!entry || (entry.engine !== 'search' && entry.engine !== 'exploit')) throw new Error('The coach is not available with these models.')
-    return botRef.current.analyze(`${base}${entry.file}`, entry.sha256, position, { deckSize: deck, ties: rule })
+    return botRef.current.analyze(`${base}${entry.file}`, entry.sha256, position, { deckSize: deck, ties: rule, prizeOrder: order })
   }
 
   async function requestHint() {
@@ -288,17 +299,17 @@ export function App() {
   useEffect(() => {
     if (screen !== 'home') return
     let cancelled = false
-    const base = modelsBase(deckSize, tieRule)
+    const base = modelsBase(deckSize, tieRule, prizeOrder)
     void loadManifest(`${base}manifest.json`)
       .then((manifest) => {
         const model = modelFor(manifest, difficulty)
-        if (!cancelled && model) return botRef.current.preload(`${base}${model.entry.file}`, model.entry.sha256, model.variant, { deckSize, ties: tieRule })
+        if (!cancelled && model) return botRef.current.preload(`${base}${model.entry.file}`, model.entry.sha256, model.variant, { deckSize, ties: tieRule, prizeOrder })
       })
       .catch(() => undefined)
     return () => {
       cancelled = true
     }
-  }, [screen, difficulty, deckSize, tieRule])
+  }, [screen, difficulty, deckSize, tieRule, prizeOrder])
 
   useEffect(() => {
     if (screen !== 'home' || !scrollToPickerRef.current) return
@@ -401,12 +412,16 @@ export function App() {
   const full = useMemo(() => fullGames(playerData.matches), [playerData])
   const totals = useMemo(() => recordStats(full), [full])
   const quickTotals = useMemo(() => recordStats(playerData.matches.filter((item) => !isFullGame(item))), [playerData])
-  /** What the games outside the main record are: quick games, ties-discard games or both. */
+  /** What the games outside the main record are: quick games, ties-discard games, open-hand games, or a mix. */
   const variantLabel = useMemo(() => {
     const others = playerData.matches.filter((item) => !isFullGame(item))
-    const quick = others.some((item) => (item.deckSize ?? FULL_DECK) !== FULL_DECK)
-    const discard = others.some((item) => item.tieRule === 'discard')
-    return quick && discard ? 'Quick and ties-discard games' : discard ? 'Ties-discard games' : 'Quick games'
+    const kinds = [
+      others.some((item) => (item.deckSize ?? FULL_DECK) !== FULL_DECK) && 'quick',
+      others.some((item) => item.tieRule === 'discard') && 'ties-discard',
+      others.some((item) => item.prizeOrder === 'open') && 'open-hand',
+    ].filter((kind): kind is string => Boolean(kind))
+    const listed = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}` : kinds[0] ?? 'quick'
+    return `${listed.charAt(0).toUpperCase()}${listed.slice(1)} games`
   }, [playerData])
   const rating = useMemo(() => estimateRating(full), [full])
   const today = dailyKey()
@@ -441,6 +456,14 @@ export function App() {
     setError(null)
   }
 
+  /** Echo plays a hidden order only, so open hand moves an Echo selection to the Expert. */
+  function selectPrizeOrder(next: PrizeOrder) {
+    setPrizeOrder(next)
+    setPlayerData(savePrizeOrderPreference(next))
+    if (next !== STANDARD_ORDER && difficulty === 'adaptive') selectDifficulty('expert')
+    setError(null)
+  }
+
   /**
    * Load the bot and enter the table, either with a fresh deal or a saved match.
    * `forfeiting` is a saved match the player chose to give up; it is only recorded once the new
@@ -458,7 +481,12 @@ export function App() {
       : guided || replay?.daily
         ? STANDARD_TIES
         : replay?.tieRule ?? (replay?.seed !== undefined ? STANDARD_TIES : tieRule)
-    const base = modelsBase(deck, rule)
+    const order: PrizeOrder = resume
+      ? resume.state.prizeOrder ?? STANDARD_ORDER
+      : guided || replay?.daily
+        ? STANDARD_ORDER
+        : replay?.prizeOrder ?? (replay?.seed !== undefined ? STANDARD_ORDER : prizeOrder)
+    const base = modelsBase(deck, rule, order)
     setError(null)
     setLoadTarget(resume ? 'resume' : 'new')
     setLoadState('loading')
@@ -467,12 +495,12 @@ export function App() {
     try {
       const manifest = await loadManifest(`${base}manifest.json`)
       const model = modelFor(manifest, tier)
-      if (!model) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the ${deck === FULL_DECK ? '' : `${deck}-card `}${rule === 'discard' ? 'ties-discard ' : ''}model catalogue.`)
+      if (!model) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the ${deck === FULL_DECK ? '' : `${deck}-card `}${order === 'open' ? 'open-hand ' : ''}${rule === 'discard' ? 'ties-discard ' : ''}model catalogue.`)
       const { entry, variant } = model
       if (!isObservationVersion(entry.observationVersion) || entry.observationSize !== observationSize(entry.observationVersion)) {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
-      await bot.initialize(`${base}${entry.file}`, entry.sha256, variant, { deckSize: deck, ties: rule })
+      await bot.initialize(`${base}${entry.file}`, entry.sha256, variant, { deckSize: deck, ties: rule, prizeOrder: order })
       if (forfeiting) forfeitSavedMatch(forfeiting)
       // Echo starts every match from every full game saved so far, including a match just forfeited.
       if (variant === 'adaptive') await bot.learn(playerBids(fullGames(loadPlayerData().matches)))
@@ -486,7 +514,7 @@ export function App() {
       if (guided) setPlayerData(markCoachSeen())
       // "Try next tier" makes that tier the default. A challenge (which has a seed) only sets this session's rival.
       if (replay?.tier && replay.seed === undefined) setPlayerData(savePreference(tier))
-      setMatch(resume?.state ?? startMatch(replay?.seed ?? createSeed(), deck, rule))
+      setMatch(resume?.state ?? startMatch(replay?.seed ?? createSeed(), deck, rule, order))
       setResumable(null)
       setSelectedBid(null)
       setLastInferenceMs(null)
@@ -673,6 +701,10 @@ export function App() {
     const shownCarry = result ? result.potValue - result.prize : match.carriedPot
     const deck = match.deckSize
     const discard = match.tieRule === 'discard'
+    const open = match.prizeOrder === 'open'
+    const ruleChips = [open && 'Open hand', discard && 'Ties discard'].filter((chip): chip is string => Boolean(chip))
+    // Open hand: the prizes after the one on the table. While a round resolves the next prize isn't dealt yet, so it leads the queue.
+    const queue = result && match.currentPrize !== null ? [match.currentPrize, ...match.remainingPrizes] : match.remainingPrizes
     const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping, deck)
     const shownDiscarded = discardedPoints(shownHistory)
     const left = pointsInPlay(shownScores.humanScore, shownScores.botScore, deck, shownDiscarded)
@@ -694,10 +726,10 @@ export function App() {
     const handCount = match.remainingHumanBids.length
     const handRow = handCount > 7 ? Math.ceil(handCount / 2) : Math.max(1, handCount)
     return withLabels(
-      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} data-bot-engine={lastEngine ?? undefined} data-deck-size={deck} data-tie-rule={match.tieRule ?? STANDARD_TIES} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
+      <main className="game-shell" data-last-inference-ms={lastInferenceMs?.toFixed(3)} data-bot-engine={lastEngine ?? undefined} data-deck-size={deck} data-tie-rule={match.tieRule ?? STANDARD_TIES} data-prize-order={match.prizeOrder ?? STANDARD_ORDER} style={{ '--motion-scale': motionScale } as React.CSSProperties}>
         <header className="game-topbar">
           <button className="brand-button" type="button" onClick={() => returnHome()} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
-          <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ {deck}</span>{discard && <span className="rule-chip" title="A tied prize is lost: nobody scores it">Ties discard</span>}</div>
+          <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ {deck}</span>{ruleChips.length > 0 && <span className="rule-chip" title={[open && 'Every prize is face up from the start', discard && 'A tied prize is lost: nobody scores it'].filter(Boolean).join('. ')}>{ruleChips.map((chip) => <span key={chip} className="rule-part">{chip}</span>)}</span>}</div>
           <div className="game-actions">
             <span className={`difficulty-pill ${difficulty}`} role="img" aria-label={`Rival: ${rival.name}, ${rival.tier}`}><Crest difficulty={difficulty} size={22} /><span className="pill-name">{rival.name}</span><span className="pill-tier">{rival.tier}</span></span>
             <button
@@ -804,6 +836,7 @@ export function App() {
                 {!thinking && !revealing && <span>Choose one card. Both bids reveal together.</span>}
                 {revealing && <span className="skip-hint">Tap the table to skip</span>}
               </div>
+              {open && match.phase === 'awaiting_bid' && <PrizeQueue order={queue} />}
               {settings.countingAids && <PrizeStrip statuses={statuses} ties={match.tieRule} />}
             </div>
 
@@ -881,18 +914,20 @@ export function App() {
     const quick = deck !== FULL_DECK
     const rule = match.tieRule ?? STANDARD_TIES
     const discard = rule === 'discard'
+    const order = match.prizeOrder ?? STANDARD_ORDER
+    const open = order === 'open'
     const lost = discardedPoints(match.history)
     const next = won ? nextTier(difficulty) : null
-    // Echo plays full standard games only, so a quick or ties-discard ladder ends at the Expert.
-    const upNext = (quick || discard) && next === 'adaptive' ? null : next
-    const variant = { deckSize: deck, ...(discard ? { tieRule: rule } : {}) }
+    // Echo plays full standard games only, so a quick, ties-discard or open-hand ladder ends at the Expert.
+    const upNext = (quick || discard || open) && next === 'adaptive' ? null : next
+    const variant = { deckSize: deck, ...(discard ? { tieRule: rule } : {}), ...(open ? { prizeOrder: order } : {}) }
     const loading = loadState === 'loading'
     const dailyDone = dailyMatch ? playerData.daily.find((item) => item.date === dailyMatch) : undefined
     return withLabels(
       <main className="results-page">
         <div className="results-card">
           <Crest difficulty={difficulty} size={64} className="results-crest" />
-          <p className="eyebrow">{dailyMatch ? `Daily Deal · ${dailyLabel(dailyMatch)}` : quick ? `${deck}-card game complete` : 'Match complete'}{tieNote(rule)} · {difficultyLabel(difficulty)}</p>
+          <p className="eyebrow">{dailyMatch ? `Daily Deal · ${dailyLabel(dailyMatch)}` : quick ? `${deck}-card game complete` : 'Match complete'}{tieNote(rule, order)} · {difficultyLabel(difficulty)}</p>
           <h1>{draw ? 'An even table.' : won ? 'Well played.' : `${rival.name} takes it.`}</h1>
           <p className="results-rival">{rival.name} · {rival.style}</p>
           <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? `You read the table better across ${ROUND_WORDS[deck]} rounds.` : 'Look back at the moments below, adjust your timing, and deal again.'}</p>
@@ -915,7 +950,7 @@ export function App() {
             <button className="secondary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { seed: match.seed, ...variant })} disabled={loading}>Rematch same deal</button>
             <button className="secondary-button" type="button" onClick={() => returnHome(true)}>Change difficulty</button>
           </div>
-          <ChallengeShare url={challengeUrl(window.location.href, { seed: match.seed, tier: difficulty, ...(quick ? { deckSize: deck } : {}), ...(discard ? { tieRule: rule } : {}) })} rivalName={rival.name} />
+          <ChallengeShare url={challengeUrl(window.location.href, { seed: match.seed, tier: difficulty, ...(quick ? { deckSize: deck } : {}), ...(discard ? { tieRule: rule } : {}), ...(open ? { prizeOrder: order } : {}) })} rivalName={rival.name} />
           {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
           <ScoreChart match={match} />
           <KeyMoments match={match} labels={settings.cardLabels} />
@@ -940,13 +975,13 @@ export function App() {
       {challenge && (
         <section className="resume-banner challenge-banner" aria-labelledby="challenge-banner-title">
           <div className="resume-copy">
-            <p className="eyebrow">Challenge · {personaFor(challenge.tier).tier}{challenge.deckSize ? ` · ${challenge.deckSize} cards` : ''}{tieNote(challenge.tieRule)}</p>
+            <p className="eyebrow">Challenge · {personaFor(challenge.tier).tier}{challenge.deckSize ? ` · ${challenge.deckSize} cards` : ''}{tieNote(challenge.tieRule, challenge.prizeOrder)}</p>
             <h2 id="challenge-banner-title">{personaFor(challenge.tier).name} is waiting with a friend’s deal</h2>
             <span>Deal {challenge.seed}. Same cards, same rival.</span>
           </div>
           <div className="resume-actions">
             <button className="secondary-button" type="button" onClick={dismissChallenge}>Not now</button>
-            <button className="primary-button" type="button" onClick={() => requestNewGame({ seed: challenge.seed, tier: challenge.tier, ...(challenge.deckSize ? { deckSize: challenge.deckSize } : {}), ...(challenge.tieRule ? { tieRule: challenge.tieRule } : {}) })} disabled={loadState === 'loading'}>
+            <button className="primary-button" type="button" onClick={() => requestNewGame({ seed: challenge.seed, tier: challenge.tier, ...(challenge.deckSize ? { deckSize: challenge.deckSize } : {}), ...(challenge.tieRule ? { tieRule: challenge.tieRule } : {}), ...(challenge.prizeOrder ? { prizeOrder: challenge.prizeOrder } : {}) })} disabled={loadState === 'loading'}>
               {loadState === 'loading' && loadTarget === 'new' ? 'Loading rival…' : 'Play this deal'} <span>→</span>
             </button>
           </div>
@@ -956,7 +991,7 @@ export function App() {
       {resumable && (
         <section className="resume-banner" aria-labelledby="resume-title">
           <div className="resume-copy">
-            <p className="eyebrow">{resumable.state.deckSize === FULL_DECK ? 'Match' : `${resumable.state.deckSize}-card game`} in progress{tieNote(resumable.state.tieRule)} · {difficultyLabel(resumable.difficulty)}</p>
+            <p className="eyebrow">{resumable.state.deckSize === FULL_DECK ? 'Match' : `${resumable.state.deckSize}-card game`} in progress{tieNote(resumable.state.tieRule, resumable.state.prizeOrder)} · {difficultyLabel(resumable.difficulty)}</p>
             <h2 id="resume-title">Round {resumable.state.round} of {resumable.state.deckSize} · You {resumable.state.humanScore} — {resumable.state.botScore} Bot</h2>
             <span>Saved automatically on this device.</span>
           </div>
@@ -1032,7 +1067,7 @@ export function App() {
             type="button"
             onClick={() => selectDifficulty(echo.id)}
             aria-pressed={difficulty === echo.id}
-            disabled={deckSize !== FULL_DECK || tieRule !== STANDARD_TIES}
+            disabled={deckSize !== FULL_DECK || tieRule !== STANDARD_TIES || prizeOrder !== STANDARD_ORDER}
           >
             <Crest difficulty={echo.id} size={44} />
             <span className="adaptive-copy">
@@ -1042,7 +1077,7 @@ export function App() {
               <span className="difficulty-accent">{echo.style}</span>
             </span>
             <span className="adaptive-status">
-              {deckSize !== FULL_DECK || tieRule !== STANDARD_TIES ? 'Plays full games with ties carried only' : habits.bids.length === 0 ? 'Hasn’t seen you play yet' : `Has studied ${habits.bids.length} of your bids from ${habits.matches} ${habits.matches === 1 ? 'match' : 'matches'}`}
+              {deckSize !== FULL_DECK || tieRule !== STANDARD_TIES || prizeOrder !== STANDARD_ORDER ? 'Plays the standard full game only' : habits.bids.length === 0 ? 'Hasn’t seen you play yet' : `Has studied ${habits.bids.length} of your bids from ${habits.matches} ${habits.matches === 1 ? 'match' : 'matches'}`}
             </span>
             <span className="selection-check">✓</span>
           </button>
@@ -1079,10 +1114,26 @@ export function App() {
             ))}
           </div>
         </div>
+        <div className="length-picker tie-picker" role="group" aria-labelledby="order-title">
+          <span id="order-title" className="length-title">Prizes</span>
+          <div className="length-options">
+            {ORDER_CHOICES.map((item) => (
+              <button
+                key={item.prizeOrder}
+                className={`length-option ${prizeOrder === item.prizeOrder ? 'selected' : ''}`}
+                type="button"
+                aria-pressed={prizeOrder === item.prizeOrder}
+                onClick={() => selectPrizeOrder(item.prizeOrder)}
+              >
+                <strong>{item.name}</strong> <span>{item.detail}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="start-row">
           <div><span className="privacy-dot" /> Runs privately in your browser</div>
           <button className="start-button" type="button" onClick={() => requestNewGame()} disabled={loadState === 'loading'}>
-            <span>{loadState === 'loading' && loadTarget === 'new' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}${deckSize === FULL_DECK ? '' : ` · ${deckSize} cards`}${tieNote(tieRule)}`}</span><b>{loadState === 'loading' && loadTarget === 'new' ? '···' : '→'}</b>
+            <span>{loadState === 'loading' && loadTarget === 'new' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}${deckSize === FULL_DECK ? '' : ` · ${deckSize} cards`}${tieNote(tieRule, prizeOrder)}`}</span><b>{loadState === 'loading' && loadTarget === 'new' ? '···' : '→'}</b>
           </button>
         </div>
         {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={() => requestNewGame()}>Retry</button></div>}
@@ -1098,7 +1149,7 @@ export function App() {
           {quickTotals.games > 0 && (
             <p className="quick-record">
               <strong>{variantLabel}:</strong> {quickTotals.wins} {quickTotals.wins === 1 ? 'win' : 'wins'}, {quickTotals.losses} {quickTotals.losses === 1 ? 'loss' : 'losses'}, {quickTotals.draws} {quickTotals.draws === 1 ? 'draw' : 'draws'}.
-              {' '}The record, rating and achievements count full 13-card games with ties carried only.
+              {' '}The record, rating and achievements count the standard full game only: 13 cards, ties carried, prizes hidden.
             </p>
           )}
         </div>

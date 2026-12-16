@@ -34,7 +34,7 @@ import numpy as np
 import torch
 import yaml
 
-from .environment import check_ties, observation_size
+from .environment import check_order, check_ties, observation_size
 from .model import ARCHITECTURES, ActorCritic
 from .ppo import set_global_seed
 from .search import ValueSearchAgent, sample_bids
@@ -47,6 +47,8 @@ class ValueIterationConfig:
     deck_size: int = 5
     # The tie rule the values are for (plan 6.7): "carry" or "discard".
     ties: str = "carry"
+    # The prize order (plan 6.7): "hidden", or "open" for open-hand games, which needs observation_version 3.
+    order: str = "hidden"
     hidden_size: int = 64
     observation_version: int = 2
     architecture: str = "tanh"
@@ -78,6 +80,8 @@ class ValueIterationConfig:
             raise ValueError(f"architecture must be one of {', '.join(ARCHITECTURES)}")
         observation_size(self.observation_version)
         check_ties(self.ties)
+        if (check_order(self.order) == "open") != (self.observation_version >= 3):
+            raise ValueError("Open-hand values (order: open) read observation version 3, and only they do")
         if not 0 <= self.exploration <= 1:
             raise ValueError("exploration must be between 0 and 1")
         if any(not 0 <= target <= 1 for target in self.evaluation_opponents.values()):
@@ -141,7 +145,7 @@ def evaluate(model: ActorCritic, config: ValueIterationConfig, device: torch.dev
     agent = ValueSearchAgent(copy.deepcopy(model).eval(), config.reward, device, name=name)
     result: dict[str, Any] = {}
     if config.deck_size <= config.exploitability_max_deck:
-        result["exploitability"] = best_response(agent, config.deck_size, config.reward, ties=config.ties).value
+        result["exploitability"] = best_response(agent, config.deck_size, config.reward, ties=config.ties, order=config.order).value
     scores = {spec: score_against(agent, opponent, config.deck_size, config.evaluation_games, config.evaluation_seed, config.ties) for spec, opponent in opponents.items()}
     if scores:
         result["scores"] = scores

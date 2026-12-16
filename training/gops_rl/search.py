@@ -15,6 +15,10 @@ With ``endgame_cards`` > 0 (plan 2.2) the last rounds skip the network: once eac
 most that many cards, the agent plays the exact equilibrium of the rest of the game from
 ``ExactSolver``, so it never misplays the end. Five cards cost about 0.1 s per fresh position here
 and about 12 ms in the browser; later rounds of the same game reuse the solved subtree.
+
+Open hand (plan 6.7): a model that reads v3 observations plays games whose prize order is known.
+Its children are the one position the known next prize leads to (no average over reveals), the
+children's observations carry the rest of the order, and the endgame uses ``OrderedSolver``.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ import numpy as np
 import torch
 
 from .model import ActorCritic
-from .solver import ENDGAME_TIEBREAK, ExactSolver, _decode, solve_matrix_game
+from .solver import ENDGAME_TIEBREAK, ExactSolver, OrderedSolver, _decode, decode_order, solve_matrix_game
 from .vector_env import BatchState, VectorGOPSEnvironment, shape_reward
 
 
@@ -56,7 +60,7 @@ class ValueSearchAgent:
             raise ValueError("endgame_cards must be >= 0")
         self.endgame_cards = endgame_cards
         self.endgame_tiebreak = endgame_tiebreak
-        self._endgame: ExactSolver | None = None
+        self._endgame: ExactSolver | OrderedSolver | None = None
         self._openings: dict[tuple[int, int], np.ndarray] = {}
 
     @classmethod
@@ -69,7 +73,12 @@ class ValueSearchAgent:
         default_name = f"search-endgame:{Path(checkpoint).stem}" if endgame_cards else f"search:{Path(checkpoint).stem}"
         return cls(model, payload["config"].get("reward", "margin"), device, seed, name or default_name, endgame_cards=endgame_cards)
 
-    def endgame_solver(self, deck_size: int, fresh: bool = True, ties: str = "carry") -> ExactSolver:
+    @property
+    def open_order(self) -> bool:
+        """Whether this agent plays open-hand games (a v3 network, which sees the prize order)."""
+        return self.observation_version >= 3
+
+    def endgame_solver(self, deck_size: int, fresh: bool = True, ties: str = "carry") -> ExactSolver | OrderedSolver:
         """The exact solver for the last ``endgame_cards`` rounds, created on first use.
 
         A full memo is emptied only when ``fresh`` (the first endgame round, which solves new
@@ -78,24 +87,42 @@ class ValueSearchAgent:
         """
         solver = self._endgame
         if solver is None or solver.deck_size != deck_size or solver.ties != ties:
-            solver = self._endgame = ExactSolver(deck_size, self.reward, tiebreak=self.endgame_tiebreak, ties=ties)
+            if self.open_order:
+                solver = self._endgame = OrderedSolver(deck_size, self.reward, tiebreak=self.endgame_tiebreak, ties=ties)
+            else:
+                solver = self._endgame = ExactSolver(deck_size, self.reward, tiebreak=self.endgame_tiebreak, ties=ties)
         elif fresh and solver.matrix_games > self.endgame_memo_limit:
             solver.clear()
         return solver
 
+    def endgame_positions(self, observations, state, players) -> tuple[ExactSolver | OrderedSolver, list[tuple]]:
+        """The endgame solver and, per game, the arguments of its ``strategy`` and ``payoff``: own
+        and rival hands, the face-down prizes (a mask, or the order in an open-hand game), the pot
+        and the margin."""
+        cards = state.deck_size - state.round_number + 1
+        solver = self.endgame_solver(state.deck_size, fresh=cards >= min(self.endgame_cards, state.deck_size), ties=state.ties)
+        own, rival, prizes, prize, carried, own_score, rival_score = _decode(observations, state, players)
+        order = decode_order(observations, state.deck_size, cards) if self.open_order else None
+        positions = [
+            (
+                int(own[game]),
+                int(rival[game]),
+                tuple(order[game].tolist()) if order is not None else int(prizes[game]),
+                int(prize[game] + carried[game]),
+                int(own_score[game] - rival_score[game]),
+            )
+            for game in range(observations.shape[0])
+        ]
+        return solver, positions
+
     def solve_endgame(self, observations, legal_masks, state, players) -> tuple[np.ndarray, np.ndarray]:
         """Exact equilibrium bid distributions (N, 13) and values (N,), in the solver's reward units
         (the model's reward plus the tie-break)."""
-        solver = self.endgame_solver(
-            state.deck_size, fresh=state.deck_size - state.round_number + 1 >= min(self.endgame_cards, state.deck_size), ties=state.ties
-        )
-        own, rival, prizes, prize, carried, own_score, rival_score = _decode(observations, state, players)
+        solver, positions = self.endgame_positions(observations, state, players)
         probabilities = np.zeros(legal_masks.shape, dtype=np.float64)
         values = np.zeros(legal_masks.shape[0], dtype=np.float64)
         for game in range(legal_masks.shape[0]):
-            values[game], distribution = solver.strategy(
-                int(own[game]), int(rival[game]), int(prizes[game]), int(prize[game] + carried[game]), int(own_score[game] - rival_score[game])
-            )
+            values[game], distribution = solver.strategy(*positions[game])
             for card, probability in distribution.items():
                 probabilities[game, card - 1] = probability
         return probabilities, values
@@ -103,8 +130,8 @@ class ValueSearchAgent:
     def reseed(self, seed: int) -> None:
         self.random = np.random.default_rng(seed)
 
-    def _values(self, deck_size: int, round_number: int, hands, unrevealed, prize, carried, scores, ties: str = "carry") -> np.ndarray:
-        environment = VectorGOPSEnvironment.from_positions(deck_size, round_number, hands, unrevealed, prize, carried, scores, ties)
+    def _values(self, deck_size: int, round_number: int, hands, unrevealed, prize, carried, scores, ties: str = "carry", order=None) -> np.ndarray:
+        environment = VectorGOPSEnvironment.from_positions(deck_size, round_number, hands, unrevealed, prize, carried, scores, ties, order)
         observation = torch.as_tensor(environment.observe(0, self.observation_version), device=self.device)
         rows = observation.shape[0]
         # A matrix product gives the last rows of a batch whose length isn't a multiple of 4 another
@@ -130,7 +157,7 @@ class ValueSearchAgent:
         (plan 2.7), which assumes the model doesn't change. A network pass gives every position
         the same values whatever else is in its batch, so this changes nothing bit for bit.
         """
-        if state.round_number == 1:
+        if state.round_number == 1 and not self.open_order:
             key = (state.deck_size, self.observation_version, state.ties)
             openings = self._openings.get(key)
             if openings is None:
@@ -161,9 +188,16 @@ class ValueSearchAgent:
             margin = (own_score - rival_score)[:, None, None] + outcome * pot[:, None, None]
             return own_cards + 1, np.asarray(shape_reward(margin, maximum, self.reward), dtype=np.float64)
 
-        reveals = np.nonzero(face_down)[1].reshape(count, cards - 1)
+        if self.open_order:
+            # The next prize is known: one child per pair of bids, and the rest of the order goes with it.
+            order = decode_order(observations, deck_size, cards) - 1
+            reveals, later = order[:, :1], order[:, 1:]
+        else:
+            reveals = np.nonzero(face_down)[1].reshape(count, cards - 1)
+            later = None
+        per_pair = reveals.shape[1]
         matrices = np.empty((count, cards, cards), dtype=np.float64)
-        chunk = max(1, self.children_per_chunk // (cards * cards * (cards - 1)))
+        chunk = max(1, self.children_per_chunk // (cards * cards * per_pair))
         for start in range(0, count, chunk):
             part = slice(start, min(count, start + chunk))
             n = part.stop - part.start
@@ -173,10 +207,13 @@ class ValueSearchAgent:
             own_after[games, np.arange(cards), own_cards[part]] = False
             rival_after = np.repeat(rival[part, None, :], cards, axis=1)
             rival_after[games, np.arange(cards), rival_cards[part]] = False
-            unrevealed_after = np.repeat(face_down[part, None, :], cards - 1, axis=1)
-            unrevealed_after[games, np.arange(cards - 1), reveals[part]] = False
+            unrevealed_after = np.repeat(face_down[part, None, :], per_pair, axis=1)
+            unrevealed_after[games, np.arange(per_pair), reveals[part]] = False
 
-            shape = (n, cards, cards, cards - 1)
+            shape = (n, cards, cards, per_pair)
+            child_order = None
+            if later is not None:
+                child_order = np.broadcast_to(later[part, None, None, None, :] + 1, shape + (cards - 2,)).reshape(int(np.prod(shape)), cards - 2)
             hands = np.empty(shape + (2, 13), dtype=bool)
             hands[..., 0, :] = own_after[:, :, None, None, :]
             hands[..., 1, :] = rival_after[:, None, :, None, :]
@@ -198,6 +235,7 @@ class ValueSearchAgent:
                 np.broadcast_to(np.where(result == 0, stake if carries else 0, 0), shape).reshape(-1),
                 child_scores.reshape(-1, 2),
                 state.ties,
+                child_order,
             )
             matrices[part] = values.reshape(shape).mean(axis=3)
         return own_cards + 1, matrices
@@ -265,6 +303,12 @@ def checkpoint_ties(checkpoint: Path) -> str:
     """The tie rule a value checkpoint was trained under (plan 6.7); "carry" for older checkpoints."""
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     return str(payload.get("config", {}).get("ties", "carry"))
+
+
+def checkpoint_order(checkpoint: Path) -> str:
+    """The prize order a value checkpoint was trained for (plan 6.7): "open" for open-hand values, else "hidden"."""
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    return str(payload.get("config", {}).get("order", "hidden"))
 
 
 def checkpoint_deck_size(checkpoint: Path) -> int:

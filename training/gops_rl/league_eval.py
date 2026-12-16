@@ -293,6 +293,7 @@ def build_report(
     deck_size: int,
     bootstrap_samples: int = 200,
     ties: str = "carry",
+    order: str = "hidden",
 ) -> dict:
     names = [agent.name for agent in agents]
     anchor = names.index("random") if "random" in names else None
@@ -341,6 +342,7 @@ def build_report(
         "seed": seed,
         "deckSize": deck_size,
         "ties": ties,
+        "prizeOrder": order,
         "gamesPerSeat": games_per_seat,
         "ratingModel": "bradley-terry, draws = half win, elo scale",
         "anchor": "random" if anchor is not None else "mean",
@@ -356,7 +358,7 @@ def render_markdown(report: dict) -> str:
         "# League evaluation",
         "",
         f"- Created: {report['createdAt']}",
-        f"- Deck size: {report['deckSize']} · ties: {report.get('ties', 'carry')} · games per seat per pair: {report['gamesPerSeat']} · seed: {report['seed']}",
+        f"- Deck size: {report['deckSize']} · ties: {report.get('ties', 'carry')} · prize order: {report.get('prizeOrder', 'hidden')} · games per seat per pair: {report['gamesPerSeat']} · seed: {report['seed']}",
         f"- Ratings: {report['ratingModel']}, anchored at {report['anchor']} = 0, "
         f"95% CI from {report['bootstrapSamples']} bootstrap samples",
         "",
@@ -399,11 +401,19 @@ def run_league(
     progress: Callable[[str], None] | None = print,
     workers: int = 1,
     ties: str = "carry",
+    order: str = "hidden",
 ) -> Path:
+    """A round robin. Under ``order`` "open" (plan 6.7, open hand) the prize order is public, so
+    open-hand (v3) agents may read it; in a hidden-order league they would be cheating, so they are refused."""
+    from .arena import observation_version
+    from .environment import check_order
+
     if len(agents) < 2:
         raise ValueError("A league needs at least two agents")
+    if check_order(order) == "hidden" and any(observation_version(agent) >= 3 for agent in agents):
+        raise ValueError("Open-hand agents see the prize order; play them in an open league (--order open)")
     records = round_robin(agents, games_per_seat, seed, deck_size, progress, workers, ties)
-    report = build_report(agents, records, games_per_seat, seed, deck_size, bootstrap_samples, ties)
+    report = build_report(agents, records, games_per_seat, seed, deck_size, bootstrap_samples, ties, order)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "league.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     markdown_path = output_dir / "league.md"

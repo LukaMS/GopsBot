@@ -1,0 +1,42 @@
+{
+  "description": "Plan 6.7 open hand, 7 cards, ties carry: the prize order is dealt face up. The lower tiers are tiers-quick7.json's (they don't read the order); the Expert searches over an open-hand (v3) value net that does. League report in training/reports/league-quick7-open/. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-quick7-open.json --output web/public/models/quick7-open",
+  "deckSize": 7,
+  "prizeOrder": "open",
+  "version": "q7o",
+  "tiers": {
+    "beginner": {
+      "engine": "persona",
+      "persona": {
+        "noise": 4.0,
+        "carryWeight": 0.5,
+        "waste": 0.6,
+        "wasteCards": 3
+      }
+    },
+    "casual": {
+      "engine": "persona",
+      "persona": {
+        "noise": 2.0,
+        "carryWeight": 0.5,
+        "waste": 0.1,
+        "wasteCards": 2
+      }
+    },
+    "skilled": {
+      "engine": "persona",
+      "persona": {
+        "noise": 0.25,
+        "carryWeight": 0.5,
+        "waste": 0.0,
+        "wasteCards": 2
+      }
+    },
+    "expert": {
+      "engine": "exploit",
+      "checkpoint": "training/releases/value-deck7-open-i60.pt",
+      "exploitation": 1.0,
+      "safety": 0.3,
+      "endgameCards": 6
+    }
+  }
+}

@@ -215,6 +215,11 @@ export class EndgameSolver {
     })
   }
 
+  /** `relabel` for `OrderedEndgameSolver`, which shares this memo. */
+  relabelHands(own: number, rival: number): readonly [number, number] {
+    return this.relabel(own, rival)
+  }
+
   /** Bids only matter through comparisons, so relabel both hands by rank in their union. */
   private relabel(own: number, rival: number): readonly [number, number] {
     const id = own * 8192 + rival
@@ -237,3 +242,133 @@ export class EndgameSolver {
     return cached
   }
 }
+
+/**
+ * The exact endgame when the prize order is known (plan 6.7, open hand): the TS twin of
+ * `OrderedSolver` in `training/gops_rl/solver.py`. Same interface as `EndgameSolver`, except that
+ * the face-down prizes are given in the order they will be revealed. With no chance move there is
+ * no average over reveals, so the tree is much smaller.
+ */
+export class OrderedEndgameSolver {
+  readonly reward: Reward
+  readonly tiebreak: number
+  readonly deckSize: number
+  readonly ties: TieRule
+  readonly prizeOrder = 'open'
+  private readonly base: EndgameSolver
+  private readonly maximumScore: number
+  private readonly values = new Map<string, number>()
+  private readonly games = new Map<string, { value: number; strategy: Float64Array }>()
+
+  constructor(reward: Reward, tiebreak = 0, deckSize = DECK_SIZE, ties: TieRule = STANDARD_TIES) {
+    this.base = new EndgameSolver(reward, tiebreak, deckSize, ties)
+    this.reward = reward
+    this.tiebreak = tiebreak
+    this.deckSize = deckSize
+    this.ties = ties
+    this.maximumScore = (deckSize * (deckSize + 1)) / 2
+  }
+
+  get size(): number {
+    return this.games.size
+  }
+
+  clear(): void {
+    this.values.clear()
+    this.games.clear()
+    this.base.clear()
+  }
+
+  utility(margin: number): number {
+    return this.base.utility(margin)
+  }
+
+  private check(own: readonly number[], rival: readonly number[], order: readonly number[], pot: number, margin: number): readonly [number, number] {
+    const ownMask = maskOf(own)
+    const rivalMask = maskOf(rival)
+    const cards = popcount(ownMask)
+    if (cards === 0 || cards !== own.length || cards !== popcount(rivalMask) || rival.length !== cards) {
+      throw new Error('Both hands must hold the same, non-zero number of distinct cards.')
+    }
+    if (cards > MAX_ENDGAME_CARDS) throw new Error(`The endgame solver takes at most ${MAX_ENDGAME_CARDS} cards per hand.`)
+    if (order.length !== cards - 1 || popcount(maskOf(order)) !== cards - 1) throw new Error('There must be one face-down prize fewer than cards in hand.')
+    if (!Number.isInteger(pot) || pot < 1 || pot > this.maximumScore) throw new Error(`Invalid pot ${pot}.`)
+    if (!Number.isInteger(margin) || Math.abs(margin) > this.maximumScore) throw new Error(`Invalid margin ${margin}.`)
+    return [ownMask, rivalMask]
+  }
+
+  /** After a reveal: the equilibrium strategy over `own`'s cards; `order` are the face-down prizes, next first. */
+  solve(own: readonly number[], rival: readonly number[], order: readonly number[], pot: number, margin: number): EndgameSolution {
+    const [ownMask, rivalMask] = this.check(own, rival, order, pot, margin)
+    let offset = 0
+    if (this.reward === 'margin') {
+      offset = this.utility(margin)
+      margin = 0
+    }
+    const [relabelledOwn, relabelledRival] = this.base.relabelHands(ownMask, rivalMask)
+    const game = this.game(relabelledOwn, relabelledRival, order, pot, margin)
+    return { cards: CARDS[ownMask] as Rank[], strategy: Float64Array.from(game.strategy), value: game.value + offset }
+  }
+
+  /** After a reveal: the exact value of every (own bid, rival bid) pair, rows and columns ascending. */
+  payoff(own: readonly number[], rival: readonly number[], order: readonly number[], pot: number, margin: number): number[][] {
+    const [ownMask, rivalMask] = this.check(own, rival, order, pot, margin)
+    let offset = 0
+    if (this.reward === 'margin') {
+      offset = this.utility(margin)
+      margin = 0
+    }
+    const [relabelledOwn, relabelledRival] = this.base.relabelHands(ownMask, rivalMask)
+    return this.payoffOf(relabelledOwn, relabelledRival, order, pot, margin).map((row) => row.map((value) => value + offset))
+  }
+
+  /** Equilibrium value for `own` before `order[0]` is revealed. */
+  private value(own: number, rival: number, order: readonly number[], carried: number, margin: number): number {
+    if (own === 0) return this.utility(margin)
+    let offset = 0
+    if (this.reward === 'margin') {
+      offset = this.utility(margin)
+      margin = 0
+    } else if (this.reward === 'win_loss' && !this.tiebreak && Math.abs(margin) > order.reduce((sum, prize) => sum + prize, 0) + carried) {
+      return this.utility(margin)
+    }
+    if ((own & (own - 1)) === 0) {
+      const pot = carried + order[0]
+      return this.utility(own > rival ? margin + pot : own < rival ? margin - pot : margin) + offset
+    }
+    const [relabelledOwn, relabelledRival] = this.base.relabelHands(own, rival)
+    const id = `${relabelledOwn},${relabelledRival},${order.join('.')},${carried},${margin}`
+    let cached = this.values.get(id)
+    if (cached === undefined) {
+      cached = this.game(relabelledOwn, relabelledRival, order.slice(1), carried + order[0], margin).value
+      this.values.set(id, cached)
+    }
+    return cached + offset
+  }
+
+  private game(own: number, rival: number, order: readonly number[], pot: number, margin: number): { value: number; strategy: Float64Array } {
+    const id = `${own},${rival},${order.join('.')},${pot},${margin}`
+    let cached = this.games.get(id)
+    if (cached === undefined) {
+      const solution = solveMatrixGame(this.payoffOf(own, rival, order, pot, margin))
+      cached = { value: solution.value, strategy: solution.row }
+      this.games.set(id, cached)
+    }
+    return cached
+  }
+
+  private payoffOf(own: number, rival: number, order: readonly number[], pot: number, margin: number): number[][] {
+    return CARDS[own].map((bid) => {
+      const ownLeft = without(own, bid)
+      return CARDS[rival].map((rivalBid) => {
+        const rivalLeft = without(rival, rivalBid)
+        if (bid > rivalBid) return this.value(ownLeft, rivalLeft, order, 0, margin + pot)
+        if (bid < rivalBid) return this.value(ownLeft, rivalLeft, order, 0, margin - pot)
+        return this.value(ownLeft, rivalLeft, order, this.ties === 'carry' ? pot : 0, margin)
+      })
+    })
+  }
+}
+
+/** Either endgame solver: `prizes` are the face-down prizes, as a set, or in reveal order for `OrderedEndgameSolver`. */
+export type AnyEndgameSolver = EndgameSolver | OrderedEndgameSolver

@@ -1,4 +1,4 @@
-import type { TieRule } from '../game/engine'
+import type { PrizeOrder, TieRule } from '../game/engine'
 
 /**
  * A pure-TypeScript MLP for the policy/value networks in `.gmlp` files, so the bot needs no
@@ -24,6 +24,8 @@ export interface SearchHeader {
   readonly deckSize: number
   /** The tie rule the values were trained for (plan 6.7); `carry` when absent. */
   readonly ties?: TieRule
+  /** `open` for an open-hand model (plan 6.7), which reads v3 observations and has no openings; `hidden` when absent. */
+  readonly prizeOrder?: PrizeOrder
   /** Round-1 strategy over bids 1-13 for each first prize (row p - 1 for prize p), precomputed in Python. */
   readonly openings: readonly (readonly number[])[]
   readonly openingValues?: readonly number[]

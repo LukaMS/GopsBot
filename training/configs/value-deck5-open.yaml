@@ -1,0 +1,19 @@
+# A 5-card open-hand value network (plan 6.7): checks that value iteration over v3 observations
+# (the prize order known) converges, measured by the exact open-hand exploitability.
+# python -m training.gops_rl train-value --config training/configs/value-deck5-open.yaml --run-dir training/runs/value-deck5-open
+seed: 5
+deck_size: 5
+order: open
+hidden_size: 64
+observation_version: 3
+architecture: tanh
+hidden_layers: 2
+reward: win_loss
+iterations: 30
+games_per_iteration: 1000
+exploration: 0.2
+buffer_iterations: 3
+epochs: 20
+minibatch_size: 512
+learning_rate: 0.001
+evaluation_interval: 5

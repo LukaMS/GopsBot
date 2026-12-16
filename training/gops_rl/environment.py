@@ -7,10 +7,15 @@ import numpy as np
 
 MAX_RANK = 13
 # Observation versions. v1 (56 features) is what the shipped v1 models use; v2 (60) appends
-# score difference, points in play, pot share and points needed to clinch. Keep in sync with
-# web/src/game/observation.ts and contracts/fixtures/observation-v2.json.
-OBSERVATION_SIZES = {1: 56, 2: 60}
-LATEST_OBSERVATION_VERSION = 2
+# score difference, points in play, pot share and points needed to clinch. v3 (72, plan 6.7, open
+# hand) appends the face-down prizes in the order they will be revealed: slot i is the prize i + 1
+# rounds after the current one, divided by the deck size (0 past the end of the deal). Only
+# open-hand models read v3; in a standard game the order is hidden. Keep in sync with
+# web/src/game/observation.ts and contracts/fixtures/observation-v2.json and open-hand.json.
+OBSERVATION_SIZES = {1: 56, 2: 60, 3: 72}
+LATEST_OBSERVATION_VERSION = 3
+# Upcoming prizes in a v3 observation (every face-down prize of a 13-card deal).
+ORDER_SLOTS = 12
 OBSERVATION_SIZE = OBSERVATION_SIZES[1]
 
 
@@ -46,6 +51,24 @@ def check_ties(ties: str) -> str:
     if ties not in TIE_RULES:
         raise ValueError(f"Unknown tie rule '{ties}'; expected one of {', '.join(TIE_RULES)}")
     return ties
+
+
+# Whether the prize order is known (plan 6.7, open hand): "hidden", the standard game, or "open",
+# where the whole prize deck is dealt face up before round 1. The rules are the same; only what the
+# players know differs, so an open-hand bot reads a v3 observation. Keep in sync with
+# web/src/game/engine.ts (``PrizeOrder``).
+PRIZE_ORDERS = ("hidden", "open")
+
+
+def check_order(order: str) -> str:
+    if order not in PRIZE_ORDERS:
+        raise ValueError(f"Unknown prize order '{order}'; expected one of {', '.join(PRIZE_ORDERS)}")
+    return order
+
+
+def order_version(order: str) -> int:
+    """The observation version a value network for games with this prize order reads."""
+    return 3 if check_order(order) == "open" else 2
 
 
 Player = Literal[0, 1]
@@ -155,7 +178,8 @@ class GOPSEnvironment:
         denominator = float(self.maximum_score)
         round_denominator = float(max(1, self.deck_size - 1))
         extra = np.zeros(0, dtype=np.float32)
-        if observation_size(version) > OBSERVATION_SIZES[1]:
+        size = observation_size(version)
+        if size > OBSERVATION_SIZES[1]:
             own, rival = state.scores[player], state.scores[opponent]
             # Every point still to be won: the pot and the face-down prizes. Under the standard rule
             # that is the maximum score minus both scores; discarded ties are gone for good.
@@ -169,6 +193,10 @@ class GOPSEnvironment:
                 ],
                 dtype=np.float32,
             )
+        if size > OBSERVATION_SIZES[2]:
+            upcoming = np.zeros(ORDER_SLOTS, dtype=np.float32)
+            upcoming[: len(state.remaining_prizes)] = np.asarray(state.remaining_prizes, dtype=np.float64) / self.deck_size
+            extra = np.concatenate((extra, upcoming))
         return np.concatenate(
             (
                 mask(state.remaining_bids[player]),

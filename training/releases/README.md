@@ -48,6 +48,21 @@ Under the "ties discard" rule a tied prize is lost instead of carried, which cha
 
 They're the Experts of `training/configs/tiers-discard.json`, `tiers-quick9-discard.json` and `tiers-quick7-discard.json`, exported with `export-tiers --config … --output web/public/models/discard` (or `quick9-discard`, `quick7-discard`). League them with `league --ties discard --deck-size 7 --release web/public/models/quick7-discard`.
 
+## Open-hand checkpoints (plan 6.7)
+
+In an open-hand game the whole prize deck is dealt face up before round 1, so the prize order is known. These value networks read observation version 3 (v2 plus 12 slots with the upcoming prizes in order) and were trained with `order: open` in their config. `export-tiers` refuses a hidden-order checkpoint for an open-hand config, and the league refuses a v3 agent unless it runs with `--order open`.
+
+| File | Source run and update | Config | SHA-256 |
+|---|---|---|---|
+| `value-deck13-open-i40.pt` | `training/runs/value-deck13-open/checkpoints/checkpoint-0040.pt`, value iteration 40 (the run stopped at 41 of 60 at its 1.8 h limit) | `training/configs/value-deck13-open.yaml` | `38be3b02223be439926f2fbb94ab1bbe616d0b33f1c0e12d7418cfeca57dbef6` |
+| `value-deck13-discard-open-i40.pt` | `training/runs/value-deck13-discard-open/checkpoints/checkpoint-0040.pt`, value iteration 40 (stopped at 42 of 60 at its time limit) | `training/configs/value-deck13-discard-open.yaml` | `564435b5987e7a4995839bb1c837c170cc504789059ed20bf69dfef90974c0f3` |
+| `value-deck9-open-i40.pt` | `training/runs/value-deck9-open/checkpoints/checkpoint-0040.pt`, value iteration 40 (stopped by hand at 42 of 70, a few minutes before its time limit) | `training/configs/value-deck9-open.yaml` | `8d3ae8b38490a41f9c44ede6d9d26c44d51a91be3c063941c0f25768b5409866` |
+| `value-deck9-discard-open-i40.pt` | `training/runs/value-deck9-discard-open/checkpoints/checkpoint-0040.pt`, value iteration 40 (stopped by hand at 41 of 70) | `training/configs/value-deck9-discard-open.yaml` | `27781513d33a6f8ae537eb84d25e569ab1c15e19a8eec2100bb7aadfcf1185ea` |
+| `value-deck7-open-i60.pt` | `training/runs/value-deck7-open/final.pt`, value iteration 60 (final) | `training/configs/value-deck7-open.yaml` | `a8e301db87a15d0ab7a8fa103606ba904679f536e8df120bdfd33828bb59c25e` |
+| `value-deck7-discard-open-i60.pt` | `training/runs/value-deck7-discard-open/final.pt`, value iteration 60 (final) | `training/configs/value-deck7-discard-open.yaml` | `304a1fb0daf5c4c94bb290e3974e5386457a6c6eec35805f0735fbfb6736718e` |
+
+They're the Experts of `training/configs/tiers-open.json`, `tiers-discard-open.json`, `tiers-quick9-open.json`, `tiers-quick9-discard-open.json`, `tiers-quick7-open.json` and `tiers-quick7-discard-open.json`, exported with `export-tiers --config … --output web/public/models/<folder>` (`open`, `discard-open`, `quick9-open`, …). The lower tiers are the hidden-order ones (they don't read the order). League them with `league --order open [--ties discard] --deck-size N --release web/public/models/<folder>`.
+
 ## League numbers (from `docs/PROGRESS.md`, plan 1.6)
 
 Scores are the agent's score rate against each opponent, on the league's deals. The targets are in parentheses. The Elo figures come from different leagues, so compare the head-to-heads instead.

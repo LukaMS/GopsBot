@@ -1,0 +1,30 @@
+# The 13-card open-hand value network (plan 6.7, ties carry): the prize order is dealt face up, so
+# the network reads observation v3 (v2 plus the face-down prizes in reveal order) and the search
+# plans over the known order. Same network and settings as value-deck13.yaml. On 5 cards the
+# standard equilibrium is 0.26 exploitable once the order is known (carry; 0.06 under discard), and a
+# 256x3 open net trained like this reached 0.066 by iteration 20.
+# python -m training.gops_rl train-value --config training/configs/value-deck13-open.yaml --run-dir training/runs/value-deck13-open
+seed: 1317
+deck_size: 13
+ties: carry
+order: open
+hidden_size: 256
+hidden_layers: 3
+observation_version: 3
+architecture: tanh
+reward: win_loss
+iterations: 60
+games_per_iteration: 2000
+exploration: 0.2
+buffer_iterations: 4
+epochs: 10
+minibatch_size: 1024
+learning_rate: 0.001
+evaluation_interval: 10
+evaluation_games: 1000
+exploitability_max_deck: 5
+evaluation_opponents:
+  random: 0.0
+  match-prize: 0.0
+  noisy-match: 0.0
+max_hours: 1.8

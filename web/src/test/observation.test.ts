@@ -30,10 +30,12 @@ describe('bot observation contract', () => {
     expect(observation[55]).toBeCloseTo(1 / 12)
   })
 
-  it('matches the Python fixture in v1 and v2 for every round of the seed-42 match', () => {
+  it('matches the Python fixture in v1, v2 and v3 for every round of the seed-42 match', () => {
     expect(fixture.latestVersion).toBe(LATEST_OBSERVATION_VERSION)
-    expect(fixture.sizes).toEqual({ v1: OBSERVATION_SIZES[1], v2: OBSERVATION_SIZES[2] })
+    expect(fixture.sizes).toEqual({ v1: OBSERVATION_SIZES[1], v2: OBSERVATION_SIZES[2], v3: OBSERVATION_SIZES[3] })
     let state: MatchState = startMatch(match.seed)
+    // v3 lists the prize order, which only an open-hand game shows (plan 6.7).
+    let open: MatchState = startMatch(match.seed, 13, 'carry', 'open')
     fixture.rounds.forEach((round, index) => {
       expect(state.round).toBe(round.round)
       const v1 = encodeBotObservation(state, 1)
@@ -42,7 +44,12 @@ describe('bot observation contract', () => {
       expect([...v1]).toEqual([...new Float32Array(round.bot.v1)])
       expect([...v2]).toEqual([...new Float32Array(round.bot.v2)])
       expect([...v2.slice(0, 56)]).toEqual([...v1])
+      const v3 = encodeBotObservation(open, 3)
+      expect([...v3]).toEqual([...new Float32Array(round.bot.v3)])
+      expect([...v3.slice(0, 60)]).toEqual([...v2])
+      expect(() => encodeBotObservation(state, 3)).toThrow(/open-hand/)
       state = applyBidPair(state, match.humanBids[index], match.botBids[index])
+      open = applyBidPair(open, match.humanBids[index], match.botBids[index])
     })
     expect(state.phase).toBe('complete')
   })
@@ -55,8 +62,9 @@ describe('bot observation contract', () => {
   })
 
   it('recognises supported observation versions', () => {
-    expect(isObservationVersion(1) && isObservationVersion(2)).toBe(true)
-    expect(isObservationVersion(3) || isObservationVersion('2')).toBe(false)
+    expect(isObservationVersion(1) && isObservationVersion(2) && isObservationVersion(3)).toBe(true)
+    expect(isObservationVersion(4) || isObservationVersion('2')).toBe(false)
+    expect(observationSize(3)).toBe(72)
     expect(observationSize(2)).toBe(60)
   })
 })

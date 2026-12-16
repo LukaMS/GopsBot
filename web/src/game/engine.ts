@@ -34,6 +34,20 @@ export function isTieRule(value: unknown): value is TieRule {
   return value === 'carry' || value === 'discard'
 }
 
+/**
+ * Whether the prize order is public (plan 6.7). `hidden`, the standard game: each prize is turned
+ * over at the start of its round. `open` (open hand): the whole prize deck is dealt face up before
+ * round 1, so both players know the order. The rules are the same; open-hand bots read observation
+ * v3, which carries the order. Python's `PRIZE_ORDERS` matches.
+ */
+export const PRIZE_ORDERS = ['hidden', 'open'] as const
+export type PrizeOrder = (typeof PRIZE_ORDERS)[number]
+export const STANDARD_ORDER: PrizeOrder = 'hidden'
+
+export function isPrizeOrder(value: unknown): value is PrizeOrder {
+  return value === 'hidden' || value === 'open'
+}
+
 /** Every point in a deal: 91 for 13 cards, 45 for 9, 28 for 7. */
 export function totalPoints(deckSize: number = FULL_DECK): number {
   return (deckSize * (deckSize + 1)) / 2
@@ -58,9 +72,12 @@ export interface MatchState {
   readonly deckSize: number
   /** What a tie does to the prize (plan 6.7). States built before it lack the field and play `carry`. */
   readonly tieRule: TieRule
+  /** Whether the prize order is face up (plan 6.7). States built before it lack the field and are `hidden`. */
+  readonly prizeOrder: PrizeOrder
   readonly round: number
   readonly remainingHumanBids: readonly Rank[]
   readonly remainingBotBids: readonly Rank[]
+  /** The face-down prizes in the order they will be revealed (public only when `prizeOrder` is `open`). */
   readonly remainingPrizes: readonly Rank[]
   readonly revealedPrizes: readonly Rank[]
   readonly currentPrize: Rank | null
@@ -101,16 +118,18 @@ export function shuffledPrizes(seed: number, deckSize: number = FULL_DECK): Rank
   return prizes
 }
 
-export function startMatch(seed: number, deckSize: number = FULL_DECK, tieRule: TieRule = STANDARD_TIES): MatchState {
+export function startMatch(seed: number, deckSize: number = FULL_DECK, tieRule: TieRule = STANDARD_TIES, prizeOrder: PrizeOrder = STANDARD_ORDER): MatchState {
   if (!Number.isFinite(seed)) throw new Error('Match seed must be a finite number.')
   if (!Number.isInteger(deckSize) || deckSize < 2 || deckSize > RANKS.length) throw new Error('A deck holds 2 to 13 cards.')
   if (!isTieRule(tieRule)) throw new Error('Unknown tie rule.')
+  if (!isPrizeOrder(prizeOrder)) throw new Error('Unknown prize order.')
   const normalizedSeed = Math.trunc(seed) >>> 0
   const prizes = shuffledPrizes(normalizedSeed, deckSize)
   return {
     seed: normalizedSeed,
     deckSize,
     tieRule,
+    prizeOrder,
     round: 1,
     remainingHumanBids: deckRanks(deckSize),
     remainingBotBids: deckRanks(deckSize),

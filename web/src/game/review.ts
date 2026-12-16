@@ -48,10 +48,11 @@ export interface RoundReview {
   readonly direction: 'low' | 'high' | 'between' | null
 }
 
-/** The position the player faced, the way the search sees it. */
+/** The position the player faced, the way the search sees it (with the prize order in an open-hand game, plan 6.7). */
 export function playerPosition(state: MatchState): SearchPosition {
   if (state.phase !== 'awaiting_bid' || state.currentPrize === null) throw new Error('The match has no round to analyse.')
   return {
+    ...(state.prizeOrder === 'open' ? { order: [...state.remainingPrizes] } : {}),
     round: state.round,
     own: [...state.remainingHumanBids],
     rival: [...state.remainingBotBids],
@@ -65,7 +66,7 @@ export function playerPosition(state: MatchState): SearchPosition {
 
 /** Replay a finished (or partly played) match from its seed and return the position before every round played. */
 export function reviewPositions(match: MatchState): ReviewPosition[] {
-  let state = startMatch(match.seed, match.deckSize, match.tieRule)
+  let state = startMatch(match.seed, match.deckSize, match.tieRule, match.prizeOrder)
   const positions: ReviewPosition[] = []
   for (const round of match.history) {
     positions.push({ round: state.round, position: playerPosition(state), decided: matchOutlook(state.humanScore, state.botScore, state.deckSize, discardedPoints(state.history)) !== 'open' })

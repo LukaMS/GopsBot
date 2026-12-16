@@ -7,18 +7,23 @@ import { discardedPoints, pointsInPlay } from './table'
  *
  * - v1 (56 features): the shipped v1 models.
  * - v2 (60 features): v1 plus score difference, points in play, pot share and points needed to clinch.
+ * - v3 (72 features, plan 6.7): v2 plus the face-down prizes in reveal order. Slot i is the prize
+ *   i + 1 rounds after the current one, divided by the deck size, and 0 past the end of the deal.
+ *   Only open-hand models read it, and only in open-hand games, where the order is public.
  *
  * Each model's manifest entry says which version it reads.
  */
-export const OBSERVATION_SIZES = { 1: 56, 2: 60 } as const
+export const OBSERVATION_SIZES = { 1: 56, 2: 60, 3: 72 } as const
 export type ObservationVersion = keyof typeof OBSERVATION_SIZES
-export const LATEST_OBSERVATION_VERSION: ObservationVersion = 2
+export const LATEST_OBSERVATION_VERSION: ObservationVersion = 3
+/** Upcoming prizes in a v3 observation (every face-down prize of a 13-card deal). */
+export const ORDER_SLOTS = 12
 /** The version the currently shipped (v1) models use; the new tiers in plan tasks 2.3 and 1.7 ship v2. */
 export const OBSERVATION_VERSION: ObservationVersion = 1
 export const OBSERVATION_SIZE = OBSERVATION_SIZES[OBSERVATION_VERSION]
 
 export function isObservationVersion(value: unknown): value is ObservationVersion {
-  return value === 1 || value === 2
+  return value === 1 || value === 2 || value === 3
 }
 
 export function observationSize(version: ObservationVersion): number {
@@ -68,6 +73,14 @@ export function encodeBotObservation(state: MatchState, version: ObservationVers
       (state.carriedPot + state.currentPrize) / inPlay,
       clinchNeed(state.botScore, state.humanScore, inPlay) / total,
     )
+  }
+  if (version >= 3) {
+    // The prize order is only public in an open-hand game (plan 6.7); anywhere else this would let the bot peek.
+    if (state.prizeOrder !== 'open') throw new Error('Only open-hand games show the prize order.')
+    for (let slot = 0; slot < ORDER_SLOTS; slot += 1) {
+      const prize = state.remainingPrizes[slot]
+      features.push(prize === undefined ? 0 : prize / state.deckSize)
+    }
   }
   return new Float32Array(features)
 }

@@ -84,3 +84,27 @@ export function PrizeStrip({ statuses, names, ties = 'carry' }: PrizeStripProps)
     </div>
   )
 }
+
+interface PrizeQueueProps {
+  /** The face-down prizes in the order they will be dealt (open hand, plan 6.7). */
+  readonly order: readonly Rank[]
+}
+
+/** Open hand: the prizes still to come, face up in the order they will be dealt, the next one first. */
+export function PrizeQueue({ order }: PrizeQueueProps) {
+  const rankLabel = useRankLabel()
+  const points = order.reduce((sum, rank) => sum + rank, 0)
+  return (
+    <div className="prize-queue">
+      <span className="queue-title" aria-hidden="true">{order.length ? 'Coming up' : 'Last prize'}</span>
+      {order.length > 0 && (
+        <ol aria-label={`Prizes to come, in order: ${order.map(rankLabel).join(', ')}`}>
+          {order.map((rank, index) => (
+            <li key={rank} className={`queue-card ${index === 0 ? 'next' : ''}`} aria-hidden="true">{rankLabel(rank)}</li>
+          ))}
+        </ol>
+      )}
+      {order.length > 0 && <span className="queue-points" aria-hidden="true">{points} pts</span>}
+    </div>
+  )
+}

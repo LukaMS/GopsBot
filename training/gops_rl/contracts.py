@@ -32,7 +32,10 @@ TIER_FIXTURE = FIXTURES / "tier-parity.json"
 QUICK_FIXTURE = FIXTURES / "quick-games.json"
 ADAPTIVE_FIXTURE = FIXTURES / "adaptive-parity.json"
 TIES_FIXTURE = FIXTURES / "ties-discard.json"
+OPEN_FIXTURE = FIXTURES / "open-hand.json"
 TIER_MODELS = CONTRACTS.parent / "web" / "public" / "models"
+# The observation versions a standard (hidden-order) game can be seen in; v3 adds the prize order (open hand).
+HIDDEN_ORDER_VERSIONS = (1, 2)
 # The quick games (plan 6.7): each length's tiers live in their own folder with their own manifest.
 QUICK_DECKS = (9, 7)
 RELEASES = CONTRACTS.parent / "training" / "releases"
@@ -374,7 +377,7 @@ def quick_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
         for human_bid, bot_bid in zip(match["humanBids"], match["botBids"], strict=True):
             rounds.append({
                 "round": environment.state.round_number,
-                "bot": {f"v{version}": [float(value) for value in environment.observe(1, version)] for version in sorted(OBSERVATION_SIZES)},
+                "bot": {f"v{version}": [float(value) for value in environment.observe(1, version)] for version in HIDDEN_ORDER_VERSIONS},
             })
             environment.step(human_bid, bot_bid)
         state = environment.state
@@ -450,7 +453,7 @@ def ties_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
         environment.reset(match["seed"])
         rounds = []
         for human_bid, bot_bid in zip(match["humanBids"], match["botBids"], strict=True):
-            observation = {f"v{version}": [float(value) for value in environment.observe(1, version)] for version in sorted(OBSERVATION_SIZES)}
+            observation = {f"v{version}": [float(value) for value in environment.observe(1, version)] for version in HIDDEN_ORDER_VERSIONS}
             state = environment.step(human_bid, bot_bid)
             transition = state.history[-1]
             rounds.append({
@@ -586,6 +589,110 @@ def adaptive_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
     }
 
 
+# Open hand (plan 6.7): the prize order dealt face up. A model folder per length and tie rule.
+OPEN_MATCHES = (
+    {"deckSize": 13, "seed": 4242, "ties": "carry", "humanBids": [13, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], "botBids": [1, 2, 13, 3, 5, 4, 6, 8, 7, 9, 12, 10, 11]},
+    {"deckSize": 7, "seed": 77, "ties": "discard", "humanBids": [1, 2, 3, 4, 5, 6, 7], "botBids": [7, 2, 1, 4, 3, 6, 5]},
+)
+OPEN_FOLDERS = {
+    (13, "carry"): "open",
+    (9, "carry"): "quick9-open",
+    (7, "carry"): "quick7-open",
+    (13, "discard"): "discard-open",
+    (9, "discard"): "quick9-discard-open",
+    (7, "discard"): "quick7-discard-open",
+}
+# (reward, tiebreak, ties, rounds of the positions)
+OPEN_ENDGAMES = (
+    ("win_loss", 1e-3, "carry", (8, 9, 9, 10, 10, 11, 11, 12, 12, 13)),
+    ("win_loss", 1e-3, "discard", (8, 9, 10, 11, 12)),
+    ("margin", 0.0, "carry", (9, 10, 11, 12)),
+)
+
+
+def open_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
+    """Open hand (plan 6.7), as the browser must play it.
+
+    - ``matches``: seeded open-hand matches with fixed bids: the prize order and the bot's v3
+      observation (which lists the face-down prizes in reveal order) before every round;
+    - ``endgames``: exact known-order endgames (``OrderedSolver``): strategy, value and payoff;
+    - ``experts``: for each open-hand folder that is exported, the Expert's games, replayed round by round.
+    """
+    from .agents import HEURISTICS
+    from .environment import shuffled_prizes
+    from .export import _sha256
+    from .solver import OrderedSolver
+    from .tiers import load_tier
+
+    matches = []
+    for match in OPEN_MATCHES:
+        environment = GOPSEnvironment(match["deckSize"], ties=match["ties"])
+        environment.reset(match["seed"])
+        rounds = []
+        for human_bid, bot_bid in zip(match["humanBids"], match["botBids"], strict=True):
+            rounds.append({"round": environment.state.round_number, "bot": [float(value) for value in environment.observe(1, 3)]})
+            environment.step(human_bid, bot_bid)
+        human, bot = environment.state.scores
+        matches.append({**match, "prizeOrder": shuffled_prizes(match["seed"], match["deckSize"]), "rounds": rounds, "expected": {"humanScore": int(human), "botScore": int(bot)}})
+
+    endgames = []
+    mask = lambda cards: sum(1 << (card - 1) for card in cards)  # noqa: E731
+    for index, (reward, tiebreak, ties, rounds_list) in enumerate(OPEN_ENDGAMES):
+        solver = OrderedSolver(13, reward, tiebreak=tiebreak, ties=ties)
+        for environment in search_positions(6901 + index, rounds_list, ties=ties):
+            state = environment.view()
+            own, rival = ((np.nonzero(environment.hands[0, seat])[0] + 1).tolist() for seat in (0, 1))
+            order = [int(prize) for prize in environment.prize_order[0, state.round_number :]]
+            pot = int(state.current_prize[0] + state.carried_pot[0])
+            margin = int(state.scores[0, 0] - state.scores[0, 1])
+            value, strategy = solver.strategy(mask(own), mask(rival), tuple(order), pot, margin)
+            payoff = solver.payoff(mask(own), mask(rival), tuple(order), pot, margin)
+            endgames.append({
+                "reward": reward,
+                "tiebreak": tiebreak,
+                "ties": ties,
+                "round": int(state.round_number),
+                "own": own,
+                "rival": rival,
+                "order": order,
+                "pot": pot,
+                "margin": margin,
+                "cards": list(strategy),
+                "strategy": [float(p) for p in strategy.values()],
+                "value": float(value),
+                "payoff": [[float(x) for x in row] for row in payoff],
+            })
+
+    experts = []
+    for (deck_size, ties), name in OPEN_FOLDERS.items():
+        folder = models_dir / name
+        if not (folder / "manifest.json").exists():
+            continue
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        entry = next(item for item in manifest["models"] if item["difficulty"] == "expert")
+        expert = load_tier(folder / entry["file"], seed=37, name="expert")
+        opponents = [HEURISTICS[opponent](19) for opponent in QUICK_EXPERT_OPPONENTS]
+        rounds = expert_games(expert, opponents, deck_size, 7000 + deck_size + (50 if ties == "discard" else 0), ties=ties)
+        experts.append({
+            "deckSize": deck_size,
+            "ties": ties,
+            "file": f"{name}/{entry['file']}",
+            "sha256": _sha256(folder / entry["file"]),
+            "games": [{"opponent": opponent, "rounds": rounds[game]} for game, opponent in enumerate(QUICK_EXPERT_OPPONENTS)],
+        })
+
+    return {
+        "schemaVersion": 1,
+        "description": "Open hand (plan 6.7): seeded open-hand matches with the bot's v3 observations, exact known-order endgames, and each open-hand Expert's games replayed round by round; the bot is seat 1 in the matches and seat 0 elsewhere.",
+        "endgameStrategyTolerance": 1e-6,
+        "strategyTolerance": 1e-3,
+        "budgetTolerance": 1e-4,
+        "matches": matches,
+        "endgames": endgames,
+        "experts": experts,
+    }
+
+
 def write_fixtures() -> Path:
     OBSERVATION_FIXTURE.write_text(json.dumps(observation_fixture(), indent=1) + "\n", encoding="utf-8")
     MLP_FIXTURE.write_text(json.dumps(mlp_fixture(), indent=1) + "\n", encoding="utf-8")
@@ -596,4 +703,5 @@ def write_fixtures() -> Path:
         ADAPTIVE_FIXTURE.write_text(json.dumps(adaptive_fixture()) + "\n", encoding="utf-8")
     QUICK_FIXTURE.write_text(json.dumps(quick_fixture()) + "\n", encoding="utf-8")
     TIES_FIXTURE.write_text(json.dumps(ties_fixture()) + "\n", encoding="utf-8")
+    OPEN_FIXTURE.write_text(json.dumps(open_fixture()) + "\n", encoding="utf-8")
     return OBSERVATION_FIXTURE

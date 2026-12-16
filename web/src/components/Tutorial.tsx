@@ -10,7 +10,7 @@ const steps = [
   {
     eyebrow: 'Step 1 of 3',
     title: 'A prize appears',
-    body: 'Each round reveals one diamond. Its rank is its point value. A tied prize joins the next one, so the stakes can grow quickly. (Pick “Ties discard” to have tied prizes thrown away instead.)',
+    body: 'Each round reveals one diamond. Its rank is its point value. A tied prize joins the next one, so the stakes can grow quickly. (Pick “Ties discard” to have tied prizes thrown away instead, or “Open hand” to deal every prize face up, in order, before round 1.)',
   },
   {
     eyebrow: 'Step 2 of 3',

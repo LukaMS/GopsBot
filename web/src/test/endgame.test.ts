@@ -128,7 +128,7 @@ describe('the search bot plays the exact endgame', () => {
     }
     const opening = searchFixture.cases.find((entry) => entry.round === 1)!
     expect(searchStrategy(model, positionFromObservation(opening.observation)).source).toBe('opening')
-  })
+  }, 60000) // a few seconds alone; slower when the suite runs in parallel
 
   it('can be told to use the network in the endgame too', () => {
     const sample = searchFixture.cases.find((entry) => entry.round === 11)!

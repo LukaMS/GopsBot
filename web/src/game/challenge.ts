@@ -1,9 +1,9 @@
 import { PERSONAS } from './personas'
-import { FULL_DECK, isDeckSize, type DeckSize, type Difficulty, type TieRule } from './engine'
+import { FULL_DECK, isDeckSize, type DeckSize, type Difficulty, type PrizeOrder, type TieRule } from './engine'
 
 /**
  * A deal to play against a tier, as shared in a challenge link (`?seed=…&tier=…`, plus `&cards=9` or
- * `7` for a quick game and `&ties=discard` under the "ties discard" rule).
+ * `7` for a quick game, `&ties=discard` under the "ties discard" rule and `&order=open` for open hand).
  */
 export interface Challenge {
   readonly seed: number
@@ -12,6 +12,8 @@ export interface Challenge {
   readonly deckSize?: DeckSize
   /** `discard` under the "ties discard" rule (plan 6.7); absent under the standard rule. */
   readonly tieRule?: TieRule
+  /** `open` when the prize order is face up (plan 6.7, open hand); absent when hidden. */
+  readonly prizeOrder?: PrizeOrder
 }
 
 const MAX_SEED = 0xffffffff
@@ -36,9 +38,18 @@ export function parseChallenge(search: string): Challenge | null {
   const deckSize: DeckSize = cards
   if (tiesText !== null && tiesText !== 'carry' && tiesText !== 'discard') return null
   const discard = tiesText === 'discard'
-  // Echo plays full standard games only, so a quick or discard Echo link is as broken as any other bad value.
-  if (tier === 'adaptive' && (deckSize !== FULL_DECK || discard)) return null
-  return { seed, tier: tier as Difficulty, ...(deckSize !== FULL_DECK ? { deckSize } : {}), ...(discard ? { tieRule: 'discard' as const } : {}) }
+  const orderText = params.get('order')
+  if (orderText !== null && orderText !== 'hidden' && orderText !== 'open') return null
+  const open = orderText === 'open'
+  // Echo plays full standard games only, so a quick, discard or open-hand Echo link is as broken as any other bad value.
+  if (tier === 'adaptive' && (deckSize !== FULL_DECK || discard || open)) return null
+  return {
+    seed,
+    tier: tier as Difficulty,
+    ...(deckSize !== FULL_DECK ? { deckSize } : {}),
+    ...(discard ? { tieRule: 'discard' as const } : {}),
+    ...(open ? { prizeOrder: 'open' as const } : {}),
+  }
 }
 
 /** The same page with the challenge in its query, dropping any other query and the hash. */
@@ -47,6 +58,7 @@ export function challengeUrl(currentHref: string, challenge: Challenge): string 
   const params = new URLSearchParams({ seed: String(challenge.seed), tier: challenge.tier })
   if (challenge.deckSize && challenge.deckSize !== FULL_DECK) params.set('cards', String(challenge.deckSize))
   if (challenge.tieRule === 'discard') params.set('ties', 'discard')
+  if (challenge.prizeOrder === 'open') params.set('order', 'open')
   url.search = params.toString()
   url.hash = ''
   return url.toString()

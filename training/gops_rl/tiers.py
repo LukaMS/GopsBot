@@ -295,6 +295,14 @@ def expert_header(agent, deck_size: int = 13, ties: str = "carry") -> dict:
     matrices) precomputed. Only a "discard" header names its rule, so standard files are unchanged."""
     from .search import ENDGAME_TIEBREAK, opening_positions
 
+    if agent.open_order:
+        # Open hand (plan 6.7): round 1 depends on the whole prize order, so nothing is precomputed
+        # and the browser searches round 1 like any other (13 x 13 children, no reveals to average).
+        header = {"reward": agent.reward, "deckSize": deck_size, **({"ties": ties} if ties != "carry" else {}), "prizeOrder": "open", "openings": []}
+        header["exploit"] = expert_exploit_header(agent)
+        if agent.endgame_cards:
+            header["endgame"] = {"cards": agent.endgame_cards, "tiebreak": ENDGAME_TIEBREAK}
+        return header
     observations, masks, state = opening_positions(deck_size, agent.observation_version, ties)
     cards, matrices = agent.payoff_matrices(observations, state, np.zeros(deck_size, dtype=np.int64))
     if not np.array_equal(cards, np.tile(np.arange(1, deck_size + 1), (deck_size, 1))):
@@ -313,17 +321,21 @@ def expert_header(agent, deck_size: int = 13, ties: str = "carry") -> dict:
         "openings": openings,
         "openingValues": values,
         "openingMatrices": [[[float(x) for x in row] for row in matrix] for matrix in matrices],
-        "exploit": {
-            "exploitation": agent.exploitation,
-            "safety": agent.safety,
-            "levels": list(agent.levels),
-            "lapse": agent.opponent_model.lapse,
-            "hypotheses": [hypothesis_json(h) for h in agent.opponent_model.hypotheses],
-        },
+        "exploit": expert_exploit_header(agent),
     }
     if agent.endgame_cards:
         header["endgame"] = {"cards": agent.endgame_cards, "tiebreak": ENDGAME_TIEBREAK}
     return header
+
+
+def expert_exploit_header(agent) -> dict:
+    return {
+        "exploitation": agent.exploitation,
+        "safety": agent.safety,
+        "levels": list(agent.levels),
+        "lapse": agent.opponent_model.lapse,
+        "hypotheses": [hypothesis_json(h) for h in agent.opponent_model.hypotheses],
+    }
 
 
 def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Path:
@@ -340,13 +352,17 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
 
     A config for the "ties discard" rule (plan 6.7) adds ``"ties": "discard"``. Its Expert checkpoint
     must have been trained under that rule, and its manifest and Expert header say ``"ties"``.
+
+    An open-hand config (plan 6.7) adds ``"prizeOrder": "open"``. Its Expert checkpoint must be an
+    open-hand (v3) value network; personas and policies don't read the order. Its manifest and
+    Expert header say ``"prizeOrder"``.
     """
     from datetime import datetime, timezone
 
     from .exploit import ExploitingSearchAgent
     from .export import _export_checkpoint, _sha256
-    from .environment import check_ties
-    from .search import checkpoint_deck_size, checkpoint_ties
+    from .environment import OBSERVATION_SIZES, check_order, check_ties
+    from .search import checkpoint_deck_size, checkpoint_order, checkpoint_ties
 
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     deck_size = int(config.get("deckSize", 13))
@@ -354,7 +370,8 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
         raise ValueError("deckSize must be between 2 and 13")
     version = str(config.get("version", version))
     ties = check_ties(str(config.get("ties", "carry")))
-    deck_suffix = ("" if deck_size == 13 else f"-deck{deck_size}") + ("" if ties == "carry" else f"-{ties}")
+    order = check_order(str(config.get("prizeOrder", "hidden")))
+    deck_suffix = ("" if deck_size == 13 else f"-deck{deck_size}") + ("" if ties == "carry" else f"-{ties}") + ("" if order == "hidden" else f"-{order}")
     output_dir.mkdir(parents=True, exist_ok=True)
     entries = []
     for difficulty in TIER_ORDER:
@@ -385,6 +402,9 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
             trained_ties = checkpoint_ties(Path(tier["checkpoint"]))
             if trained_ties != ties:
                 raise ValueError(f"{tier['checkpoint']} was trained with ties {trained_ties}, not {ties}")
+            trained_order = checkpoint_order(Path(tier["checkpoint"]))
+            if trained_order != order:
+                raise ValueError(f"{tier['checkpoint']} was trained for a {trained_order} prize order, not {order}")
             file = output_dir / f"{difficulty}-{version}.gmlp"
             agent = ExploitingSearchAgent.from_checkpoint(
                 Path(tier["checkpoint"]),
@@ -404,7 +424,7 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
                 "label": difficulty.title(),
                 "engine": engine,
                 "file": file.name,
-                "observationSize": 60 if observation_version == 2 else 56,
+                "observationSize": OBSERVATION_SIZES[observation_version],
                 "observationVersion": observation_version,
                 "sha256": _sha256(file),
                 "modelVersion": f"2.0.0-{difficulty}{deck_suffix}",
@@ -419,6 +439,7 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
         "actionSize": 13,
         **({"deckSize": deck_size} if deck_size != 13 else {}),
         **({"ties": ties} if ties != "carry" else {}),
+        **({"prizeOrder": order} if order != "hidden" else {}),
         "tierConfig": Path(config_path).as_posix(),
         "models": entries,
     }

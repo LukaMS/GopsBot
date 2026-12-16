@@ -34,7 +34,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   try {
     if (message.type === 'init') {
       const key = engineKey(message.modelUrl, message.variant)
-      if (!engines.has(key)) engines.set(key, createEngine(await fetchVerifiedModel(message.modelUrl, message.sha256), message.variant, message.deckSize ?? 13, message.ties ?? 'carry'))
+      if (!engines.has(key)) engines.set(key, createEngine(await fetchVerifiedModel(message.modelUrl, message.sha256), message.variant, message.deckSize ?? 13, message.ties ?? 'carry', message.prizeOrder ?? 'hidden'))
       post({ type: 'ready', requestId: message.requestId })
       return
     }

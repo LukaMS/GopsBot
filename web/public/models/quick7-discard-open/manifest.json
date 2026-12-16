@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-16T16:17:52.346598+00:00",
+  "actionSize": 13,
+  "deckSize": 7,
+  "ties": "discard",
+  "prizeOrder": "open",
+  "tierConfig": "training/configs/tiers-quick7-discard-open.json",
+  "models": [
+    {
+      "difficulty": "beginner",
+      "label": "Beginner",
+      "engine": "persona",
+      "file": "beginner-q7do.json",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "0279be5e022aecd398d510867bfcba40fc4543e1566e41948fc6c2644e3fb85d",
+      "modelVersion": "2.0.0-beginner-deck7-discard-open",
+      "trainingRun": "persona",
+      "settings": {
+        "noise": 4.0,
+        "carryWeight": 0.5,
+        "waste": 0.6,
+        "wasteCards": 3
+      },
+      "metrics": {
+        "parityMaxDifference": 0.0
+      }
+    },
+    {
+      "difficulty": "casual",
+      "label": "Casual",
+      "engine": "persona",
+      "file": "casual-q7do.json",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "43b8ef17bd1fcb67b3b3786b5429c70c93aa473295e667e438ca43e5f335b4d1",
+      "modelVersion": "2.0.0-casual-deck7-discard-open",
+      "trainingRun": "persona",
+      "settings": {
+        "noise": 2.0,
+        "carryWeight": 0.5,
+        "waste": 0.1,
+        "wasteCards": 2
+      },
+      "metrics": {
+        "parityMaxDifference": 0.0
+      }
+    },
+    {
+      "difficulty": "skilled",
+      "label": "Skilled",
+      "engine": "persona",
+      "file": "skilled-q7do.json",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "5d007413ed90ecec5501c3bd92bd3d721f187db83cfdcf6c6c9eb69a6b85fec1",
+      "modelVersion": "2.0.0-skilled-deck7-discard-open",
+      "trainingRun": "persona",
+      "settings": {
+        "noise": 0.25,
+        "carryWeight": 0.5,
+        "waste": 0.0,
+        "wasteCards": 2
+      },
+      "metrics": {
+        "parityMaxDifference": 0.0
+      }
+    },
+    {
+      "difficulty": "expert",
+      "label": "Expert",
+      "engine": "exploit",
+      "file": "expert-q7do.gmlp",
+      "observationSize": 72,
+      "observationVersion": 3,
+      "sha256": "9190acb10fad0f14bf22e08d8d19344d226932dda4f9950c7b5e6532a1a07115",
+      "modelVersion": "2.0.0-expert-deck7-discard-open",
+      "trainingRun": "value-deck7-discard-open-i60",
+      "settings": {
+        "exploitation": 1.0,
+        "safety": 0.3,
+        "endgameCards": 6
+      },
+      "metrics": {
+        "parityMaxDifference": 5.960464477539062e-07
+      }
+    }
+  ]
+}

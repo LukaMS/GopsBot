@@ -1,0 +1,47 @@
+{
+  "description": "Plan 6.7 open hand, 13 cards, ties carry: the prize order is dealt face up. The lower tiers are tiers-v2.json's (they don't read the order); the Expert searches over an open-hand (v3) value net that does. League report in training/reports/league-open/. Write with: python -m training.gops_rl export-tiers --config training/configs/tiers-open.json --output web/public/models/open",
+  "prizeOrder": "open",
+  "version": "v2o",
+  "tiers": {
+    "beginner": {
+      "engine": "persona",
+      "persona": {
+        "noise": 4.0,
+        "carryWeight": 0.5,
+        "waste": 0.5,
+        "wasteCards": 3
+      }
+    },
+    "casual": {
+      "engine": "policy",
+      "checkpoint": "training/releases/ppo-deck13-baseline-u1050.pt",
+      "temperature": 1.5,
+      "persona": {
+        "noise": 3.0,
+        "carryWeight": 0.5,
+        "waste": 0.3,
+        "wasteCards": 3
+      },
+      "personaWeight": 0.6
+    },
+    "skilled": {
+      "engine": "policy",
+      "checkpoint": "training/releases/ppo-deck13-baseline-u1050.pt",
+      "temperature": 1.0,
+      "persona": {
+        "noise": 0.4,
+        "carryWeight": 0.5,
+        "waste": 0.0,
+        "wasteCards": 3
+      },
+      "personaWeight": 0.6
+    },
+    "expert": {
+      "engine": "exploit",
+      "checkpoint": "training/releases/value-deck13-open-i40.pt",
+      "exploitation": 1.0,
+      "safety": 0.1,
+      "endgameCards": 5
+    }
+  }
+}

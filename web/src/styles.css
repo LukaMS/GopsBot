@@ -234,6 +234,8 @@ button.playing-card { cursor: pointer; color: var(--ink); }
 .round-marker strong { color: var(--paper); font-family: var(--display); font-size: 1.3rem; }
 /* Plan 6.7: the "ties discard" rule is named at the table, beside the round. */
 .rule-chip { align-self: center; padding: 3px 8px; border: 1px dashed rgba(247,243,233,.45); border-radius: 10px; color: var(--paper); font-size: .58rem; letter-spacing: .08em; white-space: nowrap; }
+/* Open hand and ties discard together (plan 6.7): one chip, the parts separated by a dot, stacked on phones. */
+.rule-part + .rule-part::before { content: ' · '; }
 .game-actions { justify-self: end; display: flex; align-items: center; gap: 12px; }
 .difficulty-pill { padding: 4px 13px 4px 5px; display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(247,243,233,.2); border-radius: 20px; font-size: .58rem; letter-spacing: .12em; text-transform: uppercase; }
 .pill-name { font-weight: 750; }
@@ -553,6 +555,8 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
   /* The rule chip sits under the round number, so the topbar keeps its buttons on screen. */
   .round-marker:has(.rule-chip) { display: grid; grid-template-columns: auto auto; column-gap: 5px; align-items: baseline; justify-items: center; }
   .round-marker .rule-chip { grid-column: 1 / -1; margin-top: 1px; padding: 1px 6px; font-size: .7rem; letter-spacing: .02em; text-transform: none; }
+  .round-marker .rule-part { display: block; text-align: center; line-height: 1.15; }
+  .round-marker .rule-part + .rule-part::before { content: none; }
   .settings-modal { padding: 26px 22px 22px; }
   .game-actions { gap: 8px; }
   .hand-heading { padding-inline: 8px; }
@@ -791,4 +795,17 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
   .length-picker { flex-direction: column; align-items: stretch; gap: 10px; }
   .length-option { min-width: 0; flex: 1; padding: 11px 12px; }
   .length-points { display: none; }
+}
+
+/* Open hand (plan 6.7): the prizes still to come, face up in deal order. */
+.prize-queue { margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.prize-queue ol { margin: 0; padding: 0; display: flex; gap: 4px; list-style: none; }
+.queue-title, .queue-points { color: var(--felt-soft); font-size: .62rem; letter-spacing: .08em; text-transform: uppercase; }
+.queue-card { min-width: 22px; height: 30px; padding: 0 3px; display: grid; place-items: center; border-radius: 4px; background: #fffcf3; color: var(--red); font-family: var(--display); font-size: .78rem; font-weight: 700; }
+.queue-card.next { outline: 2px solid #e49a58; outline-offset: 1px; }
+@media (max-width: 620px) {
+  .prize-queue { margin-top: 6px; gap: 5px; }
+  .prize-queue ol { gap: 3px; }
+  .queue-title, .queue-points { font-size: .7rem; letter-spacing: .02em; text-transform: none; }
+  .queue-card { min-width: 19px; height: 25px; font-size: .72rem; }
 }

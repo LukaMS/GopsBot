@@ -127,9 +127,9 @@ def test_search_children_carry_no_pot_under_discard(monkeypatch):
     seen = {}
     original = agent._values
 
-    def spy(deck_size, round_number, hands, unrevealed, prize, carried, scores, ties="carry"):
+    def spy(deck_size, round_number, hands, unrevealed, prize, carried, scores, ties="carry", order=None):
         seen[ties] = np.asarray(carried)
-        return original(deck_size, round_number, hands, unrevealed, prize, carried, scores, ties)
+        return original(deck_size, round_number, hands, unrevealed, prize, carried, scores, ties, order)
 
     monkeypatch.setattr(agent, "_values", spy)
     for ties in ("carry", "discard"):

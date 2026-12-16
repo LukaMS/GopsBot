@@ -110,7 +110,7 @@ describe('shipped tiers', () => {
     expect([...sources].sort()).toEqual(['endgame', 'network', 'opening'])
     // The fixture exercises exploitation: some budgets grow well past the starting one.
     expect(Math.max(...fixture.expert.flatMap((game) => game.rounds.map((round) => round.budget)))).toBeGreaterThan(0.5)
-  })
+  }, 60000) // about 2 s alone, past the default 5 s when the whole suite runs in parallel
 
   it('every engine plays a legal card for every fixture position', () => {
     for (const entry of manifest.models) {

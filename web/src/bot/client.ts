@@ -1,11 +1,11 @@
-import type { Rank, TieRule } from '../game/engine'
+import type { PrizeOrder, Rank, TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import type { PositionAnalysis } from './analysis'
 import type { SearchPosition } from './search'
 import type { BotEngine, EngineVariant, WorkerRequest, WorkerResponse } from './types'
 
 type WorkerRequestPayload =
-  | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule }
+  | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule; prizeOrder?: PrizeOrder }
   | { type: 'choose'; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
   | { type: 'analyze'; modelUrl: string; position: SearchPosition }
   | { type: 'learn'; modelUrl: string; bids: PlayerBid[] }
@@ -25,16 +25,23 @@ interface ModelRef {
   readonly deckSize?: number
   /** The tie rule from its manifest; `carry` when absent (plan 6.7). */
   readonly ties?: TieRule
+  /** The prize order from its manifest; `hidden` when absent (plan 6.7, open hand). */
+  readonly prizeOrder?: PrizeOrder
 }
 
-/** The deal a model is loaded for: its manifest's length and tie rule, either left out when standard. */
+/** The deal a model is loaded for: its manifest's length, tie rule and prize order, each left out when standard. */
 export interface DealRules {
   readonly deckSize?: number
   readonly ties?: TieRule
+  readonly prizeOrder?: PrizeOrder
 }
 
 function rulesOf(rules: DealRules = {}): DealRules {
-  return { ...(rules.deckSize ? { deckSize: rules.deckSize } : {}), ...(rules.ties && rules.ties !== 'carry' ? { ties: rules.ties } : {}) }
+  return {
+    ...(rules.deckSize ? { deckSize: rules.deckSize } : {}),
+    ...(rules.ties && rules.ties !== 'carry' ? { ties: rules.ties } : {}),
+    ...(rules.prizeOrder && rules.prizeOrder !== 'hidden' ? { prizeOrder: rules.prizeOrder } : {}),
+  }
 }
 
 /** Longest a model may take to download and verify. A slow phone connection needs this much. */

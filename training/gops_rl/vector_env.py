@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .environment import MAX_RANK, OBSERVATION_SIZES, GOPSEnvironment, check_ties, observation_size
+from .environment import MAX_RANK, OBSERVATION_SIZES, ORDER_SLOTS, GOPSEnvironment, check_ties, observation_size
 
 _CARDS = np.arange(1, MAX_RANK + 1)
 
@@ -138,13 +138,15 @@ class VectorGOPSEnvironment:
         carried_pot: np.ndarray,
         scores: np.ndarray,
         ties: str = "carry",
+        order: np.ndarray | None = None,
     ) -> "VectorGOPSEnvironment":
         """An environment set to arbitrary mid-game positions that all share ``round_number``.
 
         ``hands`` is (N, 2, 13) and ``unrevealed_prizes`` (N, 13), both boolean; the current
-        prize is not in ``unrevealed_prizes``. The past deal is unknown (``bids`` stay zero) and
-        the future prizes are revealed in ascending order, so these positions are for querying
-        agents and stepping, not for replaying a seeded deal.
+        prize is not in ``unrevealed_prizes``. The past deal is unknown (``bids`` stay zero). The
+        future prizes are revealed in ascending order, or in ``order`` (N, prizes left after the
+        current one), 1-based, when given (an open-hand position, plan 6.7), so these positions are
+        for querying agents and stepping, not for replaying a seeded deal.
         """
         environment = cls(deck_size, ties)
         hands = np.asarray(hands, dtype=bool).copy()
@@ -167,7 +169,17 @@ class VectorGOPSEnvironment:
         environment.prize_order = np.zeros((count, deck_size), dtype=np.int64)
         environment.prize_order[:, round_number - 1] = current_prize
         if left > 1:
-            environment.prize_order[:, round_number:] = np.nonzero(unrevealed)[1].reshape(count, left - 1) + 1
+            if order is None:
+                environment.prize_order[:, round_number:] = np.nonzero(unrevealed)[1].reshape(count, left - 1) + 1
+            else:
+                order = np.asarray(order, dtype=np.int64).reshape(count, left - 1)
+                if np.any((order < 1) | (order > deck_size)):
+                    raise ValueError("order holds a card outside the deck")
+                given = np.zeros((count, MAX_RANK), dtype=bool)
+                given[rows[:, None], order - 1] = True
+                if np.any(given != unrevealed) or np.any(given.sum(axis=1) != left - 1):
+                    raise ValueError("order must list each unrevealed prize once")
+                environment.prize_order[:, round_number:] = order
         environment.hands = hands
         environment.unrevealed_prizes = unrevealed
         environment.carried_pot = np.asarray(carried_pot, dtype=np.int64).copy()
@@ -195,7 +207,7 @@ class VectorGOPSEnvironment:
     def observe(self, players: int | np.ndarray, version: int = 1) -> np.ndarray:
         """The observation for each game from ``players``' seat, matching ``GOPSEnvironment.observe``.
 
-        Shape (N, 56) for version 1 and (N, 60) for version 2.
+        Shape (N, 56) for version 1, (N, 60) for version 2 and (N, 72) for version 3.
         """
         self._require_open()
         seats = self._seats(players)
@@ -220,6 +232,11 @@ class VectorGOPSEnvironment:
             observation[:, 57] = in_play / denominator
             observation[:, 58] = (self.carried_pot + self.current_prize) / in_play
             observation[:, 59] = np.maximum(0, (rival + in_play - own) // 2 + 1) / denominator
+        if observation.shape[1] > OBSERVATION_SIZES[2]:
+            # The face-down prizes in the order they come (plan 6.7, open hand).
+            upcoming = self.prize_order[:, self.rounds_played + 1 :]
+            observation[:, 60 : 60 + upcoming.shape[1]] = upcoming / float(self.deck_size)
+            assert upcoming.shape[1] <= ORDER_SLOTS
         return observation
 
     def step(self, bids_player_zero: np.ndarray, bids_player_one: np.ndarray) -> BatchState:
