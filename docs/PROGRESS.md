@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-16)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** 6.13, loading variant models on demand instead of precaching them all.
+- **Next:** no open tasks in §3 remain; check the plan for new ones.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.7 (all three slices), 6.10, 6.11 and 6.12 commits are local until the user asks for a push.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.7 (all three slices), 6.10, 6.11, 6.12 and 6.13 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.13 Load variant models on demand (2026-12-16)
+- **Change:** `web/vite-plugin-offline.ts`. `SKIP` now matches `models/<folder>/…`, so the precache keeps only the standard 13-card tiers (`models/*.json|gmlp` and `manifest.json`). In the worker, a fetch of a variant file is cache-first, stored on a network success; the fetch of a variant `manifest.json` also fetches every file the manifest lists (`cacheFolder`, kept alive with `event.waitUntil`), so a folder is complete after one visit. The cache name is a hash of the precache, so a new build drops the old runtime copies and they reload on demand.
+- **Test:** `e2e/offline.spec.ts` (new): after the first visit no variant file is cached; choosing Quick 9 caches its manifest and four tier files; offline, all five answer 200 and an unvisited folder (`quick7`) doesn't.
+- **Checks:** lint, 243 unit tests, build, 90 e2e (chromium and mobile-chromium). Python untouched, so its tests weren't re-run. No UI change, so no screenshots.
+- **Not verified:** the saving on a real network (the precache list is now 5 model files instead of 25 folders' worth, by reading `dist/sw.js`); behaviour on a browser other than Chromium.
 
 ### 6.12 Calibrate the ties-discard ladders (2026-12-16)
 - **Why the top steps were steep:** under discard the old Skilled (noise 0.25, no waste) is almost exactly `match-prize`. The 9-card league had the Expert beating match-prize 0.90 and Skilled 0.88, while `match-prize+1` held it to 0.69 and still beat Casual 0.75. Outbidding a prize matcher by one wins the prize, and a tie costs nothing extra once it's discarded, so a matcher is easy to read. A noisier matcher doesn't help: it gets weaker against Casual faster than it gets harder to read.

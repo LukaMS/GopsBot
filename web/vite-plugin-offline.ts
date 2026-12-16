@@ -4,7 +4,10 @@ import { join, relative, sep } from 'node:path'
 import type { Plugin } from 'vite'
 
 // Files the offline copy doesn't need: the service worker itself, source maps and the social-share image.
-const SKIP = /(^sw\.js$|\.map$|^og\.jpg$)/
+// The variant model folders (`models/<folder>/…`: quick games, ties discard, open hand) aren't precached
+// either: the worker caches a folder the first time it's used (plan 6.13). The standard 13-card tiers
+// sit directly in `models/` and stay in the precache.
+const SKIP = /(^sw\.js$|\.map$|^og\.jpg$|^models\/[^/]+\/)/
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -30,21 +33,49 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+const MODELS = new URL('models/', self.registration.scope).href
+
+// A variant folder's file: models/<folder>/<file>. These aren't precached; they're cached when first used.
+function isVariantFile(url) {
+  return url.href.startsWith(MODELS) && url.href.slice(MODELS.length).split('/').length === 2
+}
+
+// Fetches every model a variant folder's manifest lists, so a folder played once works offline whole.
+async function cacheFolder(manifestUrl) {
+  const cache = await caches.open(CACHE)
+  const cached = await cache.match(manifestUrl, { ignoreVary: true })
+  if (!cached) return
+  const manifest = await cached.clone().json()
+  await Promise.all(
+    (manifest.models || []).map(async (model) => {
+      const href = new URL(model.file, manifestUrl).href
+      if (await cache.match(href, { ignoreVary: true })) return
+      const response = await fetch(href)
+      if (response.ok) await cache.put(href, response)
+    }),
+  )
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== self.location.origin) return
-  event.respondWith(
-    (async () => {
-      const cache = await caches.open(CACHE)
-      // Every page URL (including ?seed=… challenge links) is the same single-page app.
-      // ignoreVary: the files are static, and a dev or preview server's Vary header (e.g. Origin)
-      // would otherwise stop a script request from matching the copy stored by the precache.
-      const key = request.mode === 'navigate' ? new URL('index.html', self.registration.scope).href : request
-      const cached = await cache.match(key, { ignoreVary: true })
-      return cached || fetch(request)
-    })(),
-  )
+  const variant = isVariantFile(url)
+  const response = (async () => {
+    const cache = await caches.open(CACHE)
+    // Every page URL (including ?seed=… challenge links) is the same single-page app.
+    // ignoreVary: the files are static, and a dev or preview server's Vary header (e.g. Origin)
+    // would otherwise stop a script request from matching the copy stored by the precache.
+    const key = request.mode === 'navigate' ? new URL('index.html', self.registration.scope).href : request
+    const cached = await cache.match(key, { ignoreVary: true })
+    if (cached) return cached
+    const fetched = await fetch(request)
+    if (variant && fetched.ok) await cache.put(request, fetched.clone())
+    return fetched
+  })()
+  event.respondWith(response)
+  // The first request into a variant folder is its manifest: keep the folder's other files too.
+  if (variant && url.pathname.endsWith('/manifest.json')) event.waitUntil(response.then(() => cacheFolder(url.href)).catch(() => undefined))
 })
 `
 
