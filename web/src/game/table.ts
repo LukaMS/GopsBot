@@ -4,20 +4,26 @@ import { deckRanks, FULL_DECK, totalPoints, type MatchState, type Rank, type Rou
 export const TOTAL_POINTS = totalPoints(FULL_DECK)
 
 /** Where each prize card stands, as seen from the table. */
-export type PrizeStatus = 'upcoming' | 'current' | 'carried' | 'human' | 'bot' | 'unclaimed'
+export type PrizeStatus = 'upcoming' | 'current' | 'carried' | 'human' | 'bot' | 'unclaimed' | 'discarded'
 
 /**
  * Resolve every prize's status from the played rounds.
  *
  * Tied prizes stay ``carried`` until a later round is won, then belong to that winner.
  * ``current`` is the prize on the table now (null between rounds or after the match).
- * When the match is over, prizes still carried after a final tie are ``unclaimed``.
+ * When the match is over, prizes still carried after a final tie are ``unclaimed``. Under the
+ * "ties discard" rule (plan 6.7) a tied prize is ``discarded`` at once.
  */
 export function prizeStatuses(history: readonly RoundResult[], current: Rank | null, complete = false, deckSize: number = FULL_DECK): Map<Rank, PrizeStatus> {
   const statuses = new Map<Rank, PrizeStatus>(deckRanks(deckSize).map((rank) => [rank, 'upcoming']))
   let pending: Rank[] = []
   for (const round of history) {
     pending.push(round.prize)
+    if (isDiscard(round)) {
+      for (const prize of pending) statuses.set(prize, 'discarded')
+      pending = []
+      continue
+    }
     if (round.winner === 'tie') continue
     for (const prize of pending) statuses.set(prize, round.winner)
     pending = []
@@ -35,13 +41,26 @@ export function prizeStatuses(history: readonly RoundResult[], current: Rank | n
  */
 export type Outlook = 'open' | 'human-clinched' | 'bot-clinched'
 
-/** Points not yet awarded to either player, including the current prize and any carried pot. */
-export function pointsInPlay(humanScore: number, botScore: number, deckSize: number = FULL_DECK): number {
-  return totalPoints(deckSize) - humanScore - botScore
+/** A tie whose pot was thrown away (the "ties discard" rule) rather than carried. */
+function isDiscard(round: RoundResult): boolean {
+  return round.winner === 'tie' && round.carriedAfter === 0
 }
 
-export function matchOutlook(humanScore: number, botScore: number, deckSize: number = FULL_DECK): Outlook {
-  const left = pointsInPlay(humanScore, botScore, deckSize)
+/** Points lost to discarded ties: nobody can win them any more. Always 0 under the standard rule. */
+export function discardedPoints(history: readonly RoundResult[]): number {
+  return history.reduce((sum, round) => sum + (isDiscard(round) ? round.potValue : 0), 0)
+}
+
+/**
+ * Points not yet awarded to either player, including the current prize and any carried pot.
+ * `discarded` (see `discardedPoints`) is what ties have thrown away under the "ties discard" rule.
+ */
+export function pointsInPlay(humanScore: number, botScore: number, deckSize: number = FULL_DECK, discarded = 0): number {
+  return totalPoints(deckSize) - humanScore - botScore - discarded
+}
+
+export function matchOutlook(humanScore: number, botScore: number, deckSize: number = FULL_DECK, discarded = 0): Outlook {
+  const left = pointsInPlay(humanScore, botScore, deckSize, discarded)
   const lead = humanScore - botScore
   if (lead > left) return 'human-clinched'
   if (-lead > left) return 'bot-clinched'
@@ -59,9 +78,9 @@ export function scoresBeforeLastRound(state: MatchState): { humanScore: number; 
   return { humanScore: previous?.humanScore ?? 0, botScore: previous?.botScore ?? 0 }
 }
 
-/** The prizes in the carried pot: those of the trailing run of tied rounds, oldest first. */
+/** The prizes in the carried pot: those of the trailing run of carried ties, oldest first (none when ties discard). */
 export function carriedPrizes(history: readonly RoundResult[]): Rank[] {
   let start = history.length
-  while (start > 0 && history[start - 1].winner === 'tie') start -= 1
+  while (start > 0 && history[start - 1].winner === 'tie' && history[start - 1].carriedAfter > 0) start -= 1
   return history.slice(start).map((round) => round.prize)
 }

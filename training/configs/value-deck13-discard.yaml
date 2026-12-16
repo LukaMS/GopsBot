@@ -1,0 +1,28 @@
+# The 13-card value network for the "ties discard" rule (plan 6.7): a tied prize is lost, not carried.
+# python -m training.gops_rl train-value --config training/configs/value-deck13-discard.yaml --run-dir training/runs/value-deck13-discard
+# Same network and settings as value-deck13.yaml. Under the standard rule 40 iterations were as
+# good as 120 (plan 1.6), so 60 leave room. A 5-card check showed the standard-rule net is badly
+# exploitable under discard (0.47 against 0.10 for a net trained under discard), hence a net per rule.
+seed: 1313
+deck_size: 13
+ties: discard
+hidden_size: 256
+hidden_layers: 3
+observation_version: 2
+architecture: tanh
+reward: win_loss
+iterations: 60
+games_per_iteration: 2000
+exploration: 0.2
+buffer_iterations: 4
+epochs: 10
+minibatch_size: 1024
+learning_rate: 0.001
+evaluation_interval: 10
+evaluation_games: 1000
+exploitability_max_deck: 5
+evaluation_opponents:
+  random: 0.0
+  match-prize: 0.0
+  noisy-match: 0.0
+max_hours: 3

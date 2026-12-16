@@ -141,15 +141,15 @@ def _stream(*values: int) -> int:
     return int(np.random.SeedSequence([value & 0xFFFFFFFF for value in values]).generate_state(1)[0])
 
 
-def _play_pair(agents: Sequence[Agent], row: int, column: int, games_per_seat: int, seed: int, deck_size: int) -> PairRecord:
+def _play_pair(agents: Sequence[Agent], row: int, column: int, games_per_seat: int, seed: int, deck_size: int, ties: str = "carry") -> PairRecord:
     """Both seats of one pair, on the pair's own deals and random streams (so any order gives the same result)."""
     deal_seed = _stream(seed, row, column)
     reseed(agents[row], _stream(seed, row, column, 0))
     reseed(agents[column], _stream(seed, row, column, 1))
-    first = play_matchup(agents[row], agents[column], games_per_seat, deal_seed, deck_size)
+    first = play_matchup(agents[row], agents[column], games_per_seat, deal_seed, deck_size, ties)
     reseed(agents[row], _stream(seed, row, column, 2))
     reseed(agents[column], _stream(seed, row, column, 3))
-    second = play_matchup(agents[column], agents[row], games_per_seat, deal_seed, deck_size)
+    second = play_matchup(agents[column], agents[row], games_per_seat, deal_seed, deck_size, ties)
     return PairRecord(
         row=row,
         column=column,
@@ -172,6 +172,7 @@ def round_robin(
     deck_size: int = 13,
     progress: Callable[[str], None] | None = print,
     workers: int = 1,
+    ties: str = "carry",
 ) -> list[PairRecord]:
     """Play every unordered pair from both seats on identical deals.
 
@@ -196,12 +197,12 @@ def round_robin(
 
     if workers <= 1:
         for row, column in pairs:
-            report(_play_pair(agents, row, column, games_per_seat, seed, deck_size))
+            report(_play_pair(agents, row, column, games_per_seat, seed, deck_size, ties))
         return records
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_play_pair_in_worker, (agents, row, column, games_per_seat, seed, deck_size)) for row, column in pairs]
+        futures = [pool.submit(_play_pair_in_worker, (agents, row, column, games_per_seat, seed, deck_size, ties)) for row, column in pairs]
         for future in as_completed(futures):
             report(future.result())
     return sorted(records, key=lambda record: (record.row, record.column))
@@ -291,6 +292,7 @@ def build_report(
     seed: int,
     deck_size: int,
     bootstrap_samples: int = 200,
+    ties: str = "carry",
 ) -> dict:
     names = [agent.name for agent in agents]
     anchor = names.index("random") if "random" in names else None
@@ -338,6 +340,7 @@ def build_report(
         "createdAt": datetime.now(timezone.utc).isoformat(),
         "seed": seed,
         "deckSize": deck_size,
+        "ties": ties,
         "gamesPerSeat": games_per_seat,
         "ratingModel": "bradley-terry, draws = half win, elo scale",
         "anchor": "random" if anchor is not None else "mean",
@@ -353,7 +356,7 @@ def render_markdown(report: dict) -> str:
         "# League evaluation",
         "",
         f"- Created: {report['createdAt']}",
-        f"- Deck size: {report['deckSize']} · games per seat per pair: {report['gamesPerSeat']} · seed: {report['seed']}",
+        f"- Deck size: {report['deckSize']} · ties: {report.get('ties', 'carry')} · games per seat per pair: {report['gamesPerSeat']} · seed: {report['seed']}",
         f"- Ratings: {report['ratingModel']}, anchored at {report['anchor']} = 0, "
         f"95% CI from {report['bootstrapSamples']} bootstrap samples",
         "",
@@ -395,11 +398,12 @@ def run_league(
     bootstrap_samples: int = 200,
     progress: Callable[[str], None] | None = print,
     workers: int = 1,
+    ties: str = "carry",
 ) -> Path:
     if len(agents) < 2:
         raise ValueError("A league needs at least two agents")
-    records = round_robin(agents, games_per_seat, seed, deck_size, progress, workers)
-    report = build_report(agents, records, games_per_seat, seed, deck_size, bootstrap_samples)
+    records = round_robin(agents, games_per_seat, seed, deck_size, progress, workers, ties)
+    report = build_report(agents, records, games_per_seat, seed, deck_size, bootstrap_samples, ties)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "league.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     markdown_path = output_dir / "league.md"

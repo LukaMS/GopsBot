@@ -5,7 +5,7 @@
 import type { PositionAnalysis } from '../bot/analysis'
 import type { SearchPosition } from '../bot/search'
 import { applyBidPair, startMatch, type MatchState, type Rank, type RoundResult } from './engine'
-import { matchOutlook } from './table'
+import { discardedPoints, matchOutlook } from './table'
 
 /**
  * How a bid compares with best play. `decided` rounds came after the result was already settled,
@@ -65,10 +65,10 @@ export function playerPosition(state: MatchState): SearchPosition {
 
 /** Replay a finished (or partly played) match from its seed and return the position before every round played. */
 export function reviewPositions(match: MatchState): ReviewPosition[] {
-  let state = startMatch(match.seed, match.deckSize)
+  let state = startMatch(match.seed, match.deckSize, match.tieRule)
   const positions: ReviewPosition[] = []
   for (const round of match.history) {
-    positions.push({ round: state.round, position: playerPosition(state), decided: matchOutlook(state.humanScore, state.botScore, state.deckSize) !== 'open' })
+    positions.push({ round: state.round, position: playerPosition(state), decided: matchOutlook(state.humanScore, state.botScore, state.deckSize, discardedPoints(state.history)) !== 'open' })
     state = applyBidPair(state, round.humanBid, round.botBid)
   }
   return positions

@@ -22,6 +22,18 @@ export function deckRanks(deckSize: number = FULL_DECK): Rank[] {
   return RANKS.slice(0, deckSize)
 }
 
+/**
+ * What happens to a tied prize (plan 6.7). `carry`, the standard rule: it joins the next prize and
+ * whoever wins that round takes both. `discard`: nobody scores it. Python's `TIE_RULES` matches.
+ */
+export const TIE_RULES = ['carry', 'discard'] as const
+export type TieRule = (typeof TIE_RULES)[number]
+export const STANDARD_TIES: TieRule = 'carry'
+
+export function isTieRule(value: unknown): value is TieRule {
+  return value === 'carry' || value === 'discard'
+}
+
 /** Every point in a deal: 91 for 13 cards, 45 for 9, 28 for 7. */
 export function totalPoints(deckSize: number = FULL_DECK): number {
   return (deckSize * (deckSize + 1)) / 2
@@ -44,6 +56,8 @@ export interface MatchState {
   readonly seed: number
   /** Cards per hand and in the prize deck: 13, or fewer in a quick game. */
   readonly deckSize: number
+  /** What a tie does to the prize (plan 6.7). States built before it lack the field and play `carry`. */
+  readonly tieRule: TieRule
   readonly round: number
   readonly remainingHumanBids: readonly Rank[]
   readonly remainingBotBids: readonly Rank[]
@@ -87,14 +101,16 @@ export function shuffledPrizes(seed: number, deckSize: number = FULL_DECK): Rank
   return prizes
 }
 
-export function startMatch(seed: number, deckSize: number = FULL_DECK): MatchState {
+export function startMatch(seed: number, deckSize: number = FULL_DECK, tieRule: TieRule = STANDARD_TIES): MatchState {
   if (!Number.isFinite(seed)) throw new Error('Match seed must be a finite number.')
   if (!Number.isInteger(deckSize) || deckSize < 2 || deckSize > RANKS.length) throw new Error('A deck holds 2 to 13 cards.')
+  if (!isTieRule(tieRule)) throw new Error('Unknown tie rule.')
   const normalizedSeed = Math.trunc(seed) >>> 0
   const prizes = shuffledPrizes(normalizedSeed, deckSize)
   return {
     seed: normalizedSeed,
     deckSize,
+    tieRule,
     round: 1,
     remainingHumanBids: deckRanks(deckSize),
     remainingBotBids: deckRanks(deckSize),
@@ -128,7 +144,8 @@ export function applyBidPair(state: MatchState, humanBid: number, botBid: number
   const roundWinner: RoundWinner = humanBid === botBid ? 'tie' : humanBid > botBid ? 'human' : 'bot'
   const humanScore = state.humanScore + (roundWinner === 'human' ? potValue : 0)
   const botScore = state.botScore + (roundWinner === 'bot' ? potValue : 0)
-  const carriedAfter = roundWinner === 'tie' ? potValue : 0
+  // Under `discard` a tied pot is lost; RoundResult.carriedAfter is then 0 for the tie.
+  const carriedAfter = roundWinner === 'tie' && state.tieRule !== 'discard' ? potValue : 0
   const result: RoundResult = {
     round: state.round,
     prize: state.currentPrize,

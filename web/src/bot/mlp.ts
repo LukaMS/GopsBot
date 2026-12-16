@@ -1,3 +1,5 @@
+import type { TieRule } from '../game/engine'
+
 /**
  * A pure-TypeScript MLP for the policy/value networks in `.gmlp` files, so the bot needs no
  * inference runtime. The layout is documented in `training/gops_rl/mlp_format.py`; a shared
@@ -20,6 +22,8 @@ export interface SearchHeader {
   /** What the values measure: `win_loss` is +1/0/-1, `margin` the final margin / 91, `mixed` both. */
   readonly reward: 'win_loss' | 'margin' | 'mixed'
   readonly deckSize: number
+  /** The tie rule the values were trained for (plan 6.7); `carry` when absent. */
+  readonly ties?: TieRule
   /** Round-1 strategy over bids 1-13 for each first prize (row p - 1 for prize p), precomputed in Python. */
   readonly openings: readonly (readonly number[])[]
   readonly openingValues?: readonly number[]

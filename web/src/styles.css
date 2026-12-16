@@ -232,6 +232,8 @@ button.playing-card { cursor: pointer; color: var(--ink); }
 .brand-button { justify-self: start; padding: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; color: var(--paper); font-family: var(--display); font-weight: 800; letter-spacing: .1em; cursor: pointer; }
 .round-marker { display: flex; align-items: baseline; gap: 7px; color: rgba(247,243,233,.55); font-size: .62rem; letter-spacing: .12em; text-transform: uppercase; }
 .round-marker strong { color: var(--paper); font-family: var(--display); font-size: 1.3rem; }
+/* Plan 6.7: the "ties discard" rule is named at the table, beside the round. */
+.rule-chip { align-self: center; padding: 3px 8px; border: 1px dashed rgba(247,243,233,.45); border-radius: 10px; color: var(--paper); font-size: .58rem; letter-spacing: .08em; white-space: nowrap; }
 .game-actions { justify-self: end; display: flex; align-items: center; gap: 12px; }
 .difficulty-pill { padding: 4px 13px 4px 5px; display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(247,243,233,.2); border-radius: 20px; font-size: .58rem; letter-spacing: .12em; text-transform: uppercase; }
 .pill-name { font-weight: 750; }
@@ -345,11 +347,14 @@ button.playing-card { cursor: pointer; color: var(--ink); }
 .prize-slot.bot { border-color: #f0a096; color: #ffd9d4; }
 .prize-slot.carried { border: 1px dashed #dd9558; background: rgba(221,149,88,.25); color: #ffdcae; }
 .prize-slot.unclaimed { border: 1px dashed rgba(247,243,233,.4); color: var(--felt-soft); }
+/* A prize thrown away by a tie under "ties discard" (plan 6.7): struck through, like a card set aside. */
+.prize-slot.discarded { border: 1px dashed rgba(247,243,233,.4); color: var(--felt-soft); text-decoration: line-through; text-decoration-thickness: 2px; }
 .prize-legend { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; color: var(--felt-soft); font-size: .6rem; letter-spacing: .04em; }
 .legend::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border: 1px solid transparent; border-radius: 2px; vertical-align: -1px; }
 .legend.human::before { background: #79ae88; border-color: #79ae88; }
 .legend.bot::before { border-color: #f0a096; }
 .legend.carried::before { border: 1px dashed #dd9558; }
+.legend.discarded::before { border: 1px dashed rgba(247,243,233,.6); }
 .carry-badge { position: absolute; right: -55px; bottom: 14px; padding: 7px 10px; border-radius: 15px; background: #dd9558; color: var(--felt-deep); font-size: .57rem; font-weight: 800; }
 .bid-reveal { min-height: 20px; margin-top: 14px; color: var(--felt-soft); font-size: .66rem; text-align: center; }
 .skip-hint { margin-left: 10px; font-size: .58rem; }
@@ -545,6 +550,9 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
   .round-word { display: none; }
   .game-topbar { grid-template-columns: auto 1fr auto; gap: 8px; }
   .round-marker { justify-self: center; }
+  /* The rule chip sits under the round number, so the topbar keeps its buttons on screen. */
+  .round-marker:has(.rule-chip) { display: grid; grid-template-columns: auto auto; column-gap: 5px; align-items: baseline; justify-items: center; }
+  .round-marker .rule-chip { grid-column: 1 / -1; margin-top: 1px; padding: 1px 6px; font-size: .7rem; letter-spacing: .02em; text-transform: none; }
   .settings-modal { padding: 26px 22px 22px; }
   .game-actions { gap: 8px; }
   .hand-heading { padding-inline: 8px; }
@@ -778,6 +786,7 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 .difficulty-card.adaptive-card:disabled { cursor: not-allowed; opacity: .62; }
 .difficulty-card.adaptive-card:disabled:hover { background: transparent; }
 .quick-record strong { color: var(--ink); }
+.length-picker.tie-picker { margin-top: 14px; }
 @media (max-width: 620px) {
   .length-picker { flex-direction: column; align-items: stretch; gap: 10px; }
   .length-option { min-width: 0; flex: 1; padding: 11px 12px; }

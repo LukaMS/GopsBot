@@ -1,0 +1,10 @@
+{
+  "format": "gops-persona",
+  "formatVersion": 1,
+  "persona": {
+    "noise": 0.25,
+    "carryWeight": 0.5,
+    "waste": 0.0,
+    "wasteCards": 2
+  }
+}

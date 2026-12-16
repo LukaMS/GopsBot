@@ -1,6 +1,6 @@
 import { justUnlocked, unlockAchievements, isAchievementUnlock, type AchievementInput, type AchievementStatus, type AchievementUnlock } from './achievements'
 import { dailyKey, isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
-import { applyBidPair, FULL_DECK, isDeckSize, startMatch, type CardLabelStyle, type DeckSize, type Difficulty, type MatchState, type MatchWinner, type Rank } from './engine'
+import { applyBidPair, FULL_DECK, isDeckSize, isTieRule, startMatch, STANDARD_TIES, type CardLabelStyle, type DeckSize, type Difficulty, type MatchState, type MatchWinner, type Rank, type TieRule } from './engine'
 
 const STORAGE_KEY = 'gops.player-data.v1'
 const MATCH_KEY = 'gops.match-in-progress.v1'
@@ -28,14 +28,19 @@ export interface MatchSummary {
   readonly bids?: ReadonlyArray<readonly [Rank, Rank]>
   /** Cards in the deal: 9 or 7 for a quick game (plan 6.7). Older matches don't have it and were all 13. */
   readonly deckSize?: DeckSize
+  /** `discard` when ties threw the prize away (plan 6.7). Absent under the standard rule, as in every older match. */
+  readonly tieRule?: TieRule
 }
 
-/** A full 13-card match. Only these count toward the rating, achievements, tier stats and Echo's lessons, which are all calibrated on the full game. */
+/**
+ * A full 13-card match under the standard tie rule. Only these count toward the rating, achievements,
+ * tier stats and Echo's lessons, which are all calibrated on the standard game.
+ */
 export function isFullGame(summary: MatchSummary): boolean {
-  return (summary.deckSize ?? FULL_DECK) === FULL_DECK
+  return (summary.deckSize ?? FULL_DECK) === FULL_DECK && (summary.tieRule ?? STANDARD_TIES) === STANDARD_TIES
 }
 
-/** The full 13-card matches, newest first. */
+/** The full standard matches, newest first. */
 export function fullGames(matches: readonly MatchSummary[]): MatchSummary[] {
   return matches.filter(isFullGame)
 }
@@ -60,6 +65,8 @@ export interface PlayerData {
   readonly preferredDifficulty: Difficulty
   /** The game length last chosen on the home screen (plan 6.7). Older saves have none and get the full game. */
   readonly preferredDeckSize: DeckSize
+  /** The tie rule last chosen on the home screen (plan 6.7). Older saves have none and get the standard rule. */
+  readonly preferredTieRule: TieRule
   readonly tutorialSeen: boolean
   /** The guided first match has been offered and started, so the home page stops promoting it. */
   readonly coachSeen: boolean
@@ -77,6 +84,7 @@ const defaults: PlayerData = {
   schemaVersion: SCHEMA_VERSION,
   preferredDifficulty: 'casual',
   preferredDeckSize: FULL_DECK,
+  preferredTieRule: STANDARD_TIES,
   tutorialSeen: false,
   coachSeen: false,
   settings: DEFAULT_SETTINGS,
@@ -96,6 +104,8 @@ function isMatchSummary(value: unknown): value is MatchSummary {
     && typeof item.humanScore === 'number' && typeof item.botScore === 'number'
     // A deck size this build doesn't know would be counted as a full game, so the entry is dropped.
     && (item.deckSize === undefined || isDeckSize(item.deckSize))
+    // Likewise a tie rule this build doesn't know.
+    && (item.tieRule === undefined || isTieRule(item.tieRule))
 }
 
 const isRank = (value: unknown): value is Rank => Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 13
@@ -142,6 +152,7 @@ export function loadPlayerData(): PlayerData {
       schemaVersion: SCHEMA_VERSION,
       preferredDifficulty: isDifficulty(parsed.preferredDifficulty) ? parsed.preferredDifficulty : 'casual',
       preferredDeckSize: isDeckSize(parsed.preferredDeckSize) ? parsed.preferredDeckSize : FULL_DECK,
+      preferredTieRule: isTieRule(parsed.preferredTieRule) ? parsed.preferredTieRule : STANDARD_TIES,
       tutorialSeen: parsed.tutorialSeen === true,
       coachSeen: parsed.coachSeen === true,
       settings: parseSettings(parsed.settings),
@@ -167,6 +178,12 @@ export function savePreference(difficulty: Difficulty): PlayerData {
 
 export function saveDeckPreference(deckSize: DeckSize): PlayerData {
   const data = { ...loadPlayerData(), preferredDeckSize: deckSize }
+  savePlayerData(data)
+  return data
+}
+
+export function saveTieRulePreference(tieRule: TieRule): PlayerData {
+  const data = { ...loadPlayerData(), preferredTieRule: tieRule }
   savePlayerData(data)
   return data
 }
@@ -238,6 +255,7 @@ function summarize(state: MatchState, difficulty: Difficulty, modelVersion: stri
     seed: state.seed,
     bids: state.history.map((round) => [round.humanBid, round.botBid] as const),
     ...(isDeckSize(state.deckSize) && state.deckSize !== FULL_DECK ? { deckSize: state.deckSize } : {}),
+    ...(state.tieRule === 'discard' ? { tieRule: state.tieRule } : {}),
   }
 }
 
@@ -273,6 +291,8 @@ interface StoredMatch {
   readonly daily?: string
   /** A quick game's deck size; absent for the full game. */
   readonly deckSize?: DeckSize
+  /** `discard` under the "ties discard" rule; absent under the standard rule. */
+  readonly tieRule?: TieRule
 }
 
 export interface SavedMatch {
@@ -298,6 +318,7 @@ export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, m
     bids: state.history.map((round) => [round.humanBid, round.botBid] as const),
     ...(daily ? { daily } : {}),
     ...(isDeckSize(state.deckSize) && state.deckSize !== FULL_DECK ? { deckSize: state.deckSize } : {}),
+    ...(state.tieRule === 'discard' ? { tieRule: state.tieRule } : {}),
   }
   try {
     localStorage.setItem(MATCH_KEY, JSON.stringify(stored))
@@ -309,12 +330,12 @@ export function saveMatchInProgress(state: MatchState, difficulty: Difficulty, m
 export function loadMatchInProgress(): SavedMatch | null {
   try {
     const stored = JSON.parse(localStorage.getItem(MATCH_KEY) || 'null') as StoredMatch | null
-    const deckValid = stored?.deckSize === undefined || isDeckSize(stored.deckSize)
+    const deckValid = (stored?.deckSize === undefined || isDeckSize(stored.deckSize)) && (stored?.tieRule === undefined || isTieRule(stored.tieRule))
     if (!stored || stored.schemaVersion !== SCHEMA_VERSION || !isDifficulty(stored.difficulty) || !Array.isArray(stored.bids) || !deckValid) {
       if (stored) clearMatchInProgress()
       return null
     }
-    const deal = startMatch(stored.seed, stored.deckSize ?? FULL_DECK)
+    const deal = startMatch(stored.seed, stored.deckSize ?? FULL_DECK, stored.tieRule ?? STANDARD_TIES)
     const state = stored.bids.reduce<MatchState>((current, [human, bot]) => applyBidPair(current, human, bot), deal)
     if (state.phase === 'complete') {
       clearMatchInProgress()

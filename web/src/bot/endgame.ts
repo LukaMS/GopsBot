@@ -10,7 +10,7 @@
  * The recursion, relabelling, memo keys and summation order follow the Python solver exactly, so
  * both pick the same equilibrium even when a matrix game has several.
  */
-import type { Rank } from '../game/engine'
+import { isTieRule, STANDARD_TIES, type Rank, type TieRule } from '../game/engine'
 import { solveMatrixGame } from './matrixGame'
 import type { SearchHeader } from './mlp'
 
@@ -75,19 +75,23 @@ export class EndgameSolver {
   readonly tiebreak: number
   /** Cards in the whole deal (13, or fewer for a quick game); margins are scaled by its total. */
   readonly deckSize: number
+  /** What a tie does (plan 6.7): under `discard` the tied pot is lost instead of carried. */
+  readonly ties: TieRule
   private readonly maximumScore: number
   private readonly utilities = new Map<number, number>()
   private readonly values = new Map<number, number>()
   private readonly games = new Map<number, { value: number; strategy: Float64Array }>()
   private readonly relabelled = new Map<number, readonly [number, number]>()
 
-  constructor(reward: Reward, tiebreak = 0, deckSize = DECK_SIZE) {
+  constructor(reward: Reward, tiebreak = 0, deckSize = DECK_SIZE, ties: TieRule = STANDARD_TIES) {
     if (reward !== 'win_loss' && reward !== 'margin' && reward !== 'mixed') throw new Error(`Unknown reward ${String(reward)}.`)
     if (!(tiebreak >= 0 && tiebreak < 1)) throw new Error('The tie-break must be in [0, 1).')
     this.reward = reward
     this.tiebreak = tiebreak
     if (!Number.isInteger(deckSize) || deckSize < 2 || deckSize > DECK_SIZE) throw new Error('A deck holds 2 to 13 cards.')
     this.deckSize = deckSize
+    if (!isTieRule(ties)) throw new Error(`Unknown tie rule ${String(ties)}.`)
+    this.ties = ties
     const maximum = (this.maximumScore = (deckSize * (deckSize + 1)) / 2)
     for (let margin = -maximum; margin <= maximum; margin += 1) {
       const base = shapeReward(margin, reward, maximum)
@@ -206,7 +210,7 @@ export class EndgameSolver {
         const rivalLeft = without(rival, rivalBid)
         if (bid > rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin + pot)
         if (bid < rivalBid) return this.value(ownLeft, rivalLeft, prizes, 0, margin - pot)
-        return this.value(ownLeft, rivalLeft, prizes, pot, margin)
+        return this.value(ownLeft, rivalLeft, prizes, this.ties === 'carry' ? pot : 0, margin)
       })
     })
   }

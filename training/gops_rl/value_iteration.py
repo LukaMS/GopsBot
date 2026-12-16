@@ -34,7 +34,7 @@ import numpy as np
 import torch
 import yaml
 
-from .environment import observation_size
+from .environment import check_ties, observation_size
 from .model import ARCHITECTURES, ActorCritic
 from .ppo import set_global_seed
 from .search import ValueSearchAgent, sample_bids
@@ -45,6 +45,8 @@ from .vector_env import REWARD_KINDS, VectorGOPSEnvironment, deal_seeds
 class ValueIterationConfig:
     seed: int = 1
     deck_size: int = 5
+    # The tie rule the values are for (plan 6.7): "carry" or "discard".
+    ties: str = "carry"
     hidden_size: int = 64
     observation_version: int = 2
     architecture: str = "tanh"
@@ -75,6 +77,7 @@ class ValueIterationConfig:
         if self.architecture not in ARCHITECTURES:
             raise ValueError(f"architecture must be one of {', '.join(ARCHITECTURES)}")
         observation_size(self.observation_version)
+        check_ties(self.ties)
         if not 0 <= self.exploration <= 1:
             raise ValueError("exploration must be between 0 and 1")
         if any(not 0 <= target <= 1 for target in self.evaluation_opponents.values()):
@@ -92,7 +95,7 @@ def collect_targets(
     frozen = copy.deepcopy(model).eval()
     search = ValueSearchAgent(frozen, config.reward, device)
     games = config.games_per_iteration
-    environment = VectorGOPSEnvironment(config.deck_size)
+    environment = VectorGOPSEnvironment(config.deck_size, config.ties)
     state = environment.reset(deal_seeds(random, games))
     observations, targets = [], []
     for _ in range(config.deck_size):
@@ -138,8 +141,8 @@ def evaluate(model: ActorCritic, config: ValueIterationConfig, device: torch.dev
     agent = ValueSearchAgent(copy.deepcopy(model).eval(), config.reward, device, name=name)
     result: dict[str, Any] = {}
     if config.deck_size <= config.exploitability_max_deck:
-        result["exploitability"] = best_response(agent, config.deck_size, config.reward).value
-    scores = {spec: score_against(agent, opponent, config.deck_size, config.evaluation_games, config.evaluation_seed) for spec, opponent in opponents.items()}
+        result["exploitability"] = best_response(agent, config.deck_size, config.reward, ties=config.ties).value
+    scores = {spec: score_against(agent, opponent, config.deck_size, config.evaluation_games, config.evaluation_seed, config.ties) for spec, opponent in opponents.items()}
     if scores:
         result["scores"] = scores
         margin = target_margin(scores, config.evaluation_opponents)

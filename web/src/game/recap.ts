@@ -13,7 +13,7 @@ export interface KeyMoments {
   readonly biggestPot: RoundResult | null
   /** The round the player won with the widest gap over the bot's card (at least 3 ranks). */
   readonly mostWasteful: RoundResult | null
-  /** The longest run of tied rounds, if there was any tie. */
+  /** The longest run of carried ties, if a tie carried (under "ties discard" none do). */
   readonly longestCarry: { readonly from: number; readonly to: number; readonly pot: number; readonly takenBy: 'human' | 'bot' | null } | null
 }
 
@@ -31,7 +31,7 @@ export function keyMoments(history: readonly RoundResult[]): KeyMoments {
       // Prefer the wider gap; on equal gaps the one that bought the smaller pot.
       if (gap > best || (gap === best && mostWasteful !== null && round.potValue < mostWasteful.potValue)) mostWasteful = round
     }
-    if (round.winner === 'tie') {
+    if (round.winner === 'tie' && round.carriedAfter > 0) {
       if (runStart === 0) runStart = round.round
       const length = round.round - runStart + 1
       const best = longestCarry ? longestCarry.to - longestCarry.from + 1 : 0
@@ -58,6 +58,6 @@ export function nextTier(difficulty: Difficulty): Difficulty | null {
 
 /** The plain-language outcome of one round, from the player's side. */
 export function roundOutcome(round: RoundResult): string {
-  if (round.winner === 'tie') return `Tie · ${round.carriedAfter} carried`
+  if (round.winner === 'tie') return round.carriedAfter > 0 ? `Tie · ${round.carriedAfter} carried` : `Tie · ${round.potValue} discarded`
   return `${round.winner === 'human' ? 'You' : 'Bot'} +${round.awarded}`
 }

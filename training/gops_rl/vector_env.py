@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .environment import MAX_RANK, OBSERVATION_SIZES, GOPSEnvironment, observation_size
+from .environment import MAX_RANK, OBSERVATION_SIZES, GOPSEnvironment, check_ties, observation_size
 
 _CARDS = np.arange(1, MAX_RANK + 1)
 
@@ -75,15 +75,18 @@ class BatchState:
     current_prize: np.ndarray
     carried_pot: np.ndarray
     scores: np.ndarray
+    # The tie rule (plan 6.7): "carry" or "discard".
+    ties: str = "carry"
 
 
 class VectorGOPSEnvironment:
     """N simultaneous GOPS games. Bids are 1-based card values; ``players`` may be a seat or one seat per game."""
 
-    def __init__(self, deck_size: int = MAX_RANK):
+    def __init__(self, deck_size: int = MAX_RANK, ties: str = "carry"):
         if not 2 <= deck_size <= MAX_RANK:
             raise ValueError("deck_size must be between 2 and 13")
         self.deck_size = deck_size
+        self.ties = check_ties(ties)
         self.num_envs = 0
         self.rounds_played = 0
         self._ready = False
@@ -134,6 +137,7 @@ class VectorGOPSEnvironment:
         current_prize: np.ndarray,
         carried_pot: np.ndarray,
         scores: np.ndarray,
+        ties: str = "carry",
     ) -> "VectorGOPSEnvironment":
         """An environment set to arbitrary mid-game positions that all share ``round_number``.
 
@@ -142,7 +146,7 @@ class VectorGOPSEnvironment:
         the future prizes are revealed in ascending order, so these positions are for querying
         agents and stepping, not for replaying a seeded deal.
         """
-        environment = cls(deck_size)
+        environment = cls(deck_size, ties)
         hands = np.asarray(hands, dtype=bool).copy()
         unrevealed = np.asarray(unrevealed_prizes, dtype=bool).copy()
         current_prize = np.asarray(current_prize, dtype=np.int64)
@@ -176,7 +180,7 @@ class VectorGOPSEnvironment:
     def view(self) -> BatchState:
         self._require_reset()
         prize = np.zeros(self.num_envs, dtype=np.int64) if self.complete else self.current_prize
-        return BatchState(self.deck_size, self.round_number, prize, self.carried_pot, self.scores)
+        return BatchState(self.deck_size, self.round_number, prize, self.carried_pot, self.scores, self.ties)
 
     def _seats(self, players: int | np.ndarray) -> np.ndarray:
         seats = np.broadcast_to(np.asarray(players, dtype=np.int64), (self.num_envs,))
@@ -210,7 +214,8 @@ class VectorGOPSEnvironment:
         if observation.shape[1] > OBSERVATION_SIZES[1]:
             own = self.scores[rows, seats]
             rival = self.scores[rows, opponents]
-            in_play = self.maximum_score - own - rival
+            # The pot and the face-down prizes (see ``GOPSEnvironment.observe``).
+            in_play = self.carried_pot + self.current_prize + self.unrevealed_prizes @ _CARDS
             observation[:, 56] = (own - rival) / denominator
             observation[:, 57] = in_play / denominator
             observation[:, 58] = (self.carried_pot + self.current_prize) / in_play
@@ -240,7 +245,7 @@ class VectorGOPSEnvironment:
         pot = self.carried_pot + self.current_prize
         self.scores[:, 0] += np.where(bids[:, 0] > bids[:, 1], pot, 0)
         self.scores[:, 1] += np.where(bids[:, 1] > bids[:, 0], pot, 0)
-        self.carried_pot = np.where(bids[:, 0] == bids[:, 1], pot, 0)
+        self.carried_pot = np.where((bids[:, 0] == bids[:, 1]) & (self.ties == "carry"), pot, 0)
         self.bids[:, self.rounds_played] = bids
         self.rounds_played += 1
         if not self.complete:

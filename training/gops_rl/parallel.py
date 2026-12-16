@@ -110,6 +110,7 @@ class ParallelAgent:
                 np.asarray(state.current_prize)[part],
                 np.asarray(state.carried_pot)[part],
                 np.asarray(state.scores)[part],
+                state.ties,
             )
             connection.send(("probabilities", observations[part], legal_masks[part], sub_state, seats[part].copy()))
         # Collect every reply before raising, so no answer is left in a pipe.

@@ -8,7 +8,7 @@
  * mixed strategy, which is hard to exploit. Round 1 depends only on the prize, so its 13
  * strategies ship precomputed in the model file.
  */
-import type { Rank } from '../game/engine'
+import { isTieRule, STANDARD_TIES, type Rank, type TieRule } from '../game/engine'
 import { EndgameSolver, MAX_ENDGAME_CARDS, shapeReward } from './endgame'
 import { solveMatrixGame } from './matrixGame'
 import type { Mlp, SearchHeader } from './mlp'
@@ -55,8 +55,9 @@ const endgameSolvers = new WeakMap<Mlp, EndgameSolver>()
 function endgameSolverFor(model: Mlp, reward: SearchHeader['reward'], tiebreak: number): EndgameSolver {
   let solver = endgameSolvers.get(model)
   const deckSize = modelDeckSize(model)
-  if (!solver || solver.reward !== reward || solver.tiebreak !== tiebreak || solver.deckSize !== deckSize) {
-    solver = new EndgameSolver(reward, tiebreak, deckSize)
+  const ties = modelTies(model)
+  if (!solver || solver.reward !== reward || solver.tiebreak !== tiebreak || solver.deckSize !== deckSize || solver.ties !== ties) {
+    solver = new EndgameSolver(reward, tiebreak, deckSize, ties)
     endgameSolvers.set(model, solver)
   } else if (solver.size > ENDGAME_MEMO_LIMIT) {
     solver.clear()
@@ -67,6 +68,13 @@ function endgameSolverFor(model: Mlp, reward: SearchHeader['reward'], tiebreak: 
 /** The deck a search model was trained for: 13, or a quick game's 9 or 7 (plan 6.7). Other models count as 13. */
 export function modelDeckSize(model: Mlp): number {
   return model.header.search?.deckSize ?? FULL_DECK
+}
+
+/** The tie rule a search model was trained for (plan 6.7): `carry` unless its header says `discard`. */
+export function modelTies(model: Mlp): TieRule {
+  const ties = model.header.search?.ties ?? STANDARD_TIES
+  if (!isTieRule(ties)) throw new Error(`The search model's tie rule ${String(ties)} is not supported.`)
+  return ties
 }
 
 /** Every point in a deal of `deckSize` cards. */
@@ -141,7 +149,9 @@ function writeObservation(
   target[offset + 54] = Math.fround(rivalScore / maximum)
   target[offset + 55] = Math.fround(roundsPlayed / Math.max(1, deckSize - 1))
   if (size > 56) {
-    const inPlay = maximum - ownScore - rivalScore
+    // The pot and the face-down prizes: the maximum minus both scores, less any discarded ties (plan 6.7).
+    let inPlay = carried + prize
+    for (const card of unrevealed) inPlay += card
     target[offset + 56] = Math.fround((ownScore - rivalScore) / maximum)
     target[offset + 57] = Math.fround(inPlay / maximum)
     target[offset + 58] = Math.fround((carried + prize) / inPlay)
@@ -171,6 +181,7 @@ export function payoffMatrix(model: Mlp, reward: SearchHeader['reward'], positio
   const cards = own.length
   const pot = position.prize + position.carried
   const deckSize = modelDeckSize(model)
+  const tieCarries = modelTies(model) === 'carry'
   if (cards === 1) {
     const outcome = Math.sign(own[0] - rival[0])
     return [[shapeReward(position.ownScore - position.rivalScore + outcome * pot, reward, maximumScore(deckSize))]]
@@ -188,7 +199,7 @@ export function payoffMatrix(model: Mlp, reward: SearchHeader['reward'], positio
       const outcome = Math.sign(own[i] - rival[j])
       const ownScore = position.ownScore + (outcome > 0 ? pot : 0)
       const rivalScore = position.rivalScore + (outcome < 0 ? pot : 0)
-      const carried = outcome === 0 ? pot : 0
+      const carried = outcome === 0 && tieCarries ? pot : 0
       for (let r = 0; r < perPair; r += 1) {
         const unrevealedAfter = reveals.filter((_, index) => index !== r)
         writeObservation(

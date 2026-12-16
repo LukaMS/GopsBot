@@ -1,11 +1,11 @@
-import type { Rank } from '../game/engine'
+import type { Rank, TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import type { PositionAnalysis } from './analysis'
 import type { SearchPosition } from './search'
 import type { BotEngine, EngineVariant, WorkerRequest, WorkerResponse } from './types'
 
 type WorkerRequestPayload =
-  | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number }
+  | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule }
   | { type: 'choose'; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
   | { type: 'analyze'; modelUrl: string; position: SearchPosition }
   | { type: 'learn'; modelUrl: string; bids: PlayerBid[] }
@@ -23,6 +23,18 @@ interface ModelRef {
   readonly variant?: EngineVariant
   /** The deal length the file plays, from its manifest; 13 when absent. Each file belongs to one length. */
   readonly deckSize?: number
+  /** The tie rule from its manifest; `carry` when absent (plan 6.7). */
+  readonly ties?: TieRule
+}
+
+/** The deal a model is loaded for: its manifest's length and tie rule, either left out when standard. */
+export interface DealRules {
+  readonly deckSize?: number
+  readonly ties?: TieRule
+}
+
+function rulesOf(rules: DealRules = {}): DealRules {
+  return { ...(rules.deckSize ? { deckSize: rules.deckSize } : {}), ...(rules.ties && rules.ties !== 'carry' ? { ties: rules.ties } : {}) }
 }
 
 /** Longest a model may take to download and verify. A slow phone connection needs this much. */
@@ -103,7 +115,7 @@ export class BotClient {
     if (this.loaded.has(key)) return Promise.resolve()
     const inFlight = this.loading.get(key)
     if (inFlight) return inFlight
-    const init = { type: 'init', modelUrl: model.url, sha256: model.sha256, ...(model.variant ? { variant: model.variant } : {}), ...(model.deckSize ? { deckSize: model.deckSize } : {}) } as const
+    const init = { type: 'init', modelUrl: model.url, sha256: model.sha256, ...(model.variant ? { variant: model.variant } : {}), ...rulesOf(model) } as const
     const promise = this.request(init, LOAD_TIMEOUT_MS).then(
       (response) => {
         if (response.type !== 'ready') throw new Error('The bot did not finish loading.')
@@ -120,13 +132,13 @@ export class BotClient {
   }
 
   /** Load a model in the background without selecting it. Failures are left for `initialize` to report. */
-  preload(modelUrl: string, sha256: string, variant?: EngineVariant, deckSize?: number): Promise<void> {
-    return this.ensureLoaded({ url: modelUrl, sha256, ...(variant ? { variant } : {}), ...(deckSize ? { deckSize } : {}) }).catch(() => undefined)
+  preload(modelUrl: string, sha256: string, variant?: EngineVariant, rules?: DealRules): Promise<void> {
+    return this.ensureLoaded({ url: modelUrl, sha256, ...(variant ? { variant } : {}), ...rulesOf(rules) }).catch(() => undefined)
   }
 
-  /** Load a model and make it the one `choose` uses. `deckSize` is the length of deal its manifest is for. */
-  async initialize(modelUrl: string, sha256: string, variant?: EngineVariant, deckSize?: number): Promise<void> {
-    const model: ModelRef = { url: modelUrl, sha256, ...(variant ? { variant } : {}), ...(deckSize ? { deckSize } : {}) }
+  /** Load a model and make it the one `choose` uses. `rules` are the deal length and tie rule its manifest is for. */
+  async initialize(modelUrl: string, sha256: string, variant?: EngineVariant, rules?: DealRules): Promise<void> {
+    const model: ModelRef = { url: modelUrl, sha256, ...(variant ? { variant } : {}), ...rulesOf(rules) }
     await this.ensureLoaded(model)
     this.active = model
   }
@@ -165,8 +177,8 @@ export class BotClient {
    * Ask the coach about a position (plan 6.1), using a search model that may differ from the
    * one playing: it is loaded alongside, and the active model stays as it is.
    */
-  async analyze(modelUrl: string, sha256: string, position: SearchPosition, deckSize?: number): Promise<PositionAnalysis> {
-    await this.ensureLoaded({ url: modelUrl, sha256, ...(deckSize ? { deckSize } : {}) })
+  async analyze(modelUrl: string, sha256: string, position: SearchPosition, rules?: DealRules): Promise<PositionAnalysis> {
+    await this.ensureLoaded({ url: modelUrl, sha256, ...rulesOf(rules) })
     const response = await this.request({ type: 'analyze', modelUrl, position }, CHOOSE_TIMEOUT_MS)
     if (response.type !== 'analysis') throw new Error('The coach did not return an analysis.')
     return response.analysis

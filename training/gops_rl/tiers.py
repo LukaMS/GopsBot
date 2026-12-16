@@ -289,12 +289,13 @@ def hypothesis_from_json(data: dict):
     return Hypothesis(data["kind"], float(data["prior"]), float(data["prizeWeight"]), float(data["carryWeight"]), float(data["offset"]), float(data["noise"]))
 
 
-def expert_header(agent, deck_size: int = 13) -> dict:
-    """The ``search`` header of an Expert model for ``deck_size``-card deals: the search settings, the
-    exploitation settings, and round 1 (the opening strategies, values and payoff matrices) precomputed."""
+def expert_header(agent, deck_size: int = 13, ties: str = "carry") -> dict:
+    """The ``search`` header of an Expert model for ``deck_size``-card deals under the ``ties`` rule: the
+    search settings, the exploitation settings, and round 1 (the opening strategies, values and payoff
+    matrices) precomputed. Only a "discard" header names its rule, so standard files are unchanged."""
     from .search import ENDGAME_TIEBREAK, opening_positions
 
-    observations, masks, state = opening_positions(deck_size, agent.observation_version)
+    observations, masks, state = opening_positions(deck_size, agent.observation_version, ties)
     cards, matrices = agent.payoff_matrices(observations, state, np.zeros(deck_size, dtype=np.int64))
     if not np.array_equal(cards, np.tile(np.arange(1, deck_size + 1), (deck_size, 1))):
         raise RuntimeError("Unexpected opening hands")
@@ -308,6 +309,7 @@ def expert_header(agent, deck_size: int = 13) -> dict:
     header = {
         "reward": agent.reward,
         "deckSize": deck_size,
+        **({"ties": ties} if ties != "carry" else {}),
         "openings": openings,
         "openingValues": values,
         "openingMatrices": [[[float(x) for x in row] for row in matrix] for matrix in matrices],
@@ -335,19 +337,24 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
     A quick game's config (plan 6.7) adds ``"deckSize"`` (9 or 7) and ``"version"`` (the file name
     suffix). Its Expert checkpoint must have been trained on that deck; policy networks exist only for
     13 cards. Its manifest says ``"deckSize"``; the full game's manifest leaves it out.
+
+    A config for the "ties discard" rule (plan 6.7) adds ``"ties": "discard"``. Its Expert checkpoint
+    must have been trained under that rule, and its manifest and Expert header say ``"ties"``.
     """
     from datetime import datetime, timezone
 
     from .exploit import ExploitingSearchAgent
     from .export import _export_checkpoint, _sha256
-    from .search import checkpoint_deck_size
+    from .environment import check_ties
+    from .search import checkpoint_deck_size, checkpoint_ties
 
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     deck_size = int(config.get("deckSize", 13))
     if not 2 <= deck_size <= 13:
         raise ValueError("deckSize must be between 2 and 13")
     version = str(config.get("version", version))
-    deck_suffix = "" if deck_size == 13 else f"-deck{deck_size}"
+    ties = check_ties(str(config.get("ties", "carry")))
+    deck_suffix = ("" if deck_size == 13 else f"-deck{deck_size}") + ("" if ties == "carry" else f"-{ties}")
     output_dir.mkdir(parents=True, exist_ok=True)
     entries = []
     for difficulty in TIER_ORDER:
@@ -375,6 +382,9 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
             trained = checkpoint_deck_size(Path(tier["checkpoint"]))
             if trained != deck_size:
                 raise ValueError(f"{tier['checkpoint']} was trained on {trained} cards, not {deck_size}")
+            trained_ties = checkpoint_ties(Path(tier["checkpoint"]))
+            if trained_ties != ties:
+                raise ValueError(f"{tier['checkpoint']} was trained with ties {trained_ties}, not {ties}")
             file = output_dir / f"{difficulty}-{version}.gmlp"
             agent = ExploitingSearchAgent.from_checkpoint(
                 Path(tier["checkpoint"]),
@@ -383,7 +393,7 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
                 exploitation=float(tier["exploitation"]),
                 safety=None if tier.get("safety") is None else float(tier["safety"]),
             )
-            parity, _, observation_version = _export_checkpoint(Path(tier["checkpoint"]), file, search=expert_header(agent, deck_size))
+            parity, _, observation_version = _export_checkpoint(Path(tier["checkpoint"]), file, search=expert_header(agent, deck_size, ties))
             source = Path(tier["checkpoint"]).stem
             settings = {"exploitation": agent.exploitation, "safety": agent.safety, "endgameCards": agent.endgame_cards}
         else:
@@ -408,6 +418,7 @@ def export_tiers(config_path: Path, output_dir: Path, version: str = "v2") -> Pa
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "actionSize": 13,
         **({"deckSize": deck_size} if deck_size != 13 else {}),
+        **({"ties": ties} if ties != "carry" else {}),
         "tierConfig": Path(config_path).as_posix(),
         "models": entries,
     }

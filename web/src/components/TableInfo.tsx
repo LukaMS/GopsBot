@@ -1,4 +1,4 @@
-import { deckRanks, FULL_DECK, type Rank } from '../game/engine'
+import { deckRanks, FULL_DECK, type Rank, type TieRule } from '../game/engine'
 import { useRankLabel } from './cardLabels'
 import type { PrizeStatus } from '../game/table'
 
@@ -37,6 +37,7 @@ const PRIZE_STATUS_LABEL: Record<PrizeStatus, string> = {
   human: 'won by you',
   bot: 'won by the bot',
   unclaimed: 'left unclaimed',
+  discarded: 'discarded after a tie',
 }
 
 function prizeStatusLabel(status: PrizeStatus, names?: { readonly human: string; readonly bot: string }): string {
@@ -50,10 +51,12 @@ interface PrizeStripProps {
   readonly statuses: ReadonlyMap<Rank, PrizeStatus>
   /** Who the two sides are; the game says You and Bot, watch mode names both players. */
   readonly names?: { readonly human: string; readonly bot: string }
+  /** The deal's tie rule: the legend names the dashed slots "Carried" or "Discarded". */
+  readonly ties?: TieRule
 }
 
 /** Every prize of the deal in rank order: filled if you took one, outlined if the bot did, dashed while carried. */
-export function PrizeStrip({ statuses, names }: PrizeStripProps) {
+export function PrizeStrip({ statuses, names, ties = 'carry' }: PrizeStripProps) {
   const rankLabel = useRankLabel()
   // The statuses hold exactly the deal's prizes, in rank order (see `prizeStatuses`).
   const ranks = [...statuses.keys()].sort((a, b) => a - b)
@@ -75,7 +78,7 @@ export function PrizeStrip({ statuses, names }: PrizeStripProps) {
       <p className="prize-legend">
         <span className="legend human">{names?.human ?? 'You'}</span>
         <span className="legend bot">{names?.bot ?? 'Bot'}</span>
-        <span className="legend carried">Carried</span>
+        {ties === 'discard' ? <span className="legend discarded">Discarded</span> : <span className="legend carried">Carried</span>}
         <span className="legend-upcoming">{upcoming.length ? `${upcoming.length} to come · ${upcomingPoints} pts` : 'No prizes left to deal'}</span>
       </p>
     </div>

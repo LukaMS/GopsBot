@@ -36,6 +36,18 @@ Use them from the repo root with the venv, for example:
 
 Both runs started from git revision `86a7e62` plus the 6.7 working tree. They're the Experts of `training/configs/tiers-quick9.json` and `tiers-quick7.json`, exported with `export-tiers --config … --output web/public/models/quick9` (or `quick7`). League them with `league --deck-size 9 --release web/public/models/quick9`.
 
+## Ties-discard checkpoints (plan 6.7)
+
+Under the "ties discard" rule a tied prize is lost instead of carried, which changes the values a position is worth, so each length has a value network trained under the rule (`ties: discard` in its config; the checkpoint's config says so, and `export-tiers` refuses a checkpoint trained under the other rule).
+
+| File | Source run and update | Config | SHA-256 |
+|---|---|---|---|
+| `value-deck13-discard-i40.pt` | `training/runs/value-deck13-discard/checkpoints/checkpoint-0040.pt`, value iteration 40 (the run was stopped at 41 of 60: under the standard rule iteration 40 played as well as 120) | `training/configs/value-deck13-discard.yaml` | `9f9ffc27d6580d6c462c51992446d8d0b5a29bbc70b69d53305b04b65be7c6d5` |
+| `value-deck9-discard-i70.pt` | `training/runs/value-deck9-discard/final.pt`, value iteration 70 (final) | `training/configs/value-deck9-discard.yaml` | `12041f55243d6fd551433b8b3589d9458c31d081b95c43c6b9cb4b8d2319dcf7` |
+| `value-deck7-discard-i60.pt` | `training/runs/value-deck7-discard/final.pt`, value iteration 60 (final) | `training/configs/value-deck7-discard.yaml` | `d01b892e0f5557e239421c15b6ab6d380b0186e6812298faa0cdea9f05d02faf` |
+
+They're the Experts of `training/configs/tiers-discard.json`, `tiers-quick9-discard.json` and `tiers-quick7-discard.json`, exported with `export-tiers --config … --output web/public/models/discard` (or `quick9-discard`, `quick7-discard`). League them with `league --ties discard --deck-size 7 --release web/public/models/quick7-discard`.
+
 ## League numbers (from `docs/PROGRESS.md`, plan 1.6)
 
 Scores are the agent's score rate against each opponent, on the league's deals. The targets are in parentheses. The Elo figures come from different leagues, so compare the head-to-heads instead.

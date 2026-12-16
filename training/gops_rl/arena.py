@@ -41,8 +41,8 @@ def observation_version(agent: Agent) -> int:
     return int(getattr(agent, "observation_version", 1))
 
 
-def play_matchup(agent_zero: Agent, agent_one: Agent, games: int, seed: int, deck_size: int = 13) -> ArenaResult:
-    environment = VectorGOPSEnvironment(deck_size)
+def play_matchup(agent_zero: Agent, agent_one: Agent, games: int, seed: int, deck_size: int = 13, ties: str = "carry") -> ArenaResult:
+    environment = VectorGOPSEnvironment(deck_size, ties)
     state = environment.reset(deal_seeds(np.random.default_rng(seed), games))
     players_zero = np.zeros(games, dtype=np.int64)
     players_one = np.ones(games, dtype=np.int64)

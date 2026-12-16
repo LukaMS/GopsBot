@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-16T03:57:48.986704+00:00",
+  "actionSize": 13,
+  "ties": "discard",
+  "tierConfig": "training/configs/tiers-discard.json",
+  "models": [
+    {
+      "difficulty": "beginner",
+      "label": "Beginner",
+      "engine": "persona",
+      "file": "beginner-v2d.json",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "151d4c601ac7c96eac367cfb5afc414739194f01d5e16fc8ee357342a61bed72",
+      "modelVersion": "2.0.0-beginner-discard",
+      "trainingRun": "persona",
+      "settings": {
+        "noise": 4.0,
+        "carryWeight": 0.5,
+        "waste": 0.5,
+        "wasteCards": 3
+      },
+      "metrics": {
+        "parityMaxDifference": 0.0
+      }
+    },
+    {
+      "difficulty": "casual",
+      "label": "Casual",
+      "engine": "policy",
+      "file": "casual-v2d.gmlp",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "d2f3da140ae482e7d1fefaf64acbc7b69e860c23fc0b2a112fa759cc6ed0727f",
+      "modelVersion": "2.0.0-casual-discard",
+      "trainingRun": "ppo-deck13-baseline-u1050",
+      "settings": {
+        "temperature": 1.5,
+        "persona": {
+          "noise": 3.0,
+          "carryWeight": 0.5,
+          "waste": 0.3,
+          "wasteCards": 3
+        },
+        "personaWeight": 0.6
+      },
+      "metrics": {
+        "parityMaxDifference": 7.62939453125e-06
+      }
+    },
+    {
+      "difficulty": "skilled",
+      "label": "Skilled",
+      "engine": "policy",
+      "file": "skilled-v2d.gmlp",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "f7762a43f4492284c45f6466272ba43b922c287caadd5d63874814c252cce9bc",
+      "modelVersion": "2.0.0-skilled-discard",
+      "trainingRun": "ppo-deck13-baseline-u1050",
+      "settings": {
+        "temperature": 1.0,
+        "persona": {
+          "noise": 0.4,
+          "carryWeight": 0.5,
+          "waste": 0.0,
+          "wasteCards": 3
+        },
+        "personaWeight": 0.6
+      },
+      "metrics": {
+        "parityMaxDifference": 7.62939453125e-06
+      }
+    },
+    {
+      "difficulty": "expert",
+      "label": "Expert",
+      "engine": "exploit",
+      "file": "expert-v2d.gmlp",
+      "observationSize": 60,
+      "observationVersion": 2,
+      "sha256": "3c74d24961efa15e0e7e3c5d888d864c0a38a2ca6786ce46510775139ae0046d",
+      "modelVersion": "2.0.0-expert-discard",
+      "trainingRun": "value-deck13-discard-i40",
+      "settings": {
+        "exploitation": 1.0,
+        "safety": 0.1,
+        "endgameCards": 5
+      },
+      "metrics": {
+        "parityMaxDifference": 5.960464477539062e-07
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { totalPoints, type MatchState, type Rank } from './engine'
-import { pointsInPlay } from './table'
+import { discardedPoints, pointsInPlay } from './table'
 
 /**
  * Observation versions, shared with `training/gops_rl/environment.py` and checked against
@@ -60,7 +60,8 @@ export function encodeBotObservation(state: MatchState, version: ObservationVers
     (state.round - 1) / Math.max(1, state.deckSize - 1),
   ]
   if (version >= 2) {
-    const inPlay = pointsInPlay(state.humanScore, state.botScore, state.deckSize)
+    // Under "ties discard" (plan 6.7) the lost ties are out of play, as in Python's observe.
+    const inPlay = pointsInPlay(state.humanScore, state.botScore, state.deckSize, discardedPoints(state.history))
     features.push(
       (state.botScore - state.humanScore) / total,
       inPlay / total,

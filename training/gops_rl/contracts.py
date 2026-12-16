@@ -31,6 +31,7 @@ ENDGAME_FIXTURE = FIXTURES / "endgame-parity.json"
 TIER_FIXTURE = FIXTURES / "tier-parity.json"
 QUICK_FIXTURE = FIXTURES / "quick-games.json"
 ADAPTIVE_FIXTURE = FIXTURES / "adaptive-parity.json"
+TIES_FIXTURE = FIXTURES / "ties-discard.json"
 TIER_MODELS = CONTRACTS.parent / "web" / "public" / "models"
 # The quick games (plan 6.7): each length's tiers live in their own folder with their own manifest.
 QUICK_DECKS = (9, 7)
@@ -134,13 +135,13 @@ def mlp_fixture() -> dict[str, Any]:
 SEARCH_ROUNDS = (1, 1, 2, 2, 2, *[r for r in range(3, 13) for _ in range(4)], 13, 13, 13, 13, 13)
 
 
-def search_positions(seed: int = 2101, rounds: tuple[int, ...] = SEARCH_ROUNDS) -> list[VectorGOPSEnvironment]:
+def search_positions(seed: int = 2101, rounds: tuple[int, ...] = SEARCH_ROUNDS, ties: str = "carry") -> list[VectorGOPSEnvironment]:
     """One-game environments at the fixture's positions: seeded deals played with random bids,
     where about a quarter of the rounds are forced ties so carried pots are covered."""
     random = np.random.default_rng(seed)
     positions = []
     for round_number in rounds:
-        environment = VectorGOPSEnvironment()
+        environment = VectorGOPSEnvironment(13, ties)
         environment.reset(np.asarray([random.integers(1, 2**31)], dtype=np.uint64))
         for _ in range(round_number - 1):
             own, rival = (np.nonzero(environment.hands[0, seat])[0] + 1 for seat in (0, 1))
@@ -305,14 +306,14 @@ def tier_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
     }
 
 
-def expert_games(expert, opponents: list, deck_size: int, seed: int) -> list[list[dict[str, Any]]]:
+def expert_games(expert, opponents: list, deck_size: int, seed: int, ties: str = "carry") -> list[list[dict[str, Any]]]:
     """Whole games of ``expert`` in seat 0, one against each opponent. Every round records the
     Expert's observation, the risk budget it used and its strategy, for the web test to replay."""
     from .search import sample_bids
 
     games = len(opponents)
     random = np.random.default_rng(seed)
-    environment = VectorGOPSEnvironment(deck_size)
+    environment = VectorGOPSEnvironment(deck_size, ties)
     environment.reset(np.asarray(random.integers(1, 2**31, size=games), dtype=np.uint64))
     rounds: list[list[dict[str, Any]]] = [[] for _ in range(games)]
     for _ in range(deck_size):
@@ -418,6 +419,114 @@ def quick_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
     }
 
 
+# The "ties discard" rule (plan 6.7): fixed bids that tie often, a model folder per length, and endgames.
+TIES_MATCHES = (
+    {"deckSize": 13, "seed": 42, "humanBids": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], "botBids": [1, 3, 2, 4, 13, 6, 7, 5, 9, 8, 11, 12, 10]},
+    {"deckSize": 7, "seed": 7, "humanBids": [1, 2, 3, 4, 5, 6, 7], "botBids": [7, 2, 1, 4, 3, 6, 5]},
+)
+TIES_FOLDERS = {13: "discard", 9: "quick9-discard", 7: "quick7-discard"}
+TIES_ENDGAMES = (("win_loss", 1e-3, (8, 9, 9, 10, 10, 11, 11, 12, 12, 13)), ("margin", 0.0, (9, 10, 11, 12)))
+
+
+def ties_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
+    """The "ties discard" rule (plan 6.7), as the browser must play it.
+
+    - ``matches``: seeded matches with fixed bids under the rule: the prize order, every round's
+      result and the bot's observation (v1 and v2) before it, and the final result;
+    - ``endgames``: exact endgame strategies under the rule (``ExactSolver(ties="discard")``) on
+      positions reached by discard play;
+    - ``experts``: for each length whose discard tiers are exported (``models/discard/``,
+      ``models/quick<N>-discard/``), the Expert's games under the rule, replayed round by round.
+    """
+    from .agents import HEURISTICS
+    from .environment import shuffled_prizes
+    from .export import _sha256
+    from .solver import ExactSolver
+    from .tiers import load_tier
+
+    matches = []
+    for match in TIES_MATCHES:
+        environment = GOPSEnvironment(match["deckSize"], ties="discard")
+        environment.reset(match["seed"])
+        rounds = []
+        for human_bid, bot_bid in zip(match["humanBids"], match["botBids"], strict=True):
+            observation = {f"v{version}": [float(value) for value in environment.observe(1, version)] for version in sorted(OBSERVATION_SIZES)}
+            state = environment.step(human_bid, bot_bid)
+            transition = state.history[-1]
+            rounds.append({
+                "round": transition.round_number,
+                "bot": observation,
+                "potValue": transition.pot_value,
+                "winner": "tie" if transition.winner is None else "human" if transition.winner == 0 else "bot",
+                "awarded": transition.awarded,
+                "carriedAfter": transition.carried_after,
+                "scores": list(transition.scores),
+            })
+        human, bot = environment.state.scores
+        matches.append({
+            **match,
+            "prizeOrder": shuffled_prizes(match["seed"], match["deckSize"]),
+            "rounds": rounds,
+            "expected": {"humanScore": int(human), "botScore": int(bot), "winner": "draw" if human == bot else "human" if human > bot else "bot"},
+        })
+
+    endgames = []
+    mask = lambda cards: sum(1 << (card - 1) for card in cards)  # noqa: E731
+    for index, (reward, tiebreak, rounds_list) in enumerate(TIES_ENDGAMES):
+        solver = ExactSolver(13, reward, tiebreak=tiebreak, ties="discard")
+        for environment in search_positions(6701 + index, rounds_list, ties="discard"):
+            state = environment.view()
+            own, rival = ((np.nonzero(environment.hands[0, seat])[0] + 1).tolist() for seat in (0, 1))
+            unrevealed = (np.nonzero(environment.unrevealed_prizes[0])[0] + 1).tolist()
+            pot = int(state.current_prize[0] + state.carried_pot[0])
+            margin = int(state.scores[0, 0] - state.scores[0, 1])
+            value, strategy = solver.strategy(mask(own), mask(rival), mask(unrevealed), pot, margin)
+            payoff = solver.payoff(mask(own), mask(rival), mask(unrevealed), pot, margin)
+            endgames.append({
+                "reward": reward,
+                "tiebreak": tiebreak,
+                "round": int(state.round_number),
+                "own": own,
+                "rival": rival,
+                "unrevealed": unrevealed,
+                "pot": pot,
+                "margin": margin,
+                "cards": list(strategy),
+                "strategy": [float(p) for p in strategy.values()],
+                "value": float(value),
+                "payoff": [[float(x) for x in row] for row in payoff],
+            })
+
+    experts = []
+    for deck_size, name in TIES_FOLDERS.items():
+        folder = models_dir / name
+        if not (folder / "manifest.json").exists():
+            continue
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        entry = next(item for item in manifest["models"] if item["difficulty"] == "expert")
+        expert = load_tier(folder / entry["file"], seed=31, name="expert")
+        opponents = [HEURISTICS[opponent](17) for opponent in QUICK_EXPERT_OPPONENTS]
+        rounds = expert_games(expert, opponents, deck_size, 6800 + deck_size, ties="discard")
+        experts.append({
+            "deckSize": deck_size,
+            "file": f"{name}/{entry['file']}",
+            "sha256": _sha256(folder / entry["file"]),
+            "games": [{"opponent": opponent, "rounds": rounds[game]} for game, opponent in enumerate(QUICK_EXPERT_OPPONENTS)],
+        })
+
+    return {
+        "schemaVersion": 1,
+        "description": "The ties-discard rule (plan 6.7): seeded matches with every round's result and the bot's observations, exact endgames under the rule, and each discard Expert's games replayed round by round; the bot is seat 1 in the matches and seat 0 elsewhere.",
+        "valueTolerance": 1e-9,
+        "endgameStrategyTolerance": 1e-6,
+        "strategyTolerance": 1e-3,
+        "budgetTolerance": 1e-4,
+        "matches": matches,
+        "endgames": endgames,
+        "experts": experts,
+    }
+
+
 # Echo's history in the adaptive fixture (plan 6.11): the player's style and the rival's, per match, oldest first.
 ADAPTIVE_HISTORY = (("hoarder", "random", 6101), ("hoarder", "random", 6102), ("noisy-match", "random", 6103), ("match-prize", "random", 6104))
 ADAPTIVE_OPPONENTS = ("hoarder", "noisy-match", "aggressor")
@@ -486,4 +595,5 @@ def write_fixtures() -> Path:
         TIER_FIXTURE.write_text(json.dumps(tier_fixture()) + "\n", encoding="utf-8")
         ADAPTIVE_FIXTURE.write_text(json.dumps(adaptive_fixture()) + "\n", encoding="utf-8")
     QUICK_FIXTURE.write_text(json.dumps(quick_fixture()) + "\n", encoding="utf-8")
+    TIES_FIXTURE.write_text(json.dumps(ties_fixture()) + "\n", encoding="utf-8")
     return OBSERVATION_FIXTURE

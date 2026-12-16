@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 from .agents import HEURISTICS
+from .environment import TIE_RULES
 from .arena import evaluate_run
 from .contracts import write_fixtures
 from .export import export_release
@@ -64,6 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
     league_parser.add_argument("--games", type=int, default=2000, help="Games per seat for each pair")
     league_parser.add_argument("--seed", type=int, default=9182)
     league_parser.add_argument("--deck-size", type=int, default=13)
+    league_parser.add_argument("--ties", choices=TIE_RULES, default="carry", help="What happens to a tied prize (plan 6.7)")
     league_parser.add_argument("--bootstrap", type=int, default=200, help="Bootstrap samples for rating intervals")
     league_parser.add_argument("--workers", type=int, default=1, help="Play pairs in this many processes (same results as 1)")
     league_parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default="cpu")
@@ -207,6 +209,12 @@ def _run_league_command(args: argparse.Namespace) -> Path:
     if release is None and not args.agents:
         release = Path("web/public/models")
     if release is not None:
+        manifest = json.loads((Path(release) / "manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("ties", "carry") != args.ties or manifest.get("deckSize", 13) != args.deck_size:
+            raise SystemExit(
+                f"{release} plays {manifest.get('deckSize', 13)} cards with ties {manifest.get('ties', 'carry')}; "
+                f"pass --deck-size and --ties to match (got {args.deck_size}, {args.ties})"
+            )
         agents += parse_agent_spec(f"release:{release}", device, args.seed)
     for index, spec in enumerate(args.agents, start=1):
         agents += parse_agent_spec(spec, device, args.seed + index)
@@ -223,6 +231,7 @@ def _run_league_command(args: argparse.Namespace) -> Path:
         args.bootstrap,
         progress=lambda line: print(line, flush=True),
         workers=args.workers,
+        ties=args.ties,
     )
 
 

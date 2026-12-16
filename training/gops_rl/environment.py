@@ -34,6 +34,20 @@ def clinch_need(own: int, opponent: int, in_play: int) -> int:
     ``own + x > opponent + in_play - x``. A value above ``in_play`` means clinching is impossible.
     """
     return max(0, (opponent + in_play - own) // 2 + 1)
+
+
+# What happens to a tied prize (plan 6.7). "carry": it joins the next prize, and whoever wins that
+# round takes both (the standard rule). "discard": nobody scores it. Keep in sync with
+# web/src/game/engine.ts (``TieRule``).
+TIE_RULES = ("carry", "discard")
+
+
+def check_ties(ties: str) -> str:
+    if ties not in TIE_RULES:
+        raise ValueError(f"Unknown tie rule '{ties}'; expected one of {', '.join(TIE_RULES)}")
+    return ties
+
+
 Player = Literal[0, 1]
 
 
@@ -89,10 +103,11 @@ class GameState:
 
 
 class GOPSEnvironment:
-    def __init__(self, deck_size: int = MAX_RANK):
+    def __init__(self, deck_size: int = MAX_RANK, ties: str = "carry"):
         if not 2 <= deck_size <= MAX_RANK:
             raise ValueError("deck_size must be between 2 and 13")
         self.deck_size = deck_size
+        self.ties = check_ties(ties)
         self.state: GameState | None = None
 
     @property
@@ -142,7 +157,9 @@ class GOPSEnvironment:
         extra = np.zeros(0, dtype=np.float32)
         if observation_size(version) > OBSERVATION_SIZES[1]:
             own, rival = state.scores[player], state.scores[opponent]
-            in_play = self.maximum_score - own - rival
+            # Every point still to be won: the pot and the face-down prizes. Under the standard rule
+            # that is the maximum score minus both scores; discarded ties are gone for good.
+            in_play = state.carried_pot + state.current_prize + sum(state.remaining_prizes)
             extra = np.asarray(
                 [
                     (own - rival) / denominator,
@@ -190,7 +207,7 @@ class GOPSEnvironment:
         scores = list(state.scores)
         if winner is not None:
             scores[winner] += pot_value
-        carried_after = pot_value if winner is None else 0
+        carried_after = pot_value if winner is None and self.ties == "carry" else 0
         transition = RoundTransition(
             round_number=state.round_number,
             prize=state.current_prize,

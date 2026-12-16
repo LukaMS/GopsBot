@@ -26,7 +26,7 @@ import numpy as np
 from .agents import Agent, action_probabilities
 from .agents import reseed
 from .arena import observation_version, play_matchup
-from .environment import MAX_RANK
+from .environment import MAX_RANK, check_ties
 from .vector_env import REWARD_KINDS, BatchState, VectorGOPSEnvironment, shape_reward
 
 _EPSILON = 1e-12
@@ -240,9 +240,12 @@ class ExactSolver:
     of dumping its lowest cards. It costs at most ``2 * tiebreak`` of win/loss value.
     """
 
-    def __init__(self, deck_size: int, reward: str = "win_loss", canonical: bool = True, tiebreak: float = 0.0):
+    def __init__(self, deck_size: int, reward: str = "win_loss", canonical: bool = True, tiebreak: float = 0.0, ties: str = "carry"):
         if not 2 <= deck_size <= MAX_RANK:
             raise ValueError("deck_size must be between 2 and 13")
+        # Under "discard" (plan 6.7) a tied pot is lost instead of carried.
+        self.ties = check_ties(ties)
+        self._tie_carries = ties == "carry"
         if reward not in REWARD_KINDS:
             raise ValueError(f"Unknown reward kind '{reward}'; expected one of {', '.join(REWARD_KINDS)}")
         self.deck_size = deck_size
@@ -375,7 +378,7 @@ class ExactSolver:
                 elif bid < rival_bid:
                     row.append(value(own_left, opponent_left, prizes, 0, margin - pot))
                 else:
-                    row.append(value(own_left, opponent_left, prizes, pot, margin))
+                    row.append(value(own_left, opponent_left, prizes, pot if self._tie_carries else 0, margin))
             rows.append(row)
         return rows
 
@@ -469,12 +472,12 @@ class BestResponse:
         return (1.0 + self.value) / 2.0 if self.reward == "win_loss" else None
 
 
-def _query(agent: Agent, deck_size: int, round_number: int, nodes: list[Node]) -> np.ndarray:
+def _query(agent: Agent, deck_size: int, round_number: int, nodes: list[Node], ties: str = "carry") -> np.ndarray:
     """The agent's bid probabilities at each node, with the agent in seat 1 and the best responder in seat 0."""
     array = np.asarray(nodes, dtype=np.int64)
     hands = np.stack([(array[:, 0:1] & _BITS) > 0, (array[:, 1:2] & _BITS) > 0], axis=1)
     environment = VectorGOPSEnvironment.from_positions(
-        deck_size, round_number, hands, (array[:, 2:3] & _BITS) > 0, array[:, 3], array[:, 4], array[:, 5:7]
+        deck_size, round_number, hands, (array[:, 2:3] & _BITS) > 0, array[:, 3], array[:, 4], array[:, 5:7], ties
     )
     players = np.ones(len(nodes), dtype=np.int64)
     probabilities = action_probabilities(
@@ -486,7 +489,7 @@ def _query(agent: Agent, deck_size: int, round_number: int, nodes: list[Node]) -
     return probabilities
 
 
-def best_response(agent: Agent, deck_size: int, reward: str = "win_loss", batch_size: int = 1 << 16) -> BestResponse:
+def best_response(agent: Agent, deck_size: int, reward: str = "win_loss", batch_size: int = 1 << 16, ties: str = "carry") -> BestResponse:
     """Exactly solve for the best counter-strategy to ``agent`` and return its value.
 
     Every position reachable by any pair of bids is enumerated round by round, the agent is
@@ -494,7 +497,8 @@ def best_response(agent: Agent, deck_size: int, reward: str = "win_loss", batch_
     are backed up from the last round. Feasible up to about 6 cards.
     """
     started = time.perf_counter()
-    solver = ExactSolver(deck_size, reward)
+    solver = ExactSolver(deck_size, reward, ties=ties)
+    carries = ties == "carry"
     cards, sums, utility = solver._cards, solver._sums, solver.utility
     full = solver.full
 
@@ -520,7 +524,7 @@ def best_response(agent: Agent, deck_size: int, reward: str = "win_loss", batch_
                     elif bid < rival_bid:
                         after = (own_score, rival_score + pot, 0)
                     else:
-                        after = (own_score, rival_score, pot)
+                        after = (own_score, rival_score, pot if carries else 0)
                     reveals = []
                     for revealed in cards[prizes]:
                         child = (_without(own, bid), _without(opponent, rival_bid), _without(prizes, revealed), revealed, after[2], after[0], after[1])
@@ -538,7 +542,7 @@ def best_response(agent: Agent, deck_size: int, reward: str = "win_loss", batch_
     for depth in range(deck_size - 1, -1, -1):
         nodes = list(levels[depth])
         probabilities = np.concatenate(
-            [_query(agent, deck_size, depth + 1, nodes[start : start + batch_size]) for start in range(0, len(nodes), batch_size)]
+            [_query(agent, deck_size, depth + 1, nodes[start : start + batch_size], ties) for start in range(0, len(nodes), batch_size)]
         )
         values = np.empty(len(nodes))
         for index, node in enumerate(nodes):
@@ -593,12 +597,12 @@ class BestResponseAgent:
 # --------------------------------------------------------------------------- reports
 
 
-def score_against(agent: Agent, opponent: Agent, deck_size: int, games: int, seed: int = 0) -> float:
+def score_against(agent: Agent, opponent: Agent, deck_size: int, games: int, seed: int = 0, ties: str = "carry") -> float:
     """``agent``'s score rate (draws count half) against ``opponent`` over ``games`` deals from each seat."""
     reseed(agent, seed)
     reseed(opponent, seed + 1)
-    first = play_matchup(agent, opponent, games, seed, deck_size)
-    second = play_matchup(opponent, agent, games, seed, deck_size)
+    first = play_matchup(agent, opponent, games, seed, deck_size, ties)
+    second = play_matchup(opponent, agent, games, seed, deck_size, ties)
     points = first.wins + second.losses + 0.5 * (first.draws + second.draws)
     return points / (2 * games)
 

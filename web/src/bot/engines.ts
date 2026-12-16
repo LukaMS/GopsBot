@@ -12,14 +12,15 @@
  *
  * Every engine plays one deal length, given when it is built: the manifest's `deckSize` (13, or a
  * quick game's 9 or 7, plan 6.7). A search file must have been trained for that length; policy
- * networks exist only for 13 cards.
+ * networks exist only for 13 cards. A search file also plays one tie rule (the "ties discard"
+ * variant, plan 6.7, has value networks of its own); personas and policies play either rule.
  */
-import type { Rank } from '../game/engine'
+import { STANDARD_TIES, type Rank, type TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import { PlayerProfile } from './adaptive'
 import { ExpertEngine } from './exploit'
 import { Mlp, parseMlp } from './mlp'
-import { modelDeckSize, positionFromObservation, sampleStrategy, searchStrategy } from './search'
+import { modelDeckSize, modelTies, positionFromObservation, sampleStrategy, searchStrategy } from './search'
 import { parsePersonaFile, personaDistribution, playDistribution, type Persona } from './tiers'
 import type { BotEngine, EngineVariant } from './types'
 
@@ -27,6 +28,8 @@ export interface TierEngine {
   readonly kind: BotEngine
   /** Cards in the deals this engine plays. */
   readonly deckSize: number
+  /** The tie rule a search engine was trained for; absent for engines that play either rule. */
+  readonly ties?: TieRule
   /** The value network of a search engine, which the coach (`analysis.ts`) reads too. */
   readonly searchModel?: Mlp
   /** Pick a bid. `legalRanks` must be the bot's hand. Stateful engines expect every round of a match in order. */
@@ -77,8 +80,10 @@ class PolicyEngine implements TierEngine {
 class SearchEngine implements TierEngine {
   readonly kind = 'search'
   readonly deckSize: number
+  readonly ties: TieRule
   constructor(private readonly mlp: Mlp) {
     this.deckSize = modelDeckSize(mlp)
+    this.ties = modelTies(mlp)
   }
 
   get searchModel(): Mlp {
@@ -95,10 +100,12 @@ class SearchEngine implements TierEngine {
 class ExploitEngine implements TierEngine {
   readonly kind = 'exploit'
   readonly deckSize: number
+  readonly ties: TieRule
   private readonly expert: ExpertEngine
   constructor(private readonly mlp: Mlp) {
     this.expert = new ExpertEngine(mlp)
     this.deckSize = modelDeckSize(mlp)
+    this.ties = modelTies(mlp)
   }
 
   get searchModel(): Mlp {
@@ -115,8 +122,9 @@ class ExploitEngine implements TierEngine {
 /** Echo: the Expert's engine, starting each match from what the player's history says about them. */
 export class AdaptiveEngine implements TierEngine {
   readonly kind = 'adaptive'
-  /** Echo learns from full games and plays only those. */
+  /** Echo learns from full games under the standard rule and plays only those. */
   readonly deckSize = 13
+  readonly ties: TieRule = STANDARD_TIES
   private readonly expert: ExpertEngine
   private profile: PlayerProfile | null = null
 
@@ -151,17 +159,17 @@ export function engineForModel(mlp: Mlp): TierEngine {
 }
 
 /**
- * Build the engine a downloaded tier file describes, for deals of `deckSize` cards (the manifest's).
- * With `variant` 'adaptive' the file must be a 13-card Expert's.
+ * Build the engine a downloaded tier file describes, for deals of `deckSize` cards under the `ties`
+ * rule (both the manifest's). With `variant` 'adaptive' the file must be a 13-card standard Expert's.
  */
-export function createEngine(data: ArrayBuffer, variant?: EngineVariant, deckSize = 13): TierEngine {
+export function createEngine(data: ArrayBuffer, variant?: EngineVariant, deckSize = 13, ties: TieRule = STANDARD_TIES): TierEngine {
   const bytes = new Uint8Array(data)
   const isMlp = bytes.length >= 4 && GMLP_MAGIC.every((value, index) => bytes[index] === value)
   let engine: TierEngine
   if (variant === 'adaptive') {
     const mlp = isMlp ? parseMlp(data) : null
     if (!mlp?.header.search?.exploit) throw new Error('The adaptive rival needs an Expert model.')
-    if (modelDeckSize(mlp) !== 13) throw new Error('The adaptive rival plays full games only.')
+    if (modelDeckSize(mlp) !== 13 || modelTies(mlp) !== STANDARD_TIES) throw new Error('The adaptive rival plays full standard games only.')
     engine = new AdaptiveEngine(mlp)
   } else if (isMlp) {
     engine = engineForModel(parseMlp(data))
@@ -169,5 +177,6 @@ export function createEngine(data: ArrayBuffer, variant?: EngineVariant, deckSiz
     engine = new PersonaEngine(parsePersonaFile(new TextDecoder().decode(bytes)), deckSize)
   }
   if (engine.deckSize !== deckSize) throw new Error(`This model plays ${engine.deckSize}-card games, not ${deckSize}.`)
+  if (engine.ties && engine.ties !== ties) throw new Error(`This model plays ties ${engine.ties}, not ${ties}.`)
   return engine
 }
