@@ -1,6 +1,12 @@
 # GOPS — Game of Pure Strategy
 
-A responsive, privacy-first web game for playing standard 13-card GOPS against four reinforcement-learning policy checkpoints. The policies are trained with masked PPO and league self-play, exported as small weight files, and run entirely in the browser by a pure-TypeScript network.
+**Play it:** https://lukams.github.io/GopsBot/
+
+A responsive, privacy-first web game for GOPS against bots built with self-play reinforcement learning. Everything runs in the browser: the bots live in a Web Worker as a pure-TypeScript network (small `.gmlp` weight files, no inference runtime), and there's no backend or account. The app installs as a PWA and plays offline.
+
+- **Five rivals.** Pip (Beginner), Juno (Casual), Mara (Skilled) and Sable (Expert) are calibrated about 150 Elo apart. Sable plays a depth-1 matrix-game search with an exact endgame solver, plus safe exploitation of weak play. Echo (Adaptive) learns your bidding habits across matches on this device.
+- **Variants.** A quick game with 7 or 9 cards, a "ties discard" rule, and open hand (the prize order dealt face up), each with its own calibrated bots.
+- **More ways to play.** A daily deal, challenge links for an exact deal, a coach that grades your bids after the match, watch mode (bot vs bot with commentary), a player rating, stats by tier and achievements.
 
 ## Quick start
 
@@ -9,22 +15,26 @@ npm install --prefix web
 npm run dev
 ```
 
-The development server prints the local URL. No backend or account is required.
+The development server prints the local URL.
 
 ## Project layout
 
 - `web/` — React, TypeScript, Vite, browser inference, and UI tests.
-- `training/` — Python/PyTorch environment, PPO self-play, evaluation, and weight-file export.
+- `training/` — Python/PyTorch environment, PPO self-play, value iteration and search, league evaluation, release gates, and weight-file export.
 - `contracts/` — versioned model manifest and cross-runtime fixtures.
+- `docs/` — the improvement plan and progress log.
 
 ## Web commands
 
+Run these from the repository root (they forward to `web/`) or inside `web/`.
+
 ```powershell
-npm run dev
-npm run lint
-npm test
-npm run build
-npm run test:e2e
+npm run dev        # development server with hot reload
+npm run lint       # ESLint, zero warnings allowed
+npm test           # Vitest unit and component tests
+npm run build      # type-check and production build into web/dist
+npm run preview    # serve the production build
+npm run test:e2e   # Playwright browser tests (builds and serves on :4173)
 ```
 
 ## Training commands
@@ -44,9 +54,9 @@ Training saves reproducible configuration, seeds, optimizer state, checkpoints, 
 
 ## GitHub Pages
 
-Push the repository to GitHub and enable **Settings → Pages → GitHub Actions**. Every push to `main` runs the complete quality workflow and deploys the static application after all checks pass.
+Every push to `main` runs the full quality workflow (lint, unit tests, build, training tests and the desktop and phone browser tests) and then deploys the static app to https://lukams.github.io/GopsBot/. Pages is set to deploy from **GitHub Actions**.
 
 ## Rules
 
-Each side bids Ace (1) through King (13) once. A diamond prize is revealed each round. The higher bid wins the current prize and any carried pot. Equal bids carry the pot forward. A pot tied on the final round is unawarded; awarded scores determine the match winner.
+Each side bids Ace (1) through King (13) once. A diamond prize is revealed each round. The higher bid wins the current prize and any carried pot. Equal bids carry the pot forward (or, under "ties discard", throw it away). A pot tied on the final round is unawarded; awarded scores determine the match winner. Quick games use the same rules with 7 or 9 cards.
 
