@@ -221,8 +221,11 @@ def read_persona(path: Path) -> Persona:
     return Persona.from_json(payload["persona"])
 
 
-def load_tier(path: Path, seed: int = 0, name: str | None = None):
-    """The engine a browser tier file describes: a persona, a policy (with its play settings), or the Expert."""
+def load_tier(path: Path, seed: int = 0, name: str | None = None, expert_class=None):
+    """The engine a browser tier file describes: a persona, a policy (with its play settings), or the Expert.
+
+    ``expert_class`` replaces ``ExploitingSearchAgent`` for an Expert file (Echo, plan 6.11, uses its subclass).
+    """
     path = Path(path)
     name = name or path.stem
     if path.suffix == ".json":
@@ -238,7 +241,7 @@ def load_tier(path: Path, seed: int = 0, name: str | None = None):
         exploit = search.get("exploit")
         if exploit is None:
             return ValueSearchAgent(model, search["reward"], torch.device("cpu"), seed, name, endgame_cards=endgame)
-        return ExploitingSearchAgent(
+        return (expert_class or ExploitingSearchAgent)(
             model,
             search["reward"],
             torch.device("cpu"),

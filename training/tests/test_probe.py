@@ -153,3 +153,23 @@ def test_evaluate_no_longer_calls_a_baseline_gap_an_exploitability_probe():
     source = (Path(__file__).parents[1] / "gops_rl" / "arena.py").read_text(encoding="utf-8")
     assert "exploitabilityProbe" not in source
     assert "worstBaselineShortfall" in source
+
+
+def test_probe_saves_its_best_learner_as_a_greedy_checkpoint(tmp_path):
+    from training.gops_rl.league_eval import parse_agent_spec
+    from training.gops_rl.vector_env import VectorGOPSEnvironment
+
+    report = probe_report([NearestPrizeAgent()], SMALL, save_dir=tmp_path)
+    row = report["agents"][0]
+    assert row["learner"] == "learner-1.pt"
+    payload = torch.load(tmp_path / "learner-1.pt", weights_only=False)
+    assert payload["update"] == row["bestUpdate"] and payload["probeTarget"] == row["agent"]
+    saved = parse_agent_spec(f"ckpt:{tmp_path / 'learner-1.pt'}@0", torch.device("cpu"))[0]
+    model = ActorCritic.from_config(payload["config"])
+    model.load_state_dict(payload["model_state"])
+    greedy = GreedyPolicy(model, torch.device("cpu"))
+    environment = VectorGOPSEnvironment(3)
+    state = environment.reset(np.arange(1, 40, dtype=np.uint64))
+    observations, masks = environment.observe(0, saved.observation_version), environment.legal_mask(0)
+    players = np.zeros(39, dtype=np.int64)
+    np.testing.assert_array_equal(saved.choose_batch(observations, masks, state, players), greedy.choose_batch(observations, masks, state, players))

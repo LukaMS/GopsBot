@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-16T01:24:42.866461+00:00",
+  "settings": {
+    "deck_size": 13,
+    "updates": 300,
+    "games_per_update": 512,
+    "reward": "win_loss",
+    "hidden_size": 128,
+    "hidden_layers": 2,
+    "checks": 6,
+    "check_games": 500,
+    "evaluation_games": 2000,
+    "seed": 9182
+  },
+  "agents": [
+    {
+      "agent": "echo-match-prize",
+      "scoreRate": 0.4794,
+      "scoreRate95CI": [
+        0.4645,
+        0.4959
+      ],
+      "exploitability": -0.0413,
+      "meanMargin": 0.92,
+      "wins": 1910,
+      "losses": 2075,
+      "draws": 15,
+      "bestUpdate": 300,
+      "curve": [
+        {
+          "update": 50,
+          "games": 25600,
+          "score": 0.4385
+        },
+        {
+          "update": 100,
+          "games": 51200,
+          "score": 0.456
+        },
+        {
+          "update": 150,
+          "games": 76800,
+          "score": 0.476
+        },
+        {
+          "update": 200,
+          "games": 102400,
+          "score": 0.443
+        },
+        {
+          "update": 250,
+          "games": 128000,
+          "score": 0.475
+        },
+        {
+          "update": 300,
+          "games": 153600,
+          "score": 0.496
+        }
+      ],
+      "seconds": 4518.4,
+      "learner": "learner-1.pt",
+      "exactExploitability": null
+    }
+  ]
+}

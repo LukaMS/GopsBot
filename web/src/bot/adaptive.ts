@@ -21,7 +21,9 @@
  *
  * The prior keeps `FLOOR` of the file's own prior, so a player who changes style is followed
  * within a match. The risk budget is unchanged: each match starts with the file's `safety`, so
- * a player who builds a habit and then punishes it can take about as much as from the Expert.
+ * a player who builds a habit and then punishes it can take about as much as from the Expert
+ * (measured in plan 6.11 with the Python twin, `training/gops_rl/adaptive.py`: within 0.014; see
+ * `training/reports/echo-probe/`).
  */
 import type { PlayerBid } from '../game/habits'
 import { OpponentModel, type Adaptation, type BidContext, type ExtraHypothesis } from './exploit'

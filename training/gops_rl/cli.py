@@ -123,6 +123,32 @@ def build_parser() -> argparse.ArgumentParser:
         "process). Other agents always play in this process. The bids, and so the result, don't depend on it.",
     )
     probe_parser.add_argument("--output", type=Path, default=Path("training/reports/probe"))
+    probe_parser.add_argument("--save-learners", action="store_true", help="Keep each learner's best snapshot as learner-<n>.pt in --output")
+
+    teach_parser = commands.add_parser(
+        "echo-teach",
+        help="Teach Echo (the adaptive Expert) a habit over a run of matches and save the history (plan 6.11)",
+        description="The history file is an agent spec for probe and league: echo:<output>/history.json is Echo frozen after it.",
+    )
+    teach_parser.add_argument("--teacher", required=True, metavar="SPEC", help="The player whose habit Echo learns (an agent spec)")
+    teach_parser.add_argument("--matches", type=int, default=10)
+    teach_parser.add_argument("--model", type=Path, default=Path("web/public/models/expert-v2.gmlp"), help="Echo's Expert file")
+    teach_parser.add_argument("--seed", type=int, default=6110)
+    teach_parser.add_argument("--output", type=Path, required=True)
+
+    runs_parser = commands.add_parser(
+        "echo-runs",
+        help="Runs of teach-then-punish matches against Echo and the Expert on the same deals (plan 6.11)",
+    )
+    runs_parser.add_argument("--teacher", required=True, metavar="SPEC")
+    runs_parser.add_argument("--punisher", required=True, metavar="SPEC", help="For example ckpt:<probe>/learner-1.pt@0 (greedy, as the probe plays)")
+    runs_parser.add_argument("--teach-matches", type=int, default=10)
+    runs_parser.add_argument("--punish-matches", type=int, default=10)
+    runs_parser.add_argument("--runs", type=int, default=200)
+    runs_parser.add_argument("--model", type=Path, default=Path("web/public/models/expert-v2.gmlp"))
+    runs_parser.add_argument("--seed", type=int, default=6111)
+    runs_parser.add_argument("--workers", type=int, default=default_workers(), help="Processes, each playing a share of the runs")
+    runs_parser.add_argument("--output", type=Path, required=True)
 
     search_export_parser = commands.add_parser(
         "export-search",
@@ -240,7 +266,9 @@ def _run_probe_command(args: argparse.Namespace) -> Path:
         seed=args.seed,
     )
     try:
-        report = probe_report(agents, settings, device, args.exact, progress=lambda line: print(line, flush=True))
+        report = probe_report(
+            agents, settings, device, args.exact, progress=lambda line: print(line, flush=True), save_dir=args.output if args.save_learners else None
+        )
     finally:
         for agent in agents:
             if isinstance(agent, ParallelAgent):
@@ -273,6 +301,18 @@ def main() -> None:
         result = _run_exploitability_command(args)
     elif args.command == "probe":
         result = _run_probe_command(args)
+    elif args.command == "echo-teach":
+        from .echo_probe import write_teaching
+
+        result = write_teaching(args.output, args.teacher, args.matches, args.seed, args.model)
+    elif args.command == "echo-runs":
+        from .echo_probe import echo_runs, write_runs_report
+
+        report = echo_runs(
+            args.teacher, args.punisher, args.teach_matches, args.punish_matches, args.runs, args.seed, args.workers, args.model,
+            progress=lambda line: print(line, flush=True),
+        )
+        result = write_runs_report(report, args.output)
     elif args.command == "export-search":
         from .search import export_search_model
 

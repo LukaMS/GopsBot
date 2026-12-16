@@ -56,7 +56,8 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
     value head), ``search-endgame:<path.pt>`` (the same, with the last 5 rounds solved exactly, as the browser
     plays it), ``exploit:<path.pt>[@p[,safety]]`` (search-endgame playing a restricted Nash response to an opponent
     model, with exploitation weight ``p`` and a risk budget ``safety``; plan 2.6), ``tier:<file>`` (a browser tier file,
-    played as the browser plays it; plan 2.3), or ``release:<models dir>`` (expands to every tier in the manifest).
+    played as the browser plays it; plan 2.3), ``echo:<history.json>`` (Echo, the adaptive Expert, after the player
+    history in the file and frozen there; plan 6.11), or ``release:<models dir>`` (expands to every tier in the manifest).
     """
     label: str | None = None
     body = spec.strip()
@@ -117,6 +118,10 @@ def parse_agent_spec(spec: str, device: torch.device, seed: int = 0) -> list[Age
         from .tiers import load_tier
 
         return [load_tier(path, seed, label or path.stem)]
+    if kind == "echo":
+        from .adaptive import echo_from_history
+
+        return [echo_from_history(path, seed, label)]
     if kind == "release":
         agents = release_agents(path, seed, temperature)
         if temperature != 1.0:

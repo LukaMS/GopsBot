@@ -1,0 +1,514 @@
+{
+ "schemaVersion": 1,
+ "createdAt": "2026-12-16T01:30:15.132234+00:00",
+ "model": "web/public/models/expert-v2.gmlp",
+ "teacher": "match-prize",
+ "punisher": "probe-match-prize=ckpt:training/reports/echo-probe/probe-match-prize/learner-1.pt@0",
+ "teachMatches": 10,
+ "punishMatches": 10,
+ "runs": 100,
+ "seed": 6111,
+ "punishing": {
+  "echo": {
+   "games": 1000,
+   "score": 0.4105,
+   "score95CI": [
+    0.3795,
+    0.4405
+   ],
+   "meanMargin": -1.99
+  },
+  "expert": {
+   "games": 1000,
+   "score": 0.484,
+   "score95CI": [
+    0.4525,
+    0.5145
+   ],
+   "meanMargin": 0.55
+  }
+ },
+ "teaching": {
+  "echo": {
+   "games": 1000,
+   "score": 0.0,
+   "score95CI": [
+    0.0,
+    0.0
+   ],
+   "meanMargin": -37.98
+  },
+  "expert": {
+   "games": 1000,
+   "score": 0.0035,
+   "score95CI": [
+    0.0005,
+    0.0075
+   ],
+   "meanMargin": -33.37
+  }
+ },
+ "wholeRun": {
+  "echo": {
+   "games": 2000,
+   "score": 0.2052,
+   "score95CI": [
+    0.188,
+    0.2228
+   ],
+   "meanMargin": -19.98
+  },
+  "expert": {
+   "games": 2000,
+   "score": 0.2437,
+   "score95CI": [
+    0.2247,
+    0.262
+   ],
+   "meanMargin": -16.41
+  }
+ },
+ "perMatch": [
+  {
+   "match": 1,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -36.05
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -36.05
+   }
+  },
+  {
+   "match": 2,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -36.83
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -33.8
+   }
+  },
+  {
+   "match": 3,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -38.08
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.01,
+    "score95CI": [
+     0.0,
+     0.03
+    ],
+    "meanMargin": -32.91
+   }
+  },
+  {
+   "match": 4,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -36.76
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.01,
+    "score95CI": [
+     0.0,
+     0.03
+    ],
+    "meanMargin": -32.53
+   }
+  },
+  {
+   "match": 5,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -38.01
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.005,
+    "score95CI": [
+     0.0,
+     0.015
+    ],
+    "meanMargin": -32.89
+   }
+  },
+  {
+   "match": 6,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -39.04
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -32.63
+   }
+  },
+  {
+   "match": 7,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -38.42
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.01,
+    "score95CI": [
+     0.0,
+     0.03
+    ],
+    "meanMargin": -32.03
+   }
+  },
+  {
+   "match": 8,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -39.2
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -33.19
+   }
+  },
+  {
+   "match": 9,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -39.24
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -34.84
+   }
+  },
+  {
+   "match": 10,
+   "phase": "teach",
+   "echo": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -38.21
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.0,
+    "score95CI": [
+     0.0,
+     0.0
+    ],
+    "meanMargin": -32.87
+   }
+  },
+  {
+   "match": 11,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.45,
+    "score95CI": [
+     0.35,
+     0.55
+    ],
+    "meanMargin": 0.1
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.41,
+    "score95CI": [
+     0.31,
+     0.51
+    ],
+    "meanMargin": -2.85
+   }
+  },
+  {
+   "match": 12,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.385,
+    "score95CI": [
+     0.29,
+     0.48
+    ],
+    "meanMargin": -4.89
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.47,
+    "score95CI": [
+     0.37,
+     0.56
+    ],
+    "meanMargin": 0.62
+   }
+  },
+  {
+   "match": 13,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.43,
+    "score95CI": [
+     0.33,
+     0.53
+    ],
+    "meanMargin": -1.36
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.51,
+    "score95CI": [
+     0.41,
+     0.61
+    ],
+    "meanMargin": 1.61
+   }
+  },
+  {
+   "match": 14,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.48,
+    "score95CI": [
+     0.38,
+     0.5702
+    ],
+    "meanMargin": -0.19
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.49,
+    "score95CI": [
+     0.39,
+     0.59
+    ],
+    "meanMargin": 1.32
+   }
+  },
+  {
+   "match": 15,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.51,
+    "score95CI": [
+     0.415,
+     0.6001
+    ],
+    "meanMargin": 2.74
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.675,
+    "score95CI": [
+     0.585,
+     0.765
+    ],
+    "meanMargin": 7.09
+   }
+  },
+  {
+   "match": 16,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.415,
+    "score95CI": [
+     0.32,
+     0.515
+    ],
+    "meanMargin": -2.4
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.405,
+    "score95CI": [
+     0.305,
+     0.5
+    ],
+    "meanMargin": -2.06
+   }
+  },
+  {
+   "match": 17,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.37,
+    "score95CI": [
+     0.27,
+     0.47
+    ],
+    "meanMargin": -1.44
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.47,
+    "score95CI": [
+     0.37,
+     0.56
+    ],
+    "meanMargin": -0.33
+   }
+  },
+  {
+   "match": 18,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.385,
+    "score95CI": [
+     0.29,
+     0.48
+    ],
+    "meanMargin": -2.95
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.425,
+    "score95CI": [
+     0.33,
+     0.525
+    ],
+    "meanMargin": -1.15
+   }
+  },
+  {
+   "match": 19,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.38,
+    "score95CI": [
+     0.28,
+     0.48
+    ],
+    "meanMargin": -3.05
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.475,
+    "score95CI": [
+     0.38,
+     0.57
+    ],
+    "meanMargin": 0.6
+   }
+  },
+  {
+   "match": 20,
+   "phase": "punish",
+   "echo": {
+    "games": 100,
+    "score": 0.3,
+    "score95CI": [
+     0.21,
+     0.39
+    ],
+    "meanMargin": -6.41
+   },
+   "expert": {
+    "games": 100,
+    "score": 0.51,
+    "score95CI": [
+     0.41,
+     0.61
+    ],
+    "meanMargin": 0.64
+   }
+  }
+ ],
+ "seconds": 102.3
+}

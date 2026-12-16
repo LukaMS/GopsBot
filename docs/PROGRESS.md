@@ -2,15 +2,15 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-12-15)
+## Status (2026-12-16)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10.
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11.
 - **In progress:** 6.7 (variants). Slice 1, the quick game (9 and 7 cards), is committed. The "ties discard" rule and open-hand mode are still open; the checkbox stays unticked.
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** the rest of Phase 6 (new features), which the user picks: the rest of 6.7 (ties discard, then open hand) and 6.11 (probe Echo's exploitability, the follow-up from 6.5).
+- **Next:** the rest of 6.7 (ties discard, then open hand), the last open Phase 6 task. Ask the user what "open hand" means before building it.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.7 (slice 1) and 6.10 commits are local until the user asks for a push.
+- **Pushed:** `origin/main` is at `9b4b570` (the CI commit), so everything up to it is on the live site. The 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.7 (slice 1), 6.10 and 6.11 commits are local until the user asks for a push.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -29,6 +29,25 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.11 Probe Echo's exploitability (2026-12-16)
+- **Result: no retune needed.** Teaching Echo a habit and then punishing it gains a strong adversary at most 0.014 over the same attack on the Expert, so δ₀ stays 0.1. Report: `training/reports/echo-probe/README.md`.
+
+  | | Probe vs the taught Echo (frozen) | Run, punishing matches vs Echo | The same punisher vs the Expert |
+  |---|---|---|---|
+  | Taught by `hoarder` | 0.479 (0.464–0.495) | 0.436 (0.406–0.467) | 0.422 (0.392–0.453) |
+  | Taught by `match-prize` | 0.479 (0.465–0.496) | 0.410 (0.380–0.441) | 0.484 (0.453–0.514) |
+  | The Expert's own probe (2.7) | 0.4725 (0.458–0.489) | | |
+
+  Counting the teaching matches, the adversary does *worse* against Echo than against the Expert (0.232 vs 0.251, and 0.205 vs 0.244): Echo takes more from the habit while it is taught than the punisher wins back.
+- **Python twin, `training/gops_rl/adaptive.py`:** `match_bids` / `player_bids` (`habits.ts`'s `playerBids` from a prize order and bid pairs: latest 50 matches, 0.95 decay, no forced last card or post-clinch rounds), `HabitHypothesis` (the kernel habits; `fork` shares the history with per-game match points), `PlayerProfile` (priors and evidence), `AdaptiveOpponentModel` (the file's hypotheses plus the habits, a learned prior per game) and `AdaptiveSearchAgent` (`learn` for a shared history, `learn_each` for one per game; with no bids it is exactly the Expert). `OpponentModel.predict` takes an optional `unrevealed` (ignored by the Expert) and `load_tier` an `expert_class`.
+- **Parity:** `contracts/fixtures/adaptive-parity.json` (`write-fixtures`): four saved matches (seed and bids), the profile learned from them, and three whole games of Echo after it, round by round. The web test (`adaptive.test.ts`) rebuilds the profile through `playerBids` and replays the games with `ExpertEngine.adapt`. Strategies match to 1.7e-7 and budgets to 2.4e-7; the fixture's tolerances are 1e-3 and 1e-4, as for the tiers.
+- **Probe plumbing:** agent spec `echo:<history.json>` (Echo frozen after the history: it learns within a match, not across); `probe --save-learners` keeps each learner's best snapshot as `learner-<n>.pt`, loadable as `ckpt:<file>@0` (greedy, as the probe plays). New CLI `echo-teach` (a habit teaches Echo for N matches and writes the history) and `echo-runs` (runs of teach-then-punish against Echo and against the Expert on the same deals, in worker processes), in `training/gops_rl/echo_probe.py`.
+- **Side finding, a stale model:** after 10 hoarder matches, plain `noisy-match` wins the first two matches against Echo more often than against the Expert (0.330 vs 0.185, then 0.385 vs 0.250), and is about level from the third on (0.264 vs 0.238 over 10). It's a cost against a player who changes style, not exploitability: noisy-match gives away value, so the budget lets Echo exploit with the old model. The plan 6.5 bench saw the same direction with the equilibrium player (+0.047).
+- **Cost:** each probe took 73–75 minutes with 4 workers (the Echo habits add little to the search's time); each 100-run job 2–4 minutes. Free memory was about 5.6 GB, so the probes ran one after the other.
+- **Tests:** `training/tests/test_adaptive.py` (10: bid extraction with clinches and ties, weights and the 50-match window, habits and forks, the profile's shares and floor, the fixture is current, Echo with nothing learned equals the Expert game for game, in-match learning forgotten at the next match, teaching pays, history files as specs, the runs report) and a `test_probe.py` case for saved learners. Python 185, web lint, 206 unit tests and the build pass. Playwright wasn't run: no app source changed, only a unit test.
+- **Gotchas:** the web unit tests that replay Expert games time out at 5 s when a probe holds every core; they pass on a free CPU. A background command is stopped at 2 hours, so run one probe per command. `.pt` files are git-ignored outside `training/releases/`, so the learners aren't committed; the README has the commands to rebuild them.
+- **Not verified:** other seeds; habits other than the two; an adversary that retrains during the punishing matches as Echo's model drifts (the frozen probe holds the taught model still, which is that adversary's best case). The probe is a lower bound.
 
 ### 6.10 Achievement unlocks on the results page (2026-12-15)
 - **What it does:** when a finished match earns badges, the results card shows a box under the score, "Achievement unlocked" (or "3 achievements unlocked"), listing each badge with what it takes. Nothing shows when the match earned nothing. The rows rise in gently unless reduced motion is on. A Daily Deal's streak badge counts too, since the daily result is saved right after the match.

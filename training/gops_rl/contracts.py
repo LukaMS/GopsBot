@@ -30,6 +30,7 @@ SEARCH_FIXTURE = FIXTURES / "search-parity.json"
 ENDGAME_FIXTURE = FIXTURES / "endgame-parity.json"
 TIER_FIXTURE = FIXTURES / "tier-parity.json"
 QUICK_FIXTURE = FIXTURES / "quick-games.json"
+ADAPTIVE_FIXTURE = FIXTURES / "adaptive-parity.json"
 TIER_MODELS = CONTRACTS.parent / "web" / "public" / "models"
 # The quick games (plan 6.7): each length's tiers live in their own folder with their own manifest.
 QUICK_DECKS = (9, 7)
@@ -417,6 +418,65 @@ def quick_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
     }
 
 
+# Echo's history in the adaptive fixture (plan 6.11): the player's style and the rival's, per match, oldest first.
+ADAPTIVE_HISTORY = (("hoarder", "random", 6101), ("hoarder", "random", 6102), ("noisy-match", "random", 6103), ("match-prize", "random", 6104))
+ADAPTIVE_OPPONENTS = ("hoarder", "noisy-match", "aggressor")
+
+
+def adaptive_fixture(models_dir: Path = TIER_MODELS) -> dict[str, Any]:
+    """Echo (plans 6.5 and 6.11), as the browser must play it.
+
+    - ``history``: four matches of a player (seat 0) as the browser saves them, newest first: the
+      seed and every round's bids as (player, rival). The web replays them through ``playerBids``.
+    - ``profile``: what Echo learns from them, the priors (the file's hypotheses, then the four
+      habits) and each hypothesis's weighted log-likelihood (null for the equilibrium one).
+    - ``games``: whole matches of Echo after that history (seat 0) against three heuristics,
+      replayed round by round as in ``tier_fixture``.
+    """
+    from .adaptive import AdaptiveSearchAgent, MatchRecord, player_bids
+    from .agents import HEURISTICS
+    from .export import _sha256
+    from .tiers import load_tier
+
+    manifest = json.loads((models_dir / "manifest.json").read_text(encoding="utf-8"))
+    entry = next(item for item in manifest["models"] if item["difficulty"] == "expert")
+    echo = load_tier(models_dir / entry["file"], seed=31, name="echo", expert_class=AdaptiveSearchAgent)
+
+    records, saved = [], []
+    for player, rival, seed in ADAPTIVE_HISTORY:
+        environment = VectorGOPSEnvironment(13)
+        state = environment.reset(np.asarray([seed], dtype=np.uint64))
+        agents = (HEURISTICS[player](seed), HEURISTICS[rival](seed + 1))
+        for _ in range(13):
+            bids = [agent.choose_batch(environment.observe(seat), environment.legal_mask(seat), state, np.full(1, seat)) for seat, agent in enumerate(agents)]
+            state = environment.step(*bids)
+        pairs = tuple((int(a), int(b)) for a, b in environment.bids[0])
+        records.insert(0, MatchRecord(tuple(int(p) for p in environment.prize_order[0]), pairs))
+        saved.insert(0, {"seed": seed, "style": player, "bids": [list(pair) for pair in pairs]})
+
+    profile = echo.learn(records)
+    assert profile is not None
+    opponents = [HEURISTICS[name](17) for name in ADAPTIVE_OPPONENTS]
+    rounds = expert_games(echo, opponents, 13, 6111)
+    return {
+        "schemaVersion": 1,
+        "description": "Echo (training/gops_rl/adaptive.py): the profile learned from a saved history, and Echo's games after it replayed round by round; Echo is seat 0.",
+        "file": entry["file"],
+        "sha256": _sha256(models_dir / entry["file"]),
+        "priorTolerance": 1e-9,
+        "evidenceTolerance": 1e-7,
+        "strategyTolerance": 1e-3,
+        "budgetTolerance": 1e-4,
+        "history": saved,
+        "profile": {
+            "bids": len(player_bids(records)),
+            "priors": [float(value) for value in profile.priors],
+            "evidence": [None if np.isnan(value) else float(value) for value in profile.evidence],
+        },
+        "games": [{"opponent": name, "rounds": rounds[game]} for game, name in enumerate(ADAPTIVE_OPPONENTS)],
+    }
+
+
 def write_fixtures() -> Path:
     OBSERVATION_FIXTURE.write_text(json.dumps(observation_fixture(), indent=1) + "\n", encoding="utf-8")
     MLP_FIXTURE.write_text(json.dumps(mlp_fixture(), indent=1) + "\n", encoding="utf-8")
@@ -424,5 +484,6 @@ def write_fixtures() -> Path:
     ENDGAME_FIXTURE.write_text(json.dumps(endgame_fixture()) + "\n", encoding="utf-8")
     if (TIER_MODELS / "manifest.json").exists():
         TIER_FIXTURE.write_text(json.dumps(tier_fixture()) + "\n", encoding="utf-8")
+        ADAPTIVE_FIXTURE.write_text(json.dumps(adaptive_fixture()) + "\n", encoding="utf-8")
     QUICK_FIXTURE.write_text(json.dumps(quick_fixture()) + "\n", encoding="utf-8")
     return OBSERVATION_FIXTURE

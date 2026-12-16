@@ -95,8 +95,12 @@ def best_response_probe(
     settings: ProbeSettings,
     device: torch.device | None = None,
     progress: Callable[[str], None] | None = None,
+    save_path: Path | None = None,
 ) -> dict:
-    """Train a fresh PPO agent against ``target`` and report its score on held-out deals."""
+    """Train a fresh PPO agent against ``target`` and report its score on held-out deals.
+
+    ``save_path`` keeps the best snapshot as a checkpoint; ``ckpt:<path>@0`` plays it greedily, as here.
+    """
     device = device or torch.device("cpu")
     config = settings.ppo_config()
     started = time.perf_counter()
@@ -126,6 +130,9 @@ def best_response_probe(
                 progress(f"  {target.name}: update {update:4d} score {check:.3f} ({time.perf_counter() - started:.0f}s)")
 
     model.load_state_dict(best_state)
+    if save_path is not None:
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"model_state": best_state, "update": best_update, "config": asdict(config), "probeTarget": target.name}, save_path)
     reseed(target, settings.seed + 2)
     deals = settings.seed + HELD_OUT_OFFSET
     first = play_matchup(learner, target, settings.evaluation_games, deals, settings.deck_size)
@@ -155,11 +162,18 @@ def probe_report(
     device: torch.device | None = None,
     exact: bool = False,
     progress: Callable[[str], None] | None = None,
+    save_dir: Path | None = None,
 ) -> dict:
-    """Probe each agent. ``exact`` adds the true exploitability, feasible up to about 6 cards."""
+    """Probe each agent. ``exact`` adds the true exploitability, feasible up to about 6 cards.
+
+    ``save_dir`` keeps each learner as ``learner-<n>.pt`` (n from 1, in the order of ``agents``).
+    """
     rows = []
-    for agent in agents:
-        row = best_response_probe(agent, settings, device, progress)
+    for number, agent in enumerate(agents, start=1):
+        save_path = None if save_dir is None else Path(save_dir) / f"learner-{number}.pt"
+        row = best_response_probe(agent, settings, device, progress, save_path)
+        if save_path is not None:
+            row["learner"] = save_path.name
         row["exactExploitability"] = None
         if exact:
             row["exactExploitability"] = round(best_response(agent, settings.deck_size, "win_loss").value, 4)

@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import fixture from '../../../contracts/fixtures/adaptive-parity.json'
 import { FLOOR, HABITS, HabitHypothesis, PlayerProfile } from '../bot/adaptive'
 import { AdaptiveEngine, createEngine, engineForModel } from '../bot/engines'
 import { ExpertEngine, type BidContext } from '../bot/exploit'
 import { parseMlp } from '../bot/mlp'
-import type { SearchPosition } from '../bot/search'
+import { positionFromObservation, type SearchPosition } from '../bot/search'
 import { applyBidPair, startMatch, type MatchState, type Rank } from '../game/engine'
 import { playerBids, type BidRecord, type PlayerBid } from '../game/habits'
 
@@ -146,5 +147,44 @@ describe('Echo', () => {
     expect(profile.extras[0].size).toBe(3)
     echo.decide(position(startMatch(100)))
     expect(profile.extras[0].size).toBe(0)
+  })
+})
+
+describe('Python twin (plan 6.11)', () => {
+  // contracts/fixtures/adaptive-parity.json, written by training/gops_rl/adaptive.py: the probe of
+  // Echo's exploitability plays the Python twin, so it must play what the browser plays.
+  const records = fixture.history.map((match) => ({ seed: match.seed, bids: match.bids.map(([player, rival]) => [player as Rank, rival as Rank] as const) }))
+
+  it('learns the same profile from a saved history', () => {
+    expect(fixture.file).toBe('expert-v2.gmlp')
+    const bids = playerBids(records)
+    expect(bids.length).toBe(fixture.profile.bids)
+    const profile = new PlayerProfile(exploit, bids)
+    expect(profile.priors.length).toBe(fixture.profile.priors.length)
+    profile.priors.forEach((prior, h) => expect(Math.abs(prior - fixture.profile.priors[h])).toBeLessThan(fixture.priorTolerance))
+    profile.evidence.forEach((evidence, h) => {
+      const expected = fixture.profile.evidence[h]
+      if (expected === null) expect(evidence).toBeNaN()
+      else expect(Math.abs(evidence - expected)).toBeLessThan(fixture.evidenceTolerance)
+    })
+  })
+
+  it('replays every Echo game round by round: budgets and strategies match Python', () => {
+    let strategyDifference = 0
+    let budgetDifference = 0
+    for (const game of fixture.games) {
+      const engine = new ExpertEngine(expert)
+      engine.adapt(new PlayerProfile(exploit, playerBids(records)))
+      for (const round of game.rounds) {
+        const decision = engine.decide(positionFromObservation(round.observation))
+        expect([...decision.cards]).toEqual(round.cards)
+        round.strategy.forEach((chance, index) => (strategyDifference = Math.max(strategyDifference, Math.abs(decision.strategy[index] - chance))))
+        budgetDifference = Math.max(budgetDifference, Math.abs(decision.budget - round.budget))
+      }
+    }
+    expect(strategyDifference).toBeLessThan(fixture.strategyTolerance)
+    expect(budgetDifference).toBeLessThan(fixture.budgetTolerance)
+    // The games exploit what Echo learned: a budget grows well past the starting one.
+    expect(Math.max(...fixture.games.flatMap((game) => game.rounds.map((round) => round.budget)))).toBeGreaterThan(0.5)
   })
 })
