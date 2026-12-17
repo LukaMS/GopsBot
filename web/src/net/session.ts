@@ -1,0 +1,404 @@
+import { applyBidPair, startMatch, type MatchState, type Rank } from '../game/engine'
+import {
+  PROTOCOL_VERSION,
+  STANDARD_RULES,
+  bidCommitHash,
+  dealSeed,
+  isSeat,
+  matchId,
+  otherSeat,
+  parseMessage,
+  seedCommitHash,
+  type LogEntry,
+  type MatchRules,
+  type Message,
+  type Seat,
+} from './protocol'
+
+/**
+ * The friend-match session (plan 7.1): a pure reducer from a room's ordered message log to the
+ * state of the match, and a view of that state for one seat with its own secrets.
+ *
+ * Both browsers reduce the same log, so they reach the same `SessionState`. The rules engine runs
+ * unchanged: the shared state keeps the match with the host in the engine's `human` seat, and
+ * `viewSession` rebuilds it with the viewer in that seat.
+ *
+ * A message that breaks the protocol ends the session in a named fault and is never applied, so a
+ * cheat or a bug can stop a match but can't change its score. Faults are final.
+ */
+
+export type FaultCode =
+  /** Not a message this protocol version understands. */
+  | 'malformed'
+  /** The two players run different protocol versions. */
+  | 'version'
+  /** A message only the other seat may send (rules from the guest, the other seat's seed role). */
+  | 'wrong-seat'
+  /** A message that doesn't fit the session's phase (a bid in the lobby, rules once the deal is sealed). */
+  | 'out-of-turn'
+  /** A second hello, commit, reveal, seed or rematch where only one is allowed. */
+  | 'repeated'
+  /** A commit or reveal for a round other than the one being played. */
+  | 'wrong-round'
+  /** A reveal sent before both commits of its round were in the log. */
+  | 'early-reveal'
+  /** A reveal that doesn't match its commit. */
+  | 'bad-reveal'
+  /** A revealed card the sender doesn't hold. */
+  | 'illegal-card'
+  /** A seed half that doesn't match its commit. */
+  | 'bad-seed'
+  /** The log skipped a sequence number, or named no seat: a transport bug. */
+  | 'gap'
+
+export interface Fault {
+  readonly code: FaultCode
+  /** Who broke the protocol; `null` for transport faults and version mismatches (neither side is "wrong"). */
+  readonly seat: Seat | null
+  readonly seq: number
+  readonly detail: string
+}
+
+export interface PlayerInfo {
+  readonly name: string
+  readonly version: number
+}
+
+export type Outcome = { readonly winner: Seat | 'draw'; readonly by: 'score' } | { readonly winner: Seat; readonly by: 'resign' }
+
+export interface BidPair {
+  readonly host: Rank
+  readonly guest: Rank
+}
+
+/** A finished match of the room, kept for the record and the coach (7.6). */
+export interface GameResult {
+  readonly game: number
+  readonly seed: number
+  readonly rules: MatchRules
+  readonly bids: readonly BidPair[]
+  readonly hostScore: number
+  readonly guestScore: number
+  readonly outcome: Outcome
+}
+
+type BySeat<T> = { readonly host: T; readonly guest: T }
+
+export type SessionStatus = 'lobby' | 'playing' | 'finished' | 'fault'
+
+export interface SessionState {
+  readonly room: string
+  readonly status: SessionStatus
+  /** The last log entry applied. */
+  readonly seq: number
+  readonly players: BySeat<PlayerInfo | null>
+  readonly rules: MatchRules
+  /** Which match of the room: 0, then one more for each rematch. */
+  readonly game: number
+  /** Commits to its seed half first: the host in even games, the guest in odd ones (rematches swap roles). */
+  readonly committer: Seat
+  readonly seedCommit: string | null
+  readonly seedHalves: BySeat<string | null>
+  readonly seed: number | null
+  /** The match with the host in the engine's `human` seat. */
+  readonly match: MatchState | null
+  readonly bids: readonly BidPair[]
+  /** The current round's commits and reveals. */
+  readonly commits: BySeat<string | null>
+  readonly reveals: BySeat<Rank | null>
+  readonly outcome: Outcome | null
+  readonly rematch: BySeat<boolean>
+  readonly results: readonly GameResult[]
+  readonly fault: Fault | null
+}
+
+const NOBODY = { host: null, guest: null } as const
+const NO_REMATCH = { host: false, guest: false } as const
+
+export function initialSession(room: string): SessionState {
+  return {
+    room,
+    status: 'lobby',
+    seq: 0,
+    players: NOBODY,
+    rules: STANDARD_RULES,
+    game: 0,
+    committer: 'host',
+    seedCommit: null,
+    seedHalves: NOBODY,
+    seed: null,
+    match: null,
+    bids: [],
+    commits: NOBODY,
+    reveals: NOBODY,
+    outcome: null,
+    rematch: NO_REMATCH,
+    results: [],
+    fault: null,
+  }
+}
+
+function withSeat<T>(values: BySeat<T>, seat: Seat, value: T): BySeat<T> {
+  return seat === 'host' ? { host: value, guest: values.guest } : { host: values.host, guest: value }
+}
+
+/** The cards a seat still holds, from the host-perspective match. */
+export function handOf(match: MatchState, seat: Seat): readonly Rank[] {
+  return seat === 'host' ? match.remainingHumanBids : match.remainingBotBids
+}
+
+class ProtocolFault extends Error {
+  constructor(
+    readonly code: FaultCode,
+    readonly seat: Seat | null,
+    readonly detail: string,
+  ) {
+    super(detail)
+  }
+}
+
+function fail(code: FaultCode, seat: Seat | null, detail: string): never {
+  throw new ProtocolFault(code, seat, detail)
+}
+
+function currentMatchId(state: SessionState): string {
+  return matchId(state.room, state.game)
+}
+
+/**
+ * Applies one log entry. An entry at or below `state.seq` was already applied (a transport may
+ * deliver it again after a reconnect) and changes nothing. Any protocol break gives the fault state.
+ */
+export function step(state: SessionState, entry: LogEntry): SessionState {
+  if (state.status === 'fault' || entry.seq <= state.seq) return state
+  try {
+    if (entry.seq !== state.seq + 1) fail('gap', null, `The log jumped from ${state.seq} to ${entry.seq}.`)
+    if (!isSeat(entry.from)) fail('gap', null, 'A log entry named no seat.')
+    const message = parseMessage(entry.body)
+    if (!message) fail('malformed', entry.from, 'A message this version does not understand.')
+    return { ...apply(state, entry.from, message), seq: entry.seq }
+  } catch (error) {
+    if (!(error instanceof ProtocolFault)) throw error
+    return { ...state, status: 'fault', seq: entry.seq, fault: { code: error.code, seat: error.seat, seq: entry.seq, detail: error.detail } }
+  }
+}
+
+/** Reduces a whole log, in order, from a fresh session. */
+export function replay(room: string, log: Iterable<LogEntry>): SessionState {
+  let state = initialSession(room)
+  for (const entry of log) state = step(state, entry)
+  return state
+}
+
+function apply(state: SessionState, from: Seat, message: Message): SessionState {
+  if (message.type === 'hello') {
+    if (state.players[from]) fail('repeated', from, 'A second hello.')
+    if (message.version !== PROTOCOL_VERSION) {
+      fail('version', null, `The ${from} runs protocol version ${message.version}; this app runs ${PROTOCOL_VERSION}.`)
+    }
+    return { ...state, players: withSeat(state.players, from, { name: message.name, version: message.version }) }
+  }
+  if (!state.players[from]) fail('out-of-turn', from, `A ${message.type} message before the sender's hello.`)
+  // A bid or resignation that crossed a resignation on the wire changes nothing.
+  if (state.outcome?.by === 'resign' && (message.type === 'commit' || message.type === 'reveal' || message.type === 'resign')) return state
+
+  switch (message.type) {
+    case 'rules':
+      if (from !== 'host') fail('wrong-seat', from, 'Only the host sets the rules.')
+      if (state.status !== 'lobby' || state.seedCommit) fail('out-of-turn', from, 'The rules can change only in the lobby, before the deal is sealed.')
+      return { ...state, rules: { deckSize: message.deckSize, tieRule: message.tieRule, prizeOrder: message.prizeOrder } }
+
+    case 'seed-commit':
+      if (state.status !== 'lobby') fail('out-of-turn', from, 'A seed commit outside the lobby.')
+      if (from !== state.committer) fail('wrong-seat', from, `The ${state.committer} commits to the seed in this match.`)
+      if (state.seedCommit) fail('repeated', from, 'A second seed commit.')
+      if (!state.players[otherSeat(from)]) fail('out-of-turn', from, 'A seed commit before both players arrived.')
+      return { ...state, seedCommit: message.hash }
+
+    case 'seed':
+      return applySeed(state, from, message.half)
+
+    case 'commit': {
+      if (state.status !== 'playing' || !state.match) fail('out-of-turn', from, 'A bid outside a match.')
+      if (message.round !== state.match.round) fail('wrong-round', from, `A commit for round ${message.round} in round ${state.match.round}.`)
+      if (state.commits[from]) fail('repeated', from, `A second commit in round ${message.round}.`)
+      return { ...state, commits: withSeat(state.commits, from, message.hash) }
+    }
+
+    case 'reveal':
+      return applyReveal(state, from, message.round, message.bid, message.nonce)
+
+    case 'resign': {
+      if (state.status !== 'playing' || !state.match) fail('out-of-turn', from, 'A resignation outside a match.')
+      return finish(state, { winner: otherSeat(from), by: 'resign' })
+    }
+
+    case 'rematch':
+      if (state.status !== 'finished') fail('out-of-turn', from, 'A rematch request before the match ended.')
+      if (state.rematch[from]) fail('repeated', from, 'A second rematch request.')
+      if (!state.rematch[otherSeat(from)]) return { ...state, rematch: withSeat(state.rematch, from, true) }
+      return {
+        ...state,
+        status: 'lobby',
+        game: state.game + 1,
+        committer: otherSeat(state.committer),
+        seedCommit: null,
+        seedHalves: NOBODY,
+        seed: null,
+        match: null,
+        bids: [],
+        commits: NOBODY,
+        reveals: NOBODY,
+        outcome: null,
+        rematch: NO_REMATCH,
+      }
+  }
+}
+
+function applySeed(state: SessionState, from: Seat, half: string): SessionState {
+  if (state.status !== 'lobby' || !state.seedCommit) fail('out-of-turn', from, 'A seed half before the seed commit.')
+  if (state.seedHalves[from]) fail('repeated', from, 'A second seed half.')
+  const halves = withSeat(state.seedHalves, from, half)
+  if (from !== state.committer) return { ...state, seedHalves: halves }
+
+  // The committer reveals last, so it couldn't choose its half knowing the other.
+  if (!state.seedHalves[otherSeat(from)]) fail('out-of-turn', from, 'The seed committer revealed its half before the other half arrived.')
+  if (seedCommitHash(currentMatchId(state), half) !== state.seedCommit) fail('bad-seed', from, 'The seed half does not match its commit.')
+  const seed = dealSeed(currentMatchId(state), halves.host as string, halves.guest as string)
+  const { deckSize, tieRule, prizeOrder } = state.rules
+  return { ...state, status: 'playing', seedHalves: halves, seed, match: startMatch(seed, deckSize, tieRule, prizeOrder) }
+}
+
+function applyReveal(state: SessionState, from: Seat, round: number, bid: number, nonce: string): SessionState {
+  if (state.status !== 'playing' || !state.match) fail('out-of-turn', from, 'A reveal outside a match.')
+  const match = state.match
+  if (round !== match.round) fail('wrong-round', from, `A reveal for round ${round} in round ${match.round}.`)
+  if (state.reveals[from] !== null) fail('repeated', from, `A second reveal in round ${round}.`)
+  const commit = state.commits[from]
+  if (!commit || !state.commits[otherSeat(from)]) fail('early-reveal', from, `A reveal in round ${round} before both bids were sealed.`)
+  if (bidCommitHash(currentMatchId(state), round, from, bid, nonce) !== commit) fail('bad-reveal', from, `The round ${round} reveal does not match its commit.`)
+  if (!handOf(match, from).includes(bid as Rank)) fail('illegal-card', from, `The ${from} revealed ${bid}, a card it does not hold.`)
+
+  const reveals = withSeat(state.reveals, from, bid as Rank)
+  if (reveals.host === null || reveals.guest === null) return { ...state, reveals }
+
+  const pair: BidPair = { host: reveals.host, guest: reveals.guest }
+  const next = applyBidPair(match, pair.host, pair.guest)
+  const played: SessionState = { ...state, match: next, bids: [...state.bids, pair], commits: NOBODY, reveals: NOBODY }
+  if (next.phase !== 'complete') return played
+  const winner = next.winner === 'draw' ? 'draw' : next.winner === 'human' ? 'host' : 'guest'
+  return finish(played, { winner, by: 'score' })
+}
+
+function finish(state: SessionState, outcome: Outcome): SessionState {
+  const match = state.match as MatchState
+  const result: GameResult = {
+    game: state.game,
+    seed: state.seed as number,
+    rules: state.rules,
+    bids: state.bids,
+    hostScore: match.humanScore,
+    guestScore: match.botScore,
+    outcome,
+  }
+  return { ...state, status: 'finished', outcome, results: [...state.results, result] }
+}
+
+// ---------------------------------------------------------------------------
+// One seat's view
+
+/** What one player keeps to itself: its seed half and its sealed bid. 7.5 saves these across reloads. */
+export interface Secrets {
+  readonly seed: { readonly game: number; readonly half: string } | null
+  readonly bid: { readonly game: number; readonly round: number; readonly bid: Rank; readonly nonce: string } | null
+}
+
+export const NO_SECRETS: Secrets = { seed: null, bid: null }
+
+/**
+ * The player's phase:
+ * - `lobby`: setting up (names, rules, the seed exchange);
+ * - `bidding`: this player hasn't sealed a bid this round;
+ * - `waiting`: sealed, waiting for the rival's bid;
+ * - `revealing`: both sealed, the reveals are on their way;
+ * - `finished` and `fault`.
+ */
+export type LocalPhase = 'lobby' | 'bidding' | 'waiting' | 'revealing' | 'finished' | 'fault'
+
+export type LocalResult = 'win' | 'loss' | 'draw'
+
+export interface LocalView {
+  readonly phase: LocalPhase
+  readonly seat: Seat
+  readonly me: PlayerInfo | null
+  readonly rival: PlayerInfo | null
+  readonly rules: MatchRules
+  readonly game: number
+  /** The match with this player in the engine's `human` seat and the friend in the `bot` seat. */
+  readonly match: MatchState | null
+  /** This player's sealed bid this round, if any. */
+  readonly myBid: Rank | null
+  readonly rivalSealed: boolean
+  readonly outcome: { readonly result: LocalResult; readonly by: Outcome['by'] } | null
+  readonly rematch: { readonly me: boolean; readonly rival: boolean }
+  readonly fault: Fault | null
+  /** This player sealed a bid (or the seed) but the secret behind it is gone, so it can't reveal. */
+  readonly lostSecret: boolean
+}
+
+/** Rebuilds a match with `seat` in the engine's `human` seat. */
+export function matchFor(state: SessionState, seat: Seat): MatchState | null {
+  if (!state.match) return null
+  if (seat === 'host') return state.match
+  const { deckSize, tieRule, prizeOrder } = state.rules
+  let match = startMatch(state.seed as number, deckSize, tieRule, prizeOrder)
+  for (const pair of state.bids) match = applyBidPair(match, pair.guest, pair.host)
+  return match
+}
+
+/** The secret bid that opens this seat's commit in the current round, if the player still has it. */
+export function sealedBid(state: SessionState, seat: Seat, secrets: Secrets): Secrets['bid'] {
+  const commit = state.commits[seat]
+  const secret = secrets.bid
+  if (!commit || !secret || !state.match) return null
+  if (secret.game !== state.game || secret.round !== state.match.round) return null
+  return bidCommitHash(matchId(state.room, state.game), secret.round, seat, secret.bid, secret.nonce) === commit ? secret : null
+}
+
+export function viewSession(state: SessionState, seat: Seat, secrets: Secrets = NO_SECRETS): LocalView {
+  const rival = otherSeat(seat)
+  const sealed = sealedBid(state, seat, secrets)
+  const lostBid = state.status === 'playing' && state.commits[seat] !== null && state.reveals[seat] === null && !sealed
+  const lostSeed =
+    state.status === 'lobby' &&
+    state.committer === seat &&
+    state.seedCommit !== null &&
+    !(secrets.seed?.game === state.game && seedCommitHash(matchId(state.room, state.game), secrets.seed.half) === state.seedCommit)
+
+  let phase: LocalPhase
+  if (state.status === 'playing') {
+    phase = !state.commits[seat] ? 'bidding' : !state.commits[rival] ? 'waiting' : 'revealing'
+  } else {
+    phase = state.status
+  }
+
+  const outcome = state.outcome && {
+    result: state.outcome.winner === 'draw' ? ('draw' as const) : state.outcome.winner === seat ? ('win' as const) : ('loss' as const),
+    by: state.outcome.by,
+  }
+  return {
+    phase,
+    seat,
+    me: state.players[seat],
+    rival: state.players[rival],
+    rules: state.rules,
+    game: state.game,
+    match: matchFor(state, seat),
+    myBid: state.reveals[seat] ?? sealed?.bid ?? null,
+    rivalSealed: state.commits[rival] !== null,
+    outcome,
+    rematch: { me: state.rematch[seat], rival: state.rematch[rival] },
+    fault: state.fault,
+    lostSecret: lostBid || lostSeed,
+  }
+}

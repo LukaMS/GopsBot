@@ -1,0 +1,738 @@
+// @vitest-environment node
+// The session needs no DOM, and jsdom's clamped timers make every simulated network hop slow.
+import { applyBidPair, startMatch, type Rank } from '../game/engine'
+import { FriendSession } from '../net/friendSession'
+import { STANDARD_RULES, bidCommitHash, dealSeed, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
+import { replay, viewSession, type FaultCode, type SessionState } from '../net/session'
+import { MemoryRoom, connectBroadcast, nextTask, type ChannelFactory, type RoomTransport } from '../net/transport'
+
+const ROOM = 'TESTRM'
+const GAME0 = matchId(ROOM, 0)
+const HALF = '0123456789abcdef0123456789abcdef'
+const NONCE = 'fedcba9876543210fedcba9876543210'
+
+/** A seeded byte source, so the nonces and seed halves of a test are the same on every run. */
+function seededBytes(seed: number): RandomBytes {
+  let state = seed >>> 0
+  return (length) => {
+    const bytes = new Uint8Array(length)
+    for (let index = 0; index < length; index += 1) {
+      state = (state + 0x6d2b79f5) >>> 0
+      let next = Math.imul(state ^ (state >>> 15), state | 1)
+      next ^= next + Math.imul(next ^ (next >>> 7), next | 61)
+      bytes[index] = (next ^ (next >>> 14)) & 0xff
+    }
+    return bytes
+  }
+}
+
+/** A seeded card picker from a player's own hand. */
+function picker(seed: number): (session: FriendSession) => Rank {
+  const random = seededBytes(seed)
+  return (session) => {
+    const hand = session.view.match?.remainingHumanBids ?? []
+    return hand[random(1)[0] % hand.length]
+  }
+}
+
+function friend(room: MemoryRoom, seat: Seat, seed: number, since = 0): FriendSession {
+  return new FriendSession({ room: ROOM, seat, name: seat === 'host' ? 'Ana' : 'Ben', transport: room.connect(seat, since), random: seededBytes(seed) })
+}
+
+async function startPair(rules: MatchRules = STANDARD_RULES) {
+  const room = new MemoryRoom()
+  const host = friend(room, 'host', 11)
+  const guest = friend(room, 'guest', 22)
+  await room.settle()
+  expect(host.view.phase).toBe('lobby')
+  expect(host.view.rival?.name).toBe('Ben')
+  expect(guest.view.rival?.name).toBe('Ana')
+  host.setRules(rules)
+  await room.settle()
+  expect(guest.view.rules).toEqual(rules)
+  host.ready()
+  guest.ready()
+  await room.settle()
+  return { room, host, guest }
+}
+
+/** Plays `count` rounds with each player's lowest card. */
+async function eachRound(room: MemoryRoom, host: FriendSession, guest: FriendSession, count: number) {
+  for (let index = 0; index < count; index += 1) {
+    host.bid(host.view.match?.remainingHumanBids[0] as Rank)
+    guest.bid(guest.view.match?.remainingHumanBids[0] as Rank)
+    await room.settle()
+  }
+}
+
+type Order = 'host-first' | 'guest-first' | 'together'
+
+/** Each player's view must be the other's, seen from across the table. */
+function expectMirrored(host: FriendSession, guest: FriendSession) {
+  const mine = host.view.match
+  const theirs = guest.view.match
+  expect(mine && theirs).toBeTruthy()
+  if (!mine || !theirs) return
+  expect(theirs.humanScore).toBe(mine.botScore)
+  expect(theirs.botScore).toBe(mine.humanScore)
+  expect(theirs.remainingHumanBids).toEqual(mine.remainingBotBids)
+  expect(theirs.remainingBotBids).toEqual(mine.remainingHumanBids)
+  expect(theirs.revealedPrizes).toEqual(mine.revealedPrizes)
+  expect(theirs.history.map((round) => [round.humanBid, round.botBid])).toEqual(mine.history.map((round) => [round.botBid, round.humanBid]))
+  expect(guest.shared).toEqual(host.shared)
+}
+
+async function playMatch(room: MemoryRoom, host: FriendSession, guest: FriendSession, orders: (round: number) => Order) {
+  const pickHost = picker(101)
+  const pickGuest = picker(202)
+  const played: [Rank, Rank][] = []
+  while (host.view.phase === 'bidding') {
+    const round = host.view.match?.round ?? 0
+    const order = orders(round)
+    const [first, second] = order === 'guest-first' ? [guest, host] : [host, guest]
+    const firstBid = (first === host ? pickHost : pickGuest)(first)
+    first.bid(firstBid)
+    if (order !== 'together') {
+      await room.settle()
+      expect(first.view.phase).toBe('waiting')
+      expect(first.view.myBid).toBe(firstBid)
+      expect(second.view.phase).toBe('bidding')
+      expect(second.view.rivalSealed).toBe(true)
+      // The sealed bid is only a hash until both are sealed.
+      expect(second.shared.reveals).toEqual({ host: null, guest: null })
+      expect(second.view.match?.history).toHaveLength(round - 1)
+    }
+    const secondBid = (second === host ? pickHost : pickGuest)(second)
+    second.bid(secondBid)
+    await room.settle()
+    played.push(first === host ? [firstBid, secondBid] : [secondBid, firstBid])
+    expect(host.view.match?.history.length).toBe(round)
+    expectMirrored(host, guest)
+  }
+  return played
+}
+
+/** The same match straight through the rules engine. */
+function engineResult(state: SessionState, played: [Rank, Rank][]) {
+  const { deckSize, tieRule, prizeOrder } = state.rules
+  let match = startMatch(state.seed as number, deckSize, tieRule, prizeOrder)
+  for (const [hostBid, guestBid] of played) match = applyBidPair(match, hostBid, guestBid)
+  return match
+}
+
+describe('a friend match over the loopback', () => {
+  const ruleSets: [string, MatchRules][] = [
+    ['13 cards', STANDARD_RULES],
+    ['9 cards, ties discarded', { deckSize: 9, tieRule: 'discard', prizeOrder: 'hidden' }],
+    ['7 cards, open hand', { deckSize: 7, tieRule: 'carry', prizeOrder: 'open' }],
+  ]
+  const orderings: [string, (round: number) => Order][] = [
+    ['the host bids first', () => 'host-first'],
+    ['the guest bids first', () => 'guest-first'],
+    ['the first bidder changes each round', (round) => (['host-first', 'guest-first', 'together'] as const)[round % 3]],
+  ]
+
+  for (const [rulesName, rules] of ruleSets) {
+    for (const [orderName, orders] of orderings) {
+      it(`plays ${rulesName} to the end when ${orderName}`, async () => {
+        const { room, host, guest } = await startPair(rules)
+        expect(host.view.phase).toBe('bidding')
+        expect(guest.view.phase).toBe('bidding')
+        expect(host.view.match?.deckSize).toBe(rules.deckSize)
+        expect(host.view.match?.tieRule).toBe(rules.tieRule)
+        expect(host.view.match?.prizeOrder).toBe(rules.prizeOrder)
+
+        const played = await playMatch(room, host, guest, orders)
+        expect(played).toHaveLength(rules.deckSize)
+        const expected = engineResult(host.shared, played)
+        const hostView = host.view
+        const guestView = guest.view
+        expect(hostView.phase).toBe('finished')
+        expect(guestView.phase).toBe('finished')
+        expect(hostView.match).toEqual(expected)
+        expect(guestView.match?.humanScore).toBe(expected.botScore)
+        expect(guestView.match?.botScore).toBe(expected.humanScore)
+        const hostResult = expected.winner === 'draw' ? 'draw' : expected.winner === 'human' ? 'win' : 'loss'
+        const guestResult = hostResult === 'draw' ? 'draw' : hostResult === 'win' ? 'loss' : 'win'
+        expect(hostView.outcome).toEqual({ result: hostResult, by: 'score' })
+        expect(guestView.outcome).toEqual({ result: guestResult, by: 'score' })
+        expect(host.shared.results).toEqual([
+          expect.objectContaining({ game: 0, rules, hostScore: expected.humanScore, guestScore: expected.botScore, bids: played.map(([h, g]) => ({ host: h, guest: g })) }),
+        ])
+        expect(host.shared.fault).toBeNull()
+        host.close()
+        guest.close()
+      })
+    }
+  }
+
+  it('deals from both seed halves, and nobody bids before the deal', async () => {
+    const room = new MemoryRoom()
+    const host = friend(room, 'host', 1)
+    const guest = friend(room, 'guest', 2)
+    await room.settle()
+    expect(() => host.bid(1)).toThrow()
+    guest.ready() // before the host's commit: the guest's half waits for it
+    await room.settle()
+    expect(room.log.map((entry) => (entry.body as { type: string }).type)).toEqual(['hello', 'hello'])
+    host.ready()
+    await room.settle()
+    const types = room.log.map((entry) => `${entry.from}:${(entry.body as { type: string }).type}`)
+    expect(types).toEqual(['host:hello', 'guest:hello', 'host:seed-commit', 'guest:seed', 'host:seed'])
+    const { seedHalves, seed, seedCommit } = host.shared
+    expect(seedCommit).toBe(seedCommitHash(GAME0, seedHalves.host as string))
+    expect(host.secrets.seed?.half).toBe(seedHalves.host)
+    expect(seed).toBe(dealSeed(GAME0, seedHalves.host as string, seedHalves.guest as string))
+    expect(host.view.match?.seed).toBe(seed)
+    expect(guest.view.match?.revealedPrizes).toEqual(host.view.match?.revealedPrizes)
+    expect(host.view.phase).toBe('bidding')
+    expect(() => host.setRules(STANDARD_RULES)).toThrow()
+  })
+
+  it('plays a rematch with the seed roles swapped', async () => {
+    const { room, host, guest } = await startPair({ deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' })
+    await playMatch(room, host, guest, () => 'together')
+    const firstSeed = host.shared.seed
+    host.rematch()
+    await room.settle()
+    expect(guest.view.rematch).toEqual({ me: false, rival: true })
+    expect(host.view.phase).toBe('finished')
+    guest.rematch()
+    await room.settle()
+    expect(host.view.phase).toBe('lobby')
+    expect(host.shared.game).toBe(1)
+    expect(host.shared.committer).toBe('guest')
+    expect(host.view.match).toBeNull()
+    host.setRules({ deckSize: 9, tieRule: 'discard', prizeOrder: 'open' })
+    host.ready()
+    guest.ready()
+    await room.settle()
+    const tail = room.log.slice(-3).map((entry) => `${entry.from}:${(entry.body as { type: string }).type}`)
+    expect(tail).toEqual(['guest:seed-commit', 'host:seed', 'guest:seed'])
+    expect(host.shared.seed).not.toBe(firstSeed)
+    expect(host.view.match?.deckSize).toBe(9)
+    const played = await playMatch(room, host, guest, () => 'guest-first')
+    expect(host.view.match).toEqual(engineResult(host.shared, played))
+    expect(host.shared.results.map((result) => result.game)).toEqual([0, 1])
+  })
+
+  it('ends a match on a resignation, ignoring a bid that crossed it', async () => {
+    const { room, host, guest } = await startPair()
+    await eachRound(room, host, guest, 3)
+    host.resign()
+    guest.bid(guest.view.match?.remainingHumanBids[0] as Rank) // sent before the resignation reached the guest
+    await room.settle()
+    expect(room.log.slice(-2).map((entry) => `${entry.from}:${(entry.body as { type: string }).type}`)).toEqual(['host:resign', 'guest:commit'])
+    expect(() => host.bid(1)).toThrow()
+    room.post('host', { type: 'commit', round: 4, hash: 'c'.repeat(64) })
+    room.post('host', { type: 'resign' })
+    await room.settle()
+    expect(host.view.outcome).toEqual({ result: 'loss', by: 'resign' })
+    expect(guest.view.outcome).toEqual({ result: 'win', by: 'resign' })
+    expect(guest.shared.fault).toBeNull()
+    expect(guest.shared.results).toEqual([expect.objectContaining({ outcome: { winner: 'guest', by: 'resign' }, bids: host.shared.bids })])
+    expect(host.shared.bids).toHaveLength(3)
+    expect(() => host.resign()).toThrow()
+    host.rematch()
+    guest.rematch()
+    await room.settle()
+    expect(host.view.phase).toBe('lobby')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Faults: a scripted rival (Eve, in the guest seat) against an honest host
+
+async function hostAgainstScript(options: { helloVersion?: number } = {}) {
+  const room = new MemoryRoom()
+  const host = friend(room, 'host', 5)
+  room.post('guest', { type: 'hello', version: options.helloVersion ?? 1, name: 'Eve' })
+  await room.settle()
+  const eve = {
+    commit(round: number, bid: number, nonce = NONCE) {
+      room.post('guest', { type: 'commit', round, hash: bidCommitHash(GAME0, round, 'guest', bid, nonce) })
+    },
+    reveal(round: number, bid: number, nonce = NONCE) {
+      room.post('guest', { type: 'reveal', round, bid, nonce })
+    },
+    async start() {
+      host.ready()
+      await room.settle()
+      room.post('guest', { type: 'seed', half: HALF })
+      await room.settle()
+      expect(host.view.phase).toBe('bidding')
+    },
+    /** An honest round: the host bids `hostBid`, Eve `eveBid`. */
+    async round(hostBid: Rank, eveBid: Rank) {
+      const round = host.view.match?.round as number
+      host.bid(hostBid)
+      eve.commit(round, eveBid)
+      await room.settle()
+      eve.reveal(round, eveBid)
+      await room.settle()
+    },
+  }
+  return { room, host, eve }
+}
+
+/** The fault, by name and culprit, with the score just as it was before the bad message. */
+async function expectFault(room: MemoryRoom, host: FriendSession, code: FaultCode, seat: Seat | null, before: SessionState) {
+  await room.settle()
+  const view = host.view
+  expect(view.phase).toBe('fault')
+  expect(view.fault).toMatchObject({ code, seat, seq: room.log.length })
+  expect(host.shared.match).toEqual(before.match)
+  expect(host.shared.bids).toEqual(before.bids)
+  expect(host.shared.results).toEqual(before.results)
+  // A fault is final: nothing after it is applied and the host sends nothing more.
+  const length = room.log.length
+  room.post('guest', { type: 'resign' })
+  await room.settle()
+  expect(host.shared.match).toEqual(before.match)
+  expect(host.shared.outcome).toEqual(before.outcome)
+  expect(room.log).toHaveLength(length + 1)
+  expect(() => host.bid(1)).toThrow()
+}
+
+describe('a friend match that breaks the protocol', () => {
+  it('plays honest rounds against the script', async () => {
+    const { host, eve } = await hostAgainstScript()
+    await eve.start()
+    await eve.round(13, 1)
+    await eve.round(1, 13)
+    expect(host.view.match?.history.map((round) => [round.humanBid, round.botBid])).toEqual([
+      [13, 1],
+      [1, 13],
+    ])
+    expect(host.view.match?.round).toBe(3)
+  })
+
+  it('names a changed reveal', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    await eve.round(4, 4)
+    host.bid(5)
+    eve.commit(2, 3)
+    await room.settle()
+    const before = host.shared
+    expect(host.view.phase).toBe('revealing')
+    eve.reveal(2, 13) // the host's 5 is out; Eve claims a King instead of her sealed 3
+    await expectFault(room, host, 'bad-reveal', 'guest', before)
+    expect(host.view.match?.history).toHaveLength(1)
+  })
+
+  it('names a changed nonce as a changed reveal', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    host.bid(5)
+    eve.commit(1, 3)
+    await room.settle()
+    const before = host.shared
+    eve.reveal(1, 3, HALF)
+    await expectFault(room, host, 'bad-reveal', 'guest', before)
+  })
+
+  it('names a copied commit: the hash binds the seat, so the copy cannot be opened', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    host.bid(8)
+    await room.settle()
+    room.post('guest', { type: 'commit', round: 1, hash: host.shared.commits.host })
+    await room.settle()
+    // The host reveals once both are sealed; Eve copies the reveal too.
+    const reveal = room.log.at(-1)?.body as { bid: number; nonce: string }
+    expect(reveal).toMatchObject({ type: 'reveal', bid: 8 })
+    const before = host.shared
+    eve.reveal(1, reveal.bid, reveal.nonce)
+    await expectFault(room, host, 'bad-reveal', 'guest', before)
+  })
+
+  it('names a card the rival no longer holds, even with an honest commit', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    await eve.round(9, 3)
+    host.bid(7)
+    eve.commit(2, 3)
+    await room.settle()
+    const before = host.shared
+    eve.reveal(2, 3)
+    await expectFault(room, host, 'illegal-card', 'guest', before)
+  })
+
+  it('names a card outside the deck', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    host.setRules({ deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' })
+    await room.settle()
+    await eve.start()
+    host.bid(7)
+    eve.commit(1, 8)
+    await room.settle()
+    const before = host.shared
+    eve.reveal(1, 8)
+    await expectFault(room, host, 'illegal-card', 'guest', before)
+  })
+
+  it('names a reveal sent before the rival had sealed a bid', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    eve.commit(1, 6)
+    await room.settle()
+    const before = host.shared
+    eve.reveal(1, 6)
+    await expectFault(room, host, 'early-reveal', 'guest', before)
+  })
+
+  it('names a reveal with no commit of its own', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    host.bid(2)
+    await room.settle()
+    const before = host.shared
+    eve.reveal(1, 6)
+    await expectFault(room, host, 'early-reveal', 'guest', before)
+  })
+
+  it('names a commit for the wrong round', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    await eve.round(1, 2)
+    const before = host.shared
+    eve.commit(3, 6)
+    await expectFault(room, host, 'wrong-round', 'guest', before)
+  })
+
+  it('names a reveal for the wrong round', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    host.bid(2)
+    eve.commit(1, 6)
+    await room.settle()
+    const before = host.shared
+    eve.reveal(2, 6)
+    await expectFault(room, host, 'wrong-round', 'guest', before)
+  })
+
+  it('names a repeated commit', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    eve.commit(1, 6)
+    await room.settle()
+    const before = host.shared
+    eve.commit(1, 7)
+    await expectFault(room, host, 'repeated', 'guest', before)
+  })
+
+  it('names a repeated reveal', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    host.bid(2)
+    await room.settle()
+    eve.commit(1, 6)
+    eve.reveal(1, 6) // lands before the host's reveal, so the round is still open
+    await room.settle()
+    // The host's own reveal followed Eve's into the log and closed the round.
+    expect(host.view.match?.round).toBe(2)
+    const replayed = replay(ROOM, room.log.slice(0, -1))
+    expect(replayed.reveals.guest).toBe(6)
+    const withRepeat = replay(ROOM, [...room.log.slice(0, -1), { seq: room.log.length, from: 'guest', body: { type: 'reveal', round: 1, bid: 6, nonce: NONCE } }])
+    expect(withRepeat.fault).toMatchObject({ code: 'repeated', seat: 'guest' })
+    expect(withRepeat.match).toEqual(replayed.match)
+  })
+
+  it('names a repeated hello', async () => {
+    const { room, host } = await hostAgainstScript()
+    const before = host.shared
+    room.post('guest', { type: 'hello', version: 1, name: 'Eve' })
+    await expectFault(room, host, 'repeated', 'guest', before)
+  })
+
+  it('names a repeated rematch request', async () => {
+    const { room, host, guest } = await startPair({ deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' })
+    await eachRound(room, host, guest, 7)
+    host.rematch()
+    await room.settle()
+    const before = guest.shared
+    room.post('host', { type: 'rematch' })
+    await expectFault(room, guest, 'repeated', 'host', before)
+  })
+
+  it('names a protocol version mismatch', async () => {
+    const { room, host } = await hostAgainstScript({ helloVersion: 2 })
+    await room.settle()
+    expect(host.view.phase).toBe('fault')
+    expect(host.view.fault).toMatchObject({ code: 'version', seat: null })
+    expect(host.view.fault?.detail).toContain('version 2')
+    // The host sends nothing at all to a client it can't understand, not even its hello.
+    host.ready()
+    await room.settle()
+    expect(room.log.map((entry) => entry.from)).toEqual(['guest'])
+  })
+
+  it('names malformed and unknown messages without crashing', async () => {
+    for (const body of ['garbage', null, 42, { type: 'shout' }, { type: 'commit', round: 1, hash: 'nope' }]) {
+      const { room, host, eve } = await hostAgainstScript()
+      await eve.start()
+      const before = host.shared
+      room.post('guest', body)
+      await expectFault(room, host, 'malformed', 'guest', before)
+    }
+  })
+
+  it('names a message from the wrong seat or at the wrong time', async () => {
+    let setup = await hostAgainstScript()
+    let before = setup.host.shared
+    setup.room.post('guest', { type: 'rules', deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' })
+    await expectFault(setup.room, setup.host, 'wrong-seat', 'guest', before)
+
+    setup = await hostAgainstScript()
+    before = setup.host.shared
+    setup.eve.commit(1, 5) // still in the lobby
+    await expectFault(setup.room, setup.host, 'out-of-turn', 'guest', before)
+
+    setup = await hostAgainstScript()
+    before = setup.host.shared
+    setup.room.post('guest', { type: 'seed-commit', hash: 'd'.repeat(64) }) // the host commits in game 0
+    await expectFault(setup.room, setup.host, 'wrong-seat', 'guest', before)
+
+    setup = await hostAgainstScript()
+    await setup.eve.start()
+    before = setup.host.shared
+    setup.room.post('guest', { type: 'rematch' })
+    await expectFault(setup.room, setup.host, 'out-of-turn', 'guest', before)
+  })
+
+  it('catches a host who cheats the guest the same way', async () => {
+    const room = new MemoryRoom()
+    const guest = friend(room, 'guest', 9)
+    room.post('host', { type: 'hello', version: 1, name: 'Mal' })
+    await room.settle()
+    room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
+    guest.ready()
+    await room.settle()
+    room.post('host', { type: 'seed', half: HALF })
+    await room.settle()
+    expect(guest.view.phase).toBe('bidding')
+    room.post('host', { type: 'commit', round: 1, hash: bidCommitHash(GAME0, 1, 'host', 2, NONCE) })
+    guest.bid(10)
+    await room.settle()
+    const before = guest.shared
+    room.post('host', { type: 'reveal', round: 1, bid: 11, nonce: NONCE })
+    await expectFault(room, guest, 'bad-reveal', 'host', before)
+  })
+
+  it('names a seed half that does not match its commit, or comes too early', async () => {
+    let room = new MemoryRoom()
+    let guest = friend(room, 'guest', 9)
+    room.post('host', { type: 'hello', version: 1, name: 'Mal' })
+    await room.settle()
+    room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
+    guest.ready()
+    await room.settle()
+    let before = guest.shared
+    room.post('host', { type: 'seed', half: NONCE }) // a different half, picked after seeing the guest's
+    await expectFault(room, guest, 'bad-seed', 'host', before)
+    expect(guest.view.match).toBeNull()
+
+    room = new MemoryRoom()
+    guest = friend(room, 'guest', 9)
+    room.post('host', { type: 'hello', version: 1, name: 'Mal' })
+    await room.settle()
+    room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
+    room.post('host', { type: 'seed', half: HALF }) // before the guest's half
+    before = replay(ROOM, room.log.slice(0, -1))
+    await expectFault(room, guest, 'out-of-turn', 'host', before)
+  })
+
+  it('names a gap in the log', () => {
+    const state = replay(ROOM, [
+      { seq: 1, from: 'host', body: { type: 'hello', version: 1, name: 'Ana' } },
+      { seq: 3, from: 'guest', body: { type: 'hello', version: 1, name: 'Ben' } },
+    ])
+    expect(state.fault).toMatchObject({ code: 'gap', seat: null, seq: 3 })
+    expect(replay(ROOM, [{ seq: 1, from: 'nobody' as Seat, body: { type: 'resign' } }]).fault).toMatchObject({ code: 'gap' })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Replays
+
+describe('replaying a friend match', () => {
+  it('gives the same state from the same log, every time and on both seats', async () => {
+    const { room, host, guest } = await startPair({ deckSize: 7, tieRule: 'discard', prizeOrder: 'hidden' })
+    await playMatch(room, host, guest, (round) => (round % 2 ? 'host-first' : 'guest-first'))
+    host.rematch()
+    guest.rematch()
+    await room.settle()
+    host.ready()
+    guest.ready()
+    await room.settle()
+    await playMatch(room, host, guest, () => 'together')
+
+    const wire: LogEntry[] = JSON.parse(JSON.stringify(room.log))
+    const first = replay(ROOM, wire)
+    const second = replay(ROOM, wire)
+    expect(second).toEqual(first)
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first))
+    expect(first).toEqual(host.shared)
+    expect(first).toEqual(guest.shared)
+    expect(host.log).toEqual(room.log)
+    // Entries delivered twice (a reconnect) change nothing.
+    expect(replay(ROOM, wire.flatMap((entry) => [entry, entry]))).toEqual(first)
+    // Each prefix replays to the state the session passed through.
+    const prefix = replay(ROOM, wire.slice(0, 20))
+    expect(replay(ROOM, wire.slice(0, 20))).toEqual(prefix)
+    expect(viewSession(first, 'guest')).toEqual(guest.view)
+  })
+
+  it('replays a fault to the same fault', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    host.bid(5)
+    eve.commit(1, 3)
+    await room.settle()
+    eve.reveal(1, 4)
+    await room.settle()
+    expect(replay(ROOM, room.log)).toEqual(host.shared)
+    expect(replay(ROOM, room.log)).toEqual(replay(ROOM, room.log))
+  })
+
+  it('a player who reconnects lands on the same state and resends nothing', async () => {
+    const { room, host, guest } = await startPair({ deckSize: 7, tieRule: 'carry', prizeOrder: 'open' })
+    host.bid(7)
+    guest.bid(1)
+    await room.settle()
+    const length = room.log.length
+    guest.close()
+    const back = friend(room, 'guest', 22)
+    await room.settle()
+    expect(back.shared).toEqual(host.shared)
+    expect(back.view.phase).toBe('bidding')
+    expect(room.log).toHaveLength(length)
+  })
+
+  it('a player who reloads after sealing a bid reveals it from the saved secrets', async () => {
+    const { room, host, guest } = await startPair({ deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' })
+    guest.bid(4)
+    await room.settle()
+    const saved = guest.secrets
+    expect(saved.bid).toMatchObject({ game: 0, round: 1, bid: 4 })
+    guest.close()
+    host.bid(6)
+    await room.settle()
+    expect(host.view.phase).toBe('revealing')
+
+    const lost = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest'), random: seededBytes(3) })
+    await room.settle()
+    expect(lost.view).toMatchObject({ phase: 'revealing', myBid: null, lostSecret: true })
+    lost.close()
+
+    const back = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest'), secrets: saved, random: seededBytes(3) })
+    await room.settle()
+    expect(back.view.lostSecret).toBe(false)
+    expect(back.view.phase).toBe('bidding')
+    expect(back.view.match?.history[0]).toMatchObject({ humanBid: 4, botBid: 6 })
+    expect(host.shared).toEqual(back.shared)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Two tabs: the BroadcastChannel transport
+
+/** Channels that pass messages between tabs in order, to every member but the sender, like `BroadcastChannel`. */
+function channelHub(): ChannelFactory {
+  const rooms = new Map<string, Set<{ onmessage: ((event: MessageEvent) => void) | null }>>()
+  return (name) => {
+    const members = rooms.get(name) ?? new Set()
+    rooms.set(name, members)
+    const channel = {
+      onmessage: null as ((event: MessageEvent) => void) | null,
+      postMessage(message: unknown) {
+        const data = JSON.parse(JSON.stringify(message))
+        for (const member of members) {
+          if (member !== channel) setImmediate(() => member.onmessage?.({ data } as MessageEvent))
+        }
+      },
+      close() {
+        members.delete(channel)
+      },
+    }
+    members.add(channel)
+    return channel
+  }
+}
+
+async function ticks(count = 30) {
+  for (let index = 0; index < count; index += 1) await nextTask()
+}
+
+async function playOverTabs(connect: (seat: Seat, since?: number) => RoomTransport, wait: () => Promise<void>) {
+  // The guest's tab opens first: its hello waits in the outbox until the host's tab appears.
+  const guest = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: connect('guest'), random: seededBytes(2) })
+  await wait()
+  const host = new FriendSession({ room: ROOM, seat: 'host', name: 'Ana', transport: connect('host'), random: seededBytes(1) })
+  await wait()
+  expect(host.view.rival?.name).toBe('Ben')
+  expect(guest.view.rival?.name).toBe('Ana')
+  host.setRules({ deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' })
+  host.ready()
+  guest.ready()
+  await wait()
+  const pickHost = picker(7)
+  const pickGuest = picker(8)
+  while (host.view.phase === 'bidding') {
+    host.bid(pickHost(host))
+    guest.bid(pickGuest(guest))
+    await wait()
+    expectMirrored(host, guest)
+  }
+  expect(host.view.phase).toBe('finished')
+  expect(guest.shared).toEqual(host.shared)
+  expect(guest.shared.results).toHaveLength(1)
+
+  // The guest's tab reconnects and replays the host's log.
+  const length = host.log.length
+  guest.close()
+  const back = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: connect('guest'), random: seededBytes(2) })
+  await wait()
+  expect(back.shared).toEqual(host.shared)
+  expect(host.log).toHaveLength(length)
+  host.close()
+  back.close()
+}
+
+describe('two tabs over BroadcastChannel', () => {
+  it('play a 7-card match through the host tab’s log', async () => {
+    const hub = channelHub()
+    await playOverTabs((seat, since) => connectBroadcast(ROOM, seat, since, hub), () => ticks())
+  })
+
+  it('delivers each entry once and in order, and settles `ready` after the backlog', async () => {
+    const hub = channelHub()
+    const host = connectBroadcast(ROOM, 'host', 0, hub)
+    for (let index = 0; index < 5; index += 1) host.send({ n: index })
+    const guest = connectBroadcast(ROOM, 'guest', 2, hub)
+    const seen: number[] = []
+    guest.onMessage((entry) => seen.push(entry.seq))
+    let ready = false
+    void guest.ready.then(() => {
+      ready = true
+      expect(seen).toEqual([3, 4, 5])
+    })
+    await ticks()
+    expect(ready).toBe(true)
+    guest.send({ n: 'from the guest' })
+    await ticks()
+    expect(seen).toEqual([3, 4, 5, 6])
+    const presence: boolean[] = []
+    host.onPresence((event) => presence.push(event.online))
+    guest.close()
+    await ticks()
+    expect(presence).toEqual([false])
+    host.close()
+  })
+
+  it.skipIf(typeof BroadcastChannel === 'undefined')('play over the real BroadcastChannel', async () => {
+    const room = `${ROOM}-${Date.now()}`
+    await playOverTabs((seat, since) => connectBroadcast(room, seat, since), () => ticks(40))
+  })
+})

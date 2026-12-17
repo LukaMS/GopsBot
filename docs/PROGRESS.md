@@ -2,14 +2,14 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-12-16)
+## Status (2026-12-17)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session, not yet wired into the app).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** Phase 7 (play a friend online, 7.1–7.7), starting with 7.1 (the friend-match protocol and session). It was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- **Next:** 7.2 (the table against a human rival, two tabs over `BroadcastChannel`), then 7.3–7.7. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at the CI float fix (`51d6c77`), which is live. The plan additions, 6.14 and 6.15 are committed locally and not pushed. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
+- **Pushed:** `origin/main` is at the CI float fix (`51d6c77`), which is live. The plan additions, 6.14, 6.15 and 7.1 are committed locally and not pushed. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,38 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 7.1 Friend-match protocol and session (2026-12-17)
+
+- **What it is:** the rules for two people to play one match from two browsers, with neither browser trusted. It's pure TypeScript under `web/src/net/`, tested over an in-memory room. Nothing in the app uses it yet; 7.2 wires it to the table.
+- **Files:**
+  - `protocol.ts`: `PROTOCOL_VERSION` = 1. The messages are `hello` (version, name of at most 16 characters with no control or text-direction characters), `rules`, `seed-commit`, `seed`, `commit`, `reveal`, `resign` and `rematch`. `parseMessage` returns `null` for anything else. It also has the hashes (`bidCommitHash`, `seedCommitHash`, `dealSeed`) and `newSecret` (128 random bits from `crypto.getRandomValues`).
+  - `session.ts`: the reducer. `step(state, entry)` and `replay(room, log)` build the shared `SessionState` (status `lobby`, `playing`, `finished` or `fault`), which is the same in both browsers. `viewSession(state, seat, secrets)` gives one player's view: phase `lobby`, `bidding`, `waiting`, `revealing`, `finished` or `fault`. In that view's `match` the player is in the engine's `human` seat. `engine.ts` is unchanged: the shared match keeps the host as `human`, and the guest's view replays the bids with the seats swapped.
+  - `friendSession.ts`: `FriendSession`, one player's side. It reduces the log as it arrives and does the protocol's chores itself (the hello, the seed exchange once the player is `ready()`, the reveal once both bids are sealed). The player's own moves are `setRules` (host), `ready`, `bid`, `resign` and `rematch`. It acts only after the transport's backlog has arrived, so a reconnect resends nothing. Listeners run before a message that depends on a new secret is sent, so 7.5 can save the secrets first.
+  - `transport.ts`: the `RoomTransport` interface (`ready`, `send`, `onMessage(entry)`, `onPresence`, `close`). `MemoryRoom` is for tests: it delivers asynchronously, round-trips every message through JSON, and its `post(seat, body)` lets a test play a cheating rival. `connectBroadcast` serves two tabs: the host's tab keeps the log and numbers the guest's messages, and the guest resends anything not yet logged when the host's tab appears.
+  - `sha256.ts`: a synchronous SHA-256.
+- **The rules it enforces:**
+  - **Bids:** a commit is SHA-256 of `gops-bid|v1|<room>#<game>|round|seat|bid|nonce`. A reveal is accepted only once both commits of its round are in the log. It is then checked for round, then repeat, then both commits present, then the hash, then whether the sender still holds the card, and only then does `applyBidPair` run. A copied commit can't be opened, because the hash binds the seat.
+  - **The deal:** the committer (the host in game 0, swapping each rematch) sends a hash of its half. The other player then sends its half, and the committer reveals its own, which must match. The seed is the first 32 bits of SHA-256 of both halves, the host's first. The committer can't reveal before the other half arrives (`out-of-turn`). The rules lock when the seed is committed.
+  - **Faults:** `malformed`, `version` (no culprit), `wrong-seat`, `out-of-turn`, `repeated`, `wrong-round`, `early-reveal`, `bad-reveal`, `illegal-card`, `bad-seed`, and `gap` (a transport bug). A fault names the seat and sequence number, is final, and is never applied, so it can stop a match but not change its score.
+  - **Two choices worth knowing:** an entry at or below the last applied sequence number is ignored (a reconnect may deliver it again), while a second copy of a message under a new number is a `repeated` fault. A commit, reveal or resignation that crossed a resignation on the wire is ignored rather than faulted, so a race can't turn a finished match into a fault.
+- **Why a synchronous SHA-256:** `crypto.subtle.digest` only returns promises. With it, every step of the reducer would be async, and 7.2 would have to queue state updates in React. The hand-written one is 78 lines. It matches the FIPS examples, and `crypto.subtle` on random bytes at every length from 0 to 300.
+- **Tests:** 328 unit tests (47 new).
+  - `protocol.test.ts` (8): SHA-256, parsing every message, malformed input never throwing, names, what the hashes bind, the seed, secrets.
+  - `friend.test.ts` (39, in the node environment):
+    - full 13-, 9- (ties discarded) and 7-card (open hand) matches with the host first, the guest first, and a changing first bidder. After every round both views must mirror each other and the shared states must be equal, and the final match must equal the same bids run straight through the engine.
+    - the seed exchange, a rematch with the roles swapped and new rules, and a resignation crossed by a commit.
+    - every fault from a scripted cheating guest, including a changed reveal, a changed nonce, a copied commit, a held-card and an out-of-deck card, an early reveal with and without its own commit, the wrong round for a commit and for a reveal, a repeated commit, reveal, hello and rematch, a version mismatch, malformed bodies, the wrong seat, the wrong time, and a bad or early seed. A cheating host is caught too. After each fault the test checks that the score is unchanged and the honest side sends nothing more.
+    - replays: the same log twice, the log JSON round-tripped, every entry delivered twice, and the result equal to both live sessions; a fault replays to the same fault; a reconnect resends nothing; a reload after sealing a bid reveals it from the saved secrets, and without them the view says `lostSecret`.
+    - two tabs over a fake `BroadcastChannel`, with the guest's tab opening first, and again over Node's real one.
+  - Lint, the type check and the build pass.
+- **Gotchas:**
+  - In jsdom, and on Windows generally, each `setTimeout(0)` waits for a timer tick of about 15 ms, which made a 13-card loopback match take over a second. `MemoryRoom.settle()` and the tests now use `nextTask()` (`setImmediate` where it exists), and `friend.test.ts` runs in the node environment. The file now takes 0.2 s.
+  - The `BroadcastChannel` log lives in the host's tab. If that tab reloads, the room starts over. That's fine for `?friend=local`; the relay (7.3) keeps the log online.
+- **Known limits (by design, for later tasks):**
+  - The seed committer learns the deal one message before the other player, and could walk away instead of revealing. 7.5 treats leaving as resigning.
+  - Both browsers know the prize order from round 1 (7.7).
+- **Not verified:** no e2e or screenshots, because nothing in the UI changed. Python tests weren't run, because no Python changed. The real `BroadcastChannel` was tested in Node, not in a browser (that's 7.2's e2e).
 
 ### 6.15 Coach: flat rounds, and how readable you were (2026-12-16)
 

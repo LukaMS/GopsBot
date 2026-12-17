@@ -1,0 +1,201 @@
+import type { Rank } from '../game/engine'
+import {
+  PROTOCOL_VERSION,
+  bidCommitHash,
+  cryptoRandom,
+  matchId,
+  newSecret,
+  otherSeat,
+  seedCommitHash,
+  type LogEntry,
+  type MatchRules,
+  type Message,
+  type RandomBytes,
+  type Seat,
+} from './protocol'
+import { NO_SECRETS, initialSession, sealedBid, step, viewSession, type LocalView, type Secrets, type SessionState } from './session'
+import type { RoomTransport } from './transport'
+
+export interface FriendSessionOptions {
+  readonly room: string
+  readonly seat: Seat
+  readonly name: string
+  readonly transport: RoomTransport
+  /** Secrets saved before a reload (plan 7.5). */
+  readonly secrets?: Secrets
+  readonly random?: RandomBytes
+}
+
+/**
+ * One player's side of a friend match (plan 7.1). It reduces the room's log with `step`, and does
+ * the protocol's chores itself: the hello, the seed exchange once the player is ready, and the
+ * reveal once both bids are sealed. The player's own moves are `ready`, `bid`, `resign` and
+ * `rematch`. It acts only after the transport's backlog has arrived, so a reconnect never resends.
+ *
+ * Listeners run whenever the view or the secrets change, and before a message that depends on a
+ * new secret is sent, so a listener that saves the secrets can't lose a sealed bid.
+ */
+export class FriendSession {
+  readonly room: string
+  readonly seat: Seat
+  readonly log: LogEntry[] = []
+  private state: SessionState
+  private secretsNow: Secrets
+  private readonly transport: RoomTransport
+  private readonly random: RandomBytes
+  private readonly name: string
+  private readonly sent = new Set<string>()
+  private readonly listeners = new Set<(view: LocalView) => void>()
+  private readyFor: number | null = null
+  private rematchFor: number | null = null
+  private synced = false
+  private closed = false
+  private readonly unsubscribe: () => void
+
+  constructor(options: FriendSessionOptions) {
+    this.room = options.room
+    this.seat = options.seat
+    this.name = options.name
+    this.transport = options.transport
+    this.random = options.random ?? cryptoRandom
+    this.secretsNow = options.secrets ?? NO_SECRETS
+    this.state = initialSession(options.room)
+    this.unsubscribe = this.transport.onMessage((entry) => this.receive(entry))
+    void this.transport.ready.then(() => {
+      this.synced = true
+      this.act()
+      this.emit()
+    })
+  }
+
+  get view(): LocalView {
+    return viewSession(this.state, this.seat, this.secretsNow)
+  }
+
+  /** The shared state, the same in both browsers for the same log. */
+  get shared(): SessionState {
+    return this.state
+  }
+
+  get secrets(): Secrets {
+    return this.secretsNow
+  }
+
+  subscribe(listener: (view: LocalView) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  /** The host's rules for the next match; only in the lobby before the deal is sealed. */
+  setRules(rules: MatchRules): void {
+    if (this.seat !== 'host') throw new Error('Only the host sets the rules.')
+    if (this.state.status !== 'lobby' || this.state.seedCommit) throw new Error('The rules are fixed once the deal is sealed.')
+    this.send({ type: 'rules', ...rules })
+  }
+
+  /** The player is ready to start the next match; the seed exchange runs once both are. */
+  ready(): void {
+    this.readyFor = this.state.game
+    this.act()
+  }
+
+  /** Seals a bid for the current round. It is revealed once the rival's bid is sealed too. */
+  bid(rank: Rank): void {
+    const view = this.view
+    const match = view.match
+    if (view.phase !== 'bidding' || !match) throw new Error('No bid is wanted now.')
+    if (!match.remainingHumanBids.includes(rank)) throw new Error(`You don't hold a ${rank}.`)
+    const key = `commit:${this.state.game}:${match.round}`
+    if (this.sent.has(key)) throw new Error('This round\u2019s bid is already sealed.')
+    const nonce = newSecret(this.random)
+    this.secretsNow = { ...this.secretsNow, bid: { game: this.state.game, round: match.round, bid: rank, nonce } }
+    this.emit()
+    this.sendOnce(key, () => ({
+      type: 'commit',
+      round: match.round,
+      hash: bidCommitHash(matchId(this.room, this.state.game), match.round, this.seat, rank, nonce),
+    }))
+  }
+
+  resign(): void {
+    if (this.state.status !== 'playing') throw new Error('There is no match to resign.')
+    this.sendOnce(`resign:${this.state.game}`, () => ({ type: 'resign' }))
+  }
+
+  rematch(): void {
+    if (this.state.status !== 'finished') throw new Error('The match is still going.')
+    this.rematchFor = this.state.game
+    this.act()
+  }
+
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    this.unsubscribe()
+    this.transport.close()
+    this.listeners.clear()
+  }
+
+  private receive(entry: LogEntry): void {
+    if (this.closed || entry.seq <= this.state.seq) return
+    this.log.push(entry)
+    this.state = step(this.state, entry)
+    this.act()
+    this.emit()
+  }
+
+  private emit(): void {
+    if (this.closed) return
+    const view = this.view
+    for (const listener of [...this.listeners]) listener(view)
+  }
+
+  private send(message: Message): void {
+    if (!this.closed) this.transport.send(message)
+  }
+
+  private sendOnce(key: string, build: () => Message): void {
+    if (this.sent.has(key)) return
+    this.sent.add(key)
+    this.send(build())
+  }
+
+  /** Sends whatever the protocol now asks of this seat. */
+  private act(): void {
+    const state = this.state
+    if (!this.synced || this.closed || state.status === 'fault') return
+    const me = this.seat
+    const rival = otherSeat(me)
+    const game = state.game
+
+    if (!state.players[me]) this.sendOnce('hello', () => ({ type: 'hello', version: PROTOCOL_VERSION, name: this.name }))
+
+    if (state.status === 'lobby' && state.players.host && state.players.guest) {
+      const id = matchId(this.room, game)
+      if (this.readyFor === game && state.committer === me && !state.seedCommit && !this.sent.has(`seed-commit:${game}`)) {
+        const half = newSecret(this.random)
+        this.secretsNow = { ...this.secretsNow, seed: { game, half } }
+        this.emit()
+        this.sendOnce(`seed-commit:${game}`, () => ({ type: 'seed-commit', hash: seedCommitHash(id, half) }))
+      }
+      if (this.readyFor === game && state.committer !== me && state.seedCommit && !state.seedHalves[me]) {
+        this.sendOnce(`seed:${game}`, () => ({ type: 'seed', half: newSecret(this.random) }))
+      }
+      const own = this.secretsNow.seed
+      if (state.committer === me && state.seedCommit && state.seedHalves[rival] && !state.seedHalves[me] && own?.game === game) {
+        if (seedCommitHash(id, own.half) === state.seedCommit) this.sendOnce(`seed:${game}`, () => ({ type: 'seed', half: own.half }))
+      }
+    }
+
+    if (state.status === 'playing' && state.match && state.commits[rival] && state.reveals[me] === null) {
+      const sealed = sealedBid(state, me, this.secretsNow)
+      if (sealed) {
+        this.sendOnce(`reveal:${game}:${sealed.round}`, () => ({ type: 'reveal', round: sealed.round, bid: sealed.bid, nonce: sealed.nonce }))
+      }
+    }
+
+    if (state.status === 'finished' && this.rematchFor === game && !state.rematch[me]) {
+      this.sendOnce(`rematch:${game}`, () => ({ type: 'rematch' }))
+    }
+  }
+}
