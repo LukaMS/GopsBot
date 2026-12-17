@@ -613,8 +613,13 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 .grade-decided, .grade-forced { color: var(--deep-soft); }
 .coach-review-note, .coach-review-clean { margin: 10px 0 0; color: var(--deep-soft); font-size: .75rem; }
 .coach-review-clean { color: var(--felt-soft); font-size: .85rem; }
-.coach-review-perfect { margin-top: 6px; line-height: 1.5; }
-.coach-review-perfect strong { color: var(--felt-soft); font-weight: 650; }
+.coach-review-perfect, .coach-review-flat { margin-top: 6px; line-height: 1.5; }
+.coach-review-perfect strong, .coach-review-flat strong { color: var(--felt-soft); font-weight: 650; }
+.coach-read { margin-top: 18px; padding: 12px 14px; border-left: 3px solid #c9b8e8; background: rgba(247,243,233,.06); }
+.coach-read h3 { margin: 0 0 6px; font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: #c9b8e8; font-weight: 700; }
+.coach-read p { margin: 0; color: var(--felt-soft); font-size: .85rem; line-height: 1.5; }
+.coach-read p + p { margin-top: 4px; }
+.coach-read p strong { color: var(--paper); font-weight: 650; }
 .mistake-list { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .mistake-list li { display: grid; gap: 3px; padding: 12px 14px; border-left: 3px solid currentColor; background: rgba(247,243,233,.06); font-size: .85rem; line-height: 1.5; }
 .mistake-list li strong { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; }
@@ -626,7 +631,9 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 .round-recap td.grade small { display: block; font-size: .7rem; font-weight: 500; }
 .round-recap td.grade-mistake { color: #f0b983; }
 .round-recap td.grade-blunder { color: #ff9d8a; }
-.round-recap td.grade-decided, .round-recap td.grade-forced { color: var(--deep-soft); font-weight: 500; }
+.round-recap td.grade-decided, .round-recap td.grade-forced, .round-recap td.grade-flat { color: var(--deep-soft); font-weight: 500; }
+.round-recap td.grade small.grade-choice { color: var(--deep-soft); }
+.round-recap-note { margin: 10px 0 0; color: var(--deep-soft); font-size: .75rem; line-height: 1.5; }
 @media (max-width: 620px) {
   .grade-counts { gap: 4px; }
   .grade-counts li { padding: 8px 2px; }

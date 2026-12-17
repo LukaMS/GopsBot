@@ -9,11 +9,14 @@ import { playerBids } from '../game/habits'
 import { encodeBotObservation } from '../game/observation'
 import {
   bestReplies,
+  choiceCounts,
   costliestBids,
+  FLAT_SHARE,
   gradeCounts,
   gradeFor,
   GRADE_LIMITS,
   isCostly,
+  isFlatBest,
   needsAnalysis,
   perfectGradeCounts,
   playerPosition,
@@ -25,7 +28,7 @@ import {
   type ReviewPosition,
   type RoundReview,
 } from '../game/review'
-import { aCard, explainBid, lossText, oddsText } from '../game/reviewText'
+import { aCard, choiceText, explainBid, lossText, oddsText } from '../game/reviewText'
 import { RIVALS, simulate, STYLES, type Models } from '../../scripts/coach-sim'
 
 const bytes = readFileSync(resolve(__dirname, '../../public/models/expert-v2.gmlp'))
@@ -206,7 +209,7 @@ describe('post-game review', () => {
     const positions = reviewPositions(state)
     expect(positions.map((entry) => entry.decided)).toEqual([...Array(7).fill(false), ...Array(6).fill(true)])
     const review = reviewRound(state.history[9], positions[9], null)
-    expect(review).toMatchObject({ grade: 'decided', perfectGrade: 'decided', versus: null, loss: 0, perfectLoss: 0, better: [], read: null })
+    expect(review).toMatchObject({ grade: 'decided', perfectGrade: 'decided', versus: null, loss: 0, perfectLoss: 0, better: [], read: null, fine: 0, flat: false, options: 4 })
   })
 
   it('maps losses to grades at the published limits', () => {
@@ -353,6 +356,99 @@ describe('grading against the rival faced (plan 6.14)', () => {
     ])
     expect(['A', '8', '11', 'K', '9', '1'].map(aCard)).toEqual(['an A', 'an 8', 'an 11', 'a K', 'a 9', 'a 1'])
     expect([0.004, 0.137].map(lossText)).toEqual(['under 1%', 'about 14%'])
+  })
+})
+
+describe('flat rounds (plan 6.15)', () => {
+  const hand: Rank[] = [2, 4, 5, 7, 9, 11]
+  const position: ReviewPosition = { round: 8, position: { round: 8, own: hand, rival: [1, 3, 6, 8, 10, 12], unrevealed: [3, 5, 8, 9, 12], prize: 6, carried: 0, ownScore: 20, rivalScore: 22 }, decided: false }
+  const result = (bid: Rank): RoundResult => ({ round: 8, prize: 6, potValue: 6, humanBid: bid, botBid: 6, winner: bid > 6 ? 'human' : 'bot', awarded: 6, carriedAfter: 0, humanScore: 20, botScore: 28 })
+  const mix = [0.1, 0.1, 0.5, 0.1, 0.1, 0.1]
+  /** `values` are each card's worth against the rival's mix; perfect play can't tell the cards apart. */
+  const analysis = (values: number[]): PositionAnalysis => ({
+    cards: hand,
+    best: hand.map(() => 1 / 6),
+    bidValues: hand.map(() => 0.4),
+    value: 0.4,
+    source: 'network',
+    rival: { cards: [1, 3, 6, 8, 10, 12], mix, bidValues: values },
+  })
+  /** Four of the six cards within the Best limit of the top: exactly two thirds of the hand. */
+  const flat = analysis([0.5, 0.499, 0.498, 0.3, 0.5, 0.45])
+  /** A round with one right answer. */
+  const sharp = analysis([0.3, 0.32, 0.31, 0.5, 0.4, 0.35])
+
+  it('counts the cards that were as good as the best one, and calls the round flat when most were', () => {
+    const easy = reviewRound(result(5), position, flat)
+    expect(easy).toMatchObject({ grade: 'best', options: 6, fine: 4, flat: true })
+    expect(isFlatBest(easy)).toBe(true)
+    expect(choiceText(easy)).toBe('4 of 6 cards fine')
+    // One card fewer within the limit and the round has a real choice again.
+    const three = reviewRound(result(4), position, analysis([0.5, 0.499, 0.49, 0.3, 0.5, 0.45]))
+    expect(three).toMatchObject({ grade: 'best', fine: 3, flat: false })
+    expect(isFlatBest(three)).toBe(false)
+    expect(4 / 6).toBeGreaterThanOrEqual(FLAT_SHARE - 1e-9)
+    const earned = reviewRound(result(7), position, sharp)
+    expect(earned).toMatchObject({ grade: 'best', fine: 1, flat: false })
+    expect(choiceText(earned)).toBe('1 of 6 cards fine')
+    expect(choiceText(reviewRound(result(2), position, analysis([0.5, 0.5, 0.5, 0.5, 0.5, 0.5])))).toBe('all 6 cards fine')
+  })
+
+  it('keeps the grade of a bid that missed in a flat round', () => {
+    // The 7 is one of the two cards that weren't fine; perfect play calls it sound, so it is a missed chance.
+    const miss = reviewRound(result(7), position, flat)
+    expect(miss).toMatchObject({ grade: 'missed', fine: 4, flat: true })
+    expect(isFlatBest(miss)).toBe(false)
+    expect(costliestBids([miss])).toEqual([miss])
+  })
+
+  it('measures the choice against perfect play when the rival\'s mix isn\'t known', () => {
+    const unknown: PositionAnalysis = { cards: hand, best: hand.map(() => 1 / 6), bidValues: [0.4, 0.4, 0.399, 0.398, 0.2, 0.397], value: 0.4, source: 'network' }
+    expect(reviewRound(result(4), position, unknown)).toMatchObject({ versus: 'perfect', grade: 'best', fine: 5, flat: true })
+    expect(reviewRound(result(9), position, unknown)).toMatchObject({ versus: 'perfect', grade: 'blunder', fine: 5, flat: true })
+    // Ungraded rounds offer no choice to count.
+    expect(reviewRound(result(4), { ...position, decided: true }, null)).toMatchObject({ grade: 'decided', options: 6, fine: 0, flat: false })
+    expect(reviewRound(result(4), { ...position, position: { ...position.position, own: [4], rival: [6] } }, null)).toMatchObject({ grade: 'forced', options: 1, fine: 0, flat: false })
+  })
+
+  it('leaves a Best in a flat round out of the headline counts', () => {
+    const reviews: RoundReview[] = [
+      reviewRound(result(5), position, flat),
+      reviewRound({ ...result(2), round: 9 }, { ...position, round: 9 }, flat),
+      reviewRound({ ...result(7), round: 10 }, { ...position, round: 10 }, flat),
+      reviewRound({ ...result(7), round: 11 }, { ...position, round: 11 }, sharp),
+      reviewRound({ ...result(4), round: 12 }, { ...position, round: 12, decided: true }, null),
+    ]
+    expect(gradeCounts(reviews)).toMatchObject({ best: 3, missed: 1, decided: 1 })
+    const headline = choiceCounts(reviews)
+    expect(headline.flat).toBe(2)
+    expect(headline.counts).toMatchObject({ best: 1, missed: 1, decided: 1 })
+    expect(choiceCounts([])).toEqual({ counts: gradeCounts([]), flat: 0 })
+  })
+
+  it('finds the flat rounds of a real match: a prize-matcher well behind against Sable has little left to choose', { timeout: 60_000 }, () => {
+    // Seed 42: the player bids the prize every round and the rival one over it where it can.
+    let state = startMatch(42)
+    while (state.phase === 'awaiting_bid') {
+      const prize = state.currentPrize!
+      const over = (prize + 1) as Rank
+      state = applyBidPair(state, prize, state.remainingBotBids.includes(over) ? over : Math.min(...state.remainingBotBids) as Rank)
+    }
+    const mixes = replayMixes(engineForModel(expert), rivalRounds(state, 2))
+    const reviews = reviewPositions(state).map((entry, index) =>
+      reviewRound(state.history[index], entry, needsAnalysis(entry) ? analyzePosition(expert, entry.position, mixes[index].strategy) : null))
+    // Early on a few cards stand out; by the middle of a lost match nearly every card is worth the same.
+    expect(reviews[0]).toMatchObject({ options: 13, flat: false })
+    expect(reviews[0].fine).toBeLessThan(6)
+    for (const round of [6, 7, 9]) {
+      const review = reviews[round - 1]
+      expect(review).toMatchObject({ grade: 'best', flat: true, fine: review.options })
+    }
+    const { counts, flat } = choiceCounts(reviews)
+    expect(flat).toBeGreaterThanOrEqual(3)
+    // Without the flat rounds the headline has no Best left to praise.
+    expect(counts.best).toBeLessThan(gradeCounts(reviews).best)
+    expect(counts.best + flat).toBe(gradeCounts(reviews).best)
   })
 })
 

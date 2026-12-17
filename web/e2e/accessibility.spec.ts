@@ -96,6 +96,28 @@ test('the coach\'s hint and post-game review meet WCAG AA', async ({ page }) => 
   await expectNoViolations(page)
 })
 
+test('the coach\'s note on how readable the player was, and the flat rounds, meet WCAG AA', async ({ page }) => {
+  test.setTimeout(90_000)
+  // A prize-matching match against the Expert (plan 6.15), one card from the end.
+  await page.goto('/')
+  await page.evaluate(() => {
+    const bids = [[3, 4], [12, 13], [1, 2], [11, 12], [13, 1], [4, 5], [9, 10], [5, 6], [2, 3], [7, 8], [10, 11], [6, 7]]
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'expert', modelVersion: 'test', seed: 42, bids }))
+  })
+  await page.reload()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.locator('.round-marker strong')).toHaveText('13', { timeout: 50000 })
+  await page.getByRole('button', { name: /^Bid .* of spades/ }).first().click()
+  await page.getByRole('button', { name: /^Play / }).click()
+  await expect(page.locator('main.results-page')).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Review my bids' }).click()
+  await expect(page.locator('.coach-read')).toBeVisible({ timeout: 60000 })
+  await expect(page.locator('.coach-review-flat')).toBeVisible()
+  await page.getByText('Round by round').click()
+  await expect(page.locator('.round-recap td.grade-flat').first()).toBeVisible()
+  await expectNoViolations(page)
+})
+
 test('meets WCAG AA on the home page once today\'s daily deal is played', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => {

@@ -31,6 +31,12 @@ export const GRADE_LIMITS = { best: 0.005, good: 0.02, inaccuracy: 0.05, mistake
  */
 export const SOUND_LIMIT = GRADE_LIMITS.good
 
+/**
+ * A round is flat when at least this share of the hand was as good as the best card (within the
+ * Best limit of it): there was little to choose, so a Best there says little (plan 6.15).
+ */
+export const FLAT_SHARE = 2 / 3
+
 export const GRADE_LABELS: Record<Grade, string> = {
   best: 'Best',
   good: 'Good',
@@ -83,6 +89,11 @@ export interface RoundReview {
   readonly direction: 'low' | 'high' | 'between' | null
   /** Against the rival's mix: what the rival was likely to bid and what it meant for the pot. */
   readonly read: RivalRead | null
+  /** Cards in the hand, and how many of them were as good as the best one: within the Best limit of it on the grade's measure (0 for ungraded rounds). */
+  readonly options: number
+  readonly fine: number
+  /** Most of the hand was fine (`FLAT_SHARE`), so the round offered little choice. */
+  readonly flat: boolean
 }
 
 /** The position the player faced, the way the search sees it (with the prize order in an open-hand game, plan 6.7). */
@@ -194,6 +205,13 @@ function readRival(rival: RivalAnalysis, bid: Rank, reply: Rank): RivalRead {
   return { likely, reply, replyTakes: replyOdds.takes, replyTies: replyOdds.ties, bidTakes: bidOdds.takes, bidTies: bidOdds.ties }
 }
 
+/** How much choice a round offered: the cards within the Best limit of the best one, out of the hand. */
+function choiceOf(bidValues: readonly number[]): { fine: number; flat: boolean } {
+  const top = Math.max(...bidValues)
+  const fine = bidValues.filter((value) => top - value < GRADE_LIMITS.best).length
+  return { fine, flat: fine >= FLAT_SHARE * bidValues.length - 1e-9 }
+}
+
 /** Where a bid sits against the named bids: below them all, above them all, or between. */
 function directionOf(bid: Rank, named: readonly Rank[]): RoundReview['direction'] {
   if (named.length === 0) return null
@@ -205,8 +223,8 @@ function directionOf(bid: Rank, named: readonly Rank[]): RoundReview['direction'
  * carries the rival's mix the bid is graded against that mix; otherwise against perfect play.
  */
 export function reviewRound(result: RoundResult, position: ReviewPosition, analysis: PositionAnalysis | null): RoundReview {
-  const base = { round: result.round, prize: result.prize, pot: result.potValue, bid: result.humanBid }
-  const ungraded = { versus: null, loss: 0, perfectLoss: 0, better: [], direction: null, read: null } as const
+  const base = { round: result.round, prize: result.prize, pot: result.potValue, bid: result.humanBid, options: position.position.own.length }
+  const ungraded = { versus: null, loss: 0, perfectLoss: 0, better: [], direction: null, read: null, fine: 0, flat: false } as const
   if (position.position.own.length === 1) return { ...base, grade: 'forced', perfectGrade: 'forced', ...ungraded }
   if (position.decided) return { ...base, grade: 'decided', perfectGrade: 'decided', ...ungraded }
   if (!analysis) throw new Error(`Round ${result.round} has no analysis.`)
@@ -229,6 +247,7 @@ export function reviewRound(result: RoundResult, position: ReviewPosition, analy
       better: perfectGrade === 'best' ? [] : suggestedBids(analysis).map((option) => option.rank),
       direction: missed ? directionOf(result.humanBid, support) : null,
       read: null,
+      ...choiceOf(analysis.bidValues),
     }
   }
   const loss = Math.max(0, Math.max(...rival.bidValues) - rival.bidValues[index])
@@ -245,7 +264,17 @@ export function reviewRound(result: RoundResult, position: ReviewPosition, analy
     better: grade === 'best' ? [] : replies,
     direction: fine ? null : directionOf(result.humanBid, replies),
     read: readRival(rival, result.humanBid, replies[0]),
+    ...choiceOf(rival.bidValues),
   }
+}
+
+/**
+ * A Best in a flat round: the bid was one of the many cards that were as good as each other. The
+ * headline counts leave these out, so they count only rounds with a real choice. A bid that missed
+ * in a flat round keeps its grade: it was one of the few cards that weren't fine.
+ */
+export function isFlatBest(review: RoundReview): boolean {
+  return review.flat && review.grade === 'best'
 }
 
 /** The costliest bids, worst first: at most `count`, and only errors and missed chances. */
@@ -263,6 +292,15 @@ export function gradeCounts(reviews: readonly RoundReview[]): Record<Grade, numb
   const counts = { ...NO_GRADES }
   for (const review of reviews) counts[review.grade] += 1
   return counts
+}
+
+/**
+ * The headline counts: each grade over the rounds with a real choice, and the Bests in flat rounds
+ * (`isFlatBest`) counted apart.
+ */
+export function choiceCounts(reviews: readonly RoundReview[]): { counts: Record<Grade, number>; flat: number } {
+  const real = reviews.filter((review) => !isFlatBest(review))
+  return { counts: gradeCounts(real), flat: reviews.length - real.length }
 }
 
 /** The same count on the perfect-play measure alone. */

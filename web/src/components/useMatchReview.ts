@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PositionAnalysis } from '../bot/analysis'
 import type { SearchPosition } from '../bot/search'
+import type { RivalReplay } from '../bot/types'
 import type { MatchState } from '../game/engine'
+import { readPlayer, type PlayerRead } from '../game/readability'
 import { needsAnalysis, reviewPositions, reviewRound, type RoundReview } from '../game/review'
 
 /** What the review needs from the bot worker. */
@@ -9,18 +11,20 @@ export interface Coach {
   /** The coach's view of a position. With the rival's mix, every bid is also valued against it. */
   readonly analyze: (position: SearchPosition, rivalMix?: readonly number[]) => Promise<PositionAnalysis>
   /**
-   * The mix the rival played in each round of the match (one array per round played, over the
-   * rival's cards ascending). Left out when the rival has no known mix, such as a person: the
-   * review then grades against perfect play.
+   * The rival's side of the match, replayed: the mix it played in each round (one array per round
+   * played, over the rival's cards ascending) and, from a rival that keeps a model of the player,
+   * what that model held in each round. Left out when the rival has no known mix, such as a person:
+   * the review then grades against perfect play.
    */
-  readonly rivalMixes?: (match: MatchState) => Promise<ReadonlyArray<readonly number[]>>
+  readonly rivalReplay?: (match: MatchState) => Promise<RivalReplay>
 }
 
 export type ReviewState =
   | { readonly status: 'idle' }
   /** `stage` is 'rival' while the rival's bids are replayed, then 'bids' with `done` of `total` bids analysed. */
   | { readonly status: 'running'; readonly stage: 'rival' | 'bids'; readonly done: number; readonly total: number }
-  | { readonly status: 'done'; readonly reviews: readonly RoundReview[] }
+  /** `read` is what the rival's model made of the player (plan 6.15); null for a rival that keeps none. */
+  | { readonly status: 'done'; readonly reviews: readonly RoundReview[]; readonly read: PlayerRead | null }
   | { readonly status: 'error'; readonly message: string }
 
 function matchKey(match: MatchState | null): string | null {
@@ -33,7 +37,7 @@ export interface MatchReview {
 }
 
 /**
- * The coach's review of a finished match (plans 6.1 and 6.14). Nothing runs until `start` is called.
+ * The coach's review of a finished match (plans 6.1, 6.14 and 6.15). Nothing runs until `start` is called.
  * Then the rival's rounds are replayed for the mix it played, and each graded round is analysed in
  * turn in the bot worker, so the bot can still answer a new match in between. A different match (or
  * leaving the results) drops the review.
@@ -54,12 +58,13 @@ export function useMatchReview(match: MatchState | null, coach: Coach): MatchRev
     const run = ++runRef.current
     const positions = reviewPositions(match)
     const pending = positions.filter(needsAnalysis)
-    const { analyze, rivalMixes } = coach
-    setStored({ key, state: { status: 'running', stage: rivalMixes && pending.length > 0 ? 'rival' : 'bids', done: 0, total: pending.length } })
+    const { analyze, rivalReplay } = coach
+    setStored({ key, state: { status: 'running', stage: rivalReplay && pending.length > 0 ? 'rival' : 'bids', done: 0, total: pending.length } })
     void (async () => {
       try {
-        const mixes = rivalMixes && pending.length > 0 ? await rivalMixes(match) : null
+        const replay = rivalReplay && pending.length > 0 ? await rivalReplay(match) : null
         if (runRef.current !== run) return
+        const mixes = replay?.mixes
         if (mixes && mixes.length !== positions.length) throw new Error('The rival\'s bids could not be replayed.')
         const analyses = new Map<number, PositionAnalysis>()
         for (const [index, entry] of positions.entries()) {
@@ -70,7 +75,7 @@ export function useMatchReview(match: MatchState | null, coach: Coach): MatchRev
           analyses.set(entry.round, analysis)
         }
         const reviews = positions.map((entry, index) => reviewRound(match.history[index], entry, analyses.get(entry.round) ?? null))
-        setStored({ key, state: { status: 'done', reviews } })
+        setStored({ key, state: { status: 'done', reviews, read: readPlayer(replay?.beliefs ?? null, match) } })
       } catch (caught) {
         if (runRef.current !== run) return
         setStored({ key, state: { status: 'error', message: caught instanceof Error ? caught.message : 'The coach could not finish.' } })

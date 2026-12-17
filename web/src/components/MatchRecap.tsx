@@ -85,6 +85,7 @@ export function RoundRecap({ match, labels, reviews }: { readonly match: MatchSt
           ))}
         </tbody>
       </table>
+      {reviews && <p className="round-recap-note">“9 of 11 cards fine” means nine of the eleven cards in your hand were as good as the best one (within 0.5% of win chance). A round is flat when at least two thirds were.</p>}
     </details>
   )
 }

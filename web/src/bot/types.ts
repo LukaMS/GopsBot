@@ -1,6 +1,7 @@
 import type { LadderTier, PrizeOrder, Rank, TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import type { PositionAnalysis } from './analysis'
+import type { Belief } from './exploit'
 import type { SearchPosition } from './search'
 
 export interface ModelEntry {
@@ -48,11 +49,23 @@ export interface RoundMessage {
   readonly legalRanks: Rank[]
 }
 
+/** A rival's side of a match, replayed for the coach (plans 6.14 and 6.15). */
+export interface RivalReplay {
+  /** The mix the rival played in each round: one array per round, over its cards ascending. */
+  readonly mixes: number[][]
+  /**
+   * Round by round, what the rival's model of the player held when it bid (the Expert and Echo).
+   * Null for a rival that keeps no such model.
+   */
+  readonly beliefs: Belief[] | null
+}
+
 /**
  * - `analyze`: the coach's view of a position; with `rivalMix` (the chance of each of the rival's
  *   cards, ascending) every bid is also valued against that mix (plan 6.14).
  * - `mixes`: the mix the model played in each of a match's rounds, replayed from round 1 through an
- *   engine that has seen no match; `lesson` is what Echo had learned when the match began.
+ *   engine that has seen no match; `lesson` is what Echo had learned when the match began. The
+ *   answer carries `beliefs` when the engine keeps a model of the player.
  * - `follow`: bring the playing engine up to date with the rounds of a resumed match.
  */
 export type WorkerRequest =
@@ -68,6 +81,6 @@ export type WorkerResponse =
   | { type: 'choice'; requestId: number; rank: Rank; engine: BotEngine; latencyMs: number }
   | { type: 'analysis'; requestId: number; analysis: PositionAnalysis }
   | { type: 'learned'; requestId: number; bids: number }
-  | { type: 'mixes'; requestId: number; mixes: number[][] }
+  | { type: 'mixes'; requestId: number; mixes: number[][]; beliefs?: Belief[] }
   | { type: 'followed'; requestId: number }
   | { type: 'error'; requestId: number; message: string }

@@ -9,6 +9,7 @@ import { sampleStrategy, searchStrategy } from '../src/bot/search'
 import { applyBidPair, startMatch, type MatchState, type Rank } from '../src/game/engine'
 import { playerBids, type BidRecord } from '../src/game/habits'
 import { encodeBotObservation } from '../src/game/observation'
+import { readPlayer, type PlayerRead } from '../src/game/readability'
 import { needsAnalysis, playerPosition, reviewPositions, reviewRound, rivalRounds, type Grade } from '../src/game/review'
 
 type Random = () => number
@@ -77,6 +78,10 @@ export interface BidSample {
   readonly perfectLoss: number
   readonly grade: Grade
   readonly perfectGrade: Grade
+  /** Cards in the hand, how many were within the Best limit of the best one, and whether that made the round flat (plan 6.15). */
+  readonly options: number
+  readonly fine: number
+  readonly flat: boolean
 }
 
 export interface GameSample {
@@ -88,6 +93,8 @@ export interface GameSample {
   readonly bids: readonly BidSample[]
   /** Largest difference between a mix the rival played and the same round's mix in the review's replay. */
   readonly replayDrift: number
+  /** What the rival's model made of the player (plan 6.15): the Expert and Echo; null for the other rivals. */
+  readonly read: PlayerRead | null
 }
 
 /** The shipped 13-card files: the Beginner's persona JSON as text, the networks as base64. */
@@ -145,9 +152,10 @@ export function simulate(models: Models, rival: Rival, styleName: string, games:
     reviewPositions(state).forEach((entry, index) => {
       if (!needsAnalysis(entry)) return
       const review = reviewRound(state.history[index], entry, analyzePosition(coach!, entry.position, mixes[index].strategy))
-      bids.push({ round: review.round, loss: review.loss, perfectLoss: review.perfectLoss, grade: review.grade, perfectGrade: review.perfectGrade })
+      bids.push({ round: review.round, loss: review.loss, perfectLoss: review.perfectLoss, grade: review.grade, perfectGrade: review.perfectGrade, options: review.options, fine: review.fine, flat: review.flat })
     })
-    samples.push({ game, score: state.winner === 'human' ? 1 : state.winner === 'draw' ? 0.5 : 0, margin: state.humanScore - state.botScore, bids, replayDrift })
+    const read = readPlayer(mixes.every((mix) => mix.belief) ? mixes.map((mix) => mix.belief!) : null, state)
+    samples.push({ game, score: state.winner === 'human' ? 1 : state.winner === 'draw' ? 0.5 : 0, margin: state.humanScore - state.botScore, bids, replayDrift, read })
   }
   return samples
 }

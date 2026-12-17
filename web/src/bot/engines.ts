@@ -20,7 +20,7 @@
 import { STANDARD_ORDER, STANDARD_TIES, type PrizeOrder, type Rank, type TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import { PlayerProfile } from './adaptive'
-import { ExpertEngine } from './exploit'
+import { ExpertEngine, type Belief } from './exploit'
 import { Mlp, parseMlp } from './mlp'
 import { modelDeckSize, modelPrizeOrder, modelTies, positionFromObservation, sampleStrategy, searchStrategy } from './search'
 import { parsePersonaFile, personaDistribution, playDistribution, type Persona } from './tiers'
@@ -30,6 +30,8 @@ import type { BotEngine, EngineVariant } from './types'
 export interface BidMix {
   readonly cards: readonly Rank[]
   readonly strategy: Float64Array
+  /** From the Expert and Echo: what their model of the rival held when they chose this mix (plan 6.15). */
+  readonly belief?: Belief
 }
 
 export interface TierEngine {
@@ -172,8 +174,8 @@ class ExploitEngine implements TierEngine {
 
   distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix {
     checkSize(this.mlp, observation)
-    const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
-    return { cards, strategy }
+    const { cards, strategy, belief } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
+    return { cards, strategy, belief }
   }
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
@@ -213,8 +215,8 @@ export class AdaptiveEngine implements TierEngine {
 
   distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix {
     checkSize(this.mlp, observation)
-    const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
-    return { cards, strategy }
+    const { cards, strategy, belief } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
+    return { cards, strategy, belief }
   }
 
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {

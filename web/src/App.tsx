@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } 
 import type { PositionAnalysis } from './bot/analysis'
 import { loadManifest, modelFor, modelsFolder } from './bot/catalogue'
 import { BotClient } from './bot/client'
-import type { BotEngine, ModelEntry } from './bot/types'
+import type { BotEngine, ModelEntry, RivalReplay } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
 import { ChallengeShare } from './components/ChallengeShare'
 import { CoachReview } from './components/CoachReview'
@@ -248,7 +248,7 @@ export function App() {
   const revealing = reveal !== null
   /** What Echo had learned when the current match began; the coach replays Echo's bids from it (plan 6.14). */
   const lessonRef = useRef<PlayerBid[]>([])
-  const review = useMatchReview(screen === 'results' ? match : null, { analyze: coachAnalysis, rivalMixes })
+  const review = useMatchReview(screen === 'results' ? match : null, { analyze: coachAnalysis, rivalReplay })
   const settings = playerData.settings
   const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
   const withLabels = (node: ReactNode) => <CardLabelContext value={settings.cardLabels}>{node}</CardLabelContext>
@@ -277,11 +277,12 @@ export function App() {
   }
 
   /**
-   * The mix the rival played in each round of a finished match (plan 6.14): the worker replays the
-   * rounds through an engine of the rival's that has seen no match. Echo starts from what it had
-   * learned when the match began.
+   * The rival's side of a finished match (plans 6.14 and 6.15): the worker replays the rounds through
+   * an engine of the rival's that has seen no match, for the mix it played in each round and, from
+   * the Expert and Echo, what their model of the player held. Echo starts from what it had learned
+   * when the match began.
    */
-  async function rivalMixes(played: MatchState): Promise<number[][]> {
+  async function rivalReplay(played: MatchState): Promise<RivalReplay> {
     if (!modelEntry || !isObservationVersion(modelEntry.observationVersion)) throw new Error('The rival\'s model is not loaded.')
     const rules = { deckSize: deckOf(played), ties: played.tieRule ?? STANDARD_TIES, prizeOrder: played.prizeOrder ?? STANDARD_ORDER }
     const adaptive = modelEntry.engine === 'adaptive'

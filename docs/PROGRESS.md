@@ -4,12 +4,12 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-16)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** 6.15 (the coach marks flat rounds and shows how readable the player was), then Phase 7 (play a friend online, 7.1–7.7). All were added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- **Next:** Phase 7 (play a friend online, 7.1–7.7), starting with 7.1 (the friend-match protocol and session). It was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** every commit is on `origin/main` and live. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
+- **Pushed:** `origin/main` is at the CI float fix (`51d6c77`), which is live. The plan additions, 6.14 and 6.15 are committed locally and not pushed. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,42 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.15 Coach: flat rounds, and how readable you were (2026-12-16)
+
+- **What changed for the player:**
+  - **Flat rounds.** Every graded round now says how many of the hand's cards were as good as the best one, under the grade in the round table ("3 of 13 cards fine", "all 8 cards fine"), with a footnote explaining it. A round is flat when at least two thirds of the hand was. A Best in a flat round shows as "Best · flat" in muted type and is left out of the headline tiles; a line under them says how many there were ("4 flat rounds: 4 more bids were Best in rounds where at least two thirds of your hand was as good as the best card…"). A bid that missed in a flat round keeps its grade and its tile: it was one of the few cards that weren't fine.
+  - **How readable you were.** Against Sable and Echo (and the variants' Experts) the review ends with a block that says what the rival's model of the player concluded and from which round, for example: "Sable read you as a prize-matcher by round 4. Sable keeps a running guess at how you bid. After your first 3 bids it was at least 90% sure that your bids follow the prize, and it ended the match over 99% sure. Of your 12 bids with a choice of card, all 12 were within one of the prize. From then on Sable bid against that habit, so some of the better bids the coach names were only there because Sable expected yours." The other outcomes are "read your bids as random", "found no habit to use" (balanced play), "recognised your bidding" (Echo's learned habits) and "never settled on a read of you". Pip, Juno and Mara keep no model, so they show no block.
+- **Flat rounds, in code** (`game/review.ts`): `RoundReview` gains `options` (cards in hand), `fine` (cards within `GRADE_LIMITS.best` of the best, on the grade's measure: the rival's mix when known, else perfect play) and `flat` (`fine ≥ FLAT_SHARE × options`, `FLAT_SHARE` = 2/3). `isFlatBest(review)` and `choiceCounts(reviews)` (the tiles' counts and the flat Bests apart). `choiceText` in `reviewText.ts`. No grade changed: the calibration's grade columns equal 6.14's.
+- **The read, in code:**
+  - `OpponentModel.belief()` (`bot/exploit.ts`) sums the posterior by family (`value`, `rank`, `uniform`, `equilibrium`, and `habit` for Echo's extras). `ExpertDecision.belief` is the belief the decision was made on, so after the player's bids in the earlier rounds; `BidMix.belief` carries it out of the Expert's and Echo's `distribution`.
+  - The worker's `mixes` answer has `beliefs` when every replayed mix has one. `BotClient.mixes` now returns `{ mixes, beliefs }` (`RivalReplay` in `bot/types.ts`), and the review hook's `Coach.rivalMixes` became `rivalReplay`. The done state has `read`.
+  - `game/readability.ts`: `readPlayer(beliefs, match)` gives `{ kind, round, leaning, share, bids, nearPrize }`. A read is at least `READ_SHARE` = 0.9 on one kind at the model's last bid; `round` is the first round from which that held without a break. `bids` counts the rounds with more than one card in hand, `nearPrize` those within one of the prize. `readabilityText` in `reviewText.ts` has the words.
+- **Two choices worth knowing:**
+  - **The face-value and rank matchers are one kind, "prize-matcher".** A player who bids the prize itself always holds the same cards as the prizes left, so both families predict the same card and the model splits its weight between them. With the families apart, a strict prize-matcher was never "read": the face-value family alone stayed at 0.52–0.86 in three probe games, while the two together were at 0.98 or more from round 4.
+  - **90%, held to the end.** At 0.75 the read often landed after a single bid (one bid on the prize took the matchers from 0.60 to 0.69–0.95 in six probe games). At 0.9 it lands in rounds 2–5, which is closer to "read".
+- **Calibration** (`training/reports/coach-v3/`, `bench-coach.mjs` with three new columns, 30 seeded games a cell, 16 cells, about 9 minutes):
+
+  | Style against rival | Best | Flat rounds | Bests that were in flat rounds | The rival's read (games of 30, median round) |
+  |---|---:|---:|---:|---|
+  | match-prize, Sable | 26% | 25% | 87% | prize-matcher 30 (round 3) |
+  | match-prize+1, Sable | 40% | 38% | 92% | prize-matcher 30 (round 3) |
+  | random, Sable | 42% | 28% | 64% | random 20 (round 5), no read 9, prize-matcher 1 |
+  | equilibrium, Sable | 63% | 27% | 42% | balanced 17 (round 7), no read 9, prize-matcher 4 |
+  | match-prize, Echo | 28% | 28% | 94% | prize-matcher 30 (round 2) |
+  | match-prize, Pip | 57% | 24% | 40% | keeps no model |
+  | match-prize, Mara | 25% | 8% | 31% | keeps no model |
+
+  - **Done-when:** the review of a strict prize-matching game against Sable names the habit and the round (30 of 30 games; the unit test checks three sampled games and a fixed one, the e2e the fixed one: "by round 4"). A round where most of the hand is within the Best limit is shown as flat (unit tests on built cases and on a real match; the e2e checks "Best · flat" and "all 8 cards fine" in round 6).
+  - Flat rounds are mostly the rounds played well behind or well ahead, where every card is worth about the same. A style that loses every match to Sable gets nearly all its Bests there, which is the false praise this task was for.
+  - The flat threshold hardly matters: 36–40% of rounds at one half of the hand, 31–36% at two thirds, 29–32% at three quarters (100 graded bids against Sable).
+- **Honesty limits of the read:** it reports the model, and the model can be wrong. It took an equilibrium bidder for a prize-matcher in 4 of 30 games, and a random one once. The count of bids within one of the prize is shown beside it so the player can check. Echo never comes into a match with a read, because its equilibrium hypothesis always keeps the file's 0.3 of the prior; the "from the first bid" wording exists but is reached only in tests.
+- **Tests:** 281 unit tests (18 new). `readability.test.ts` (13): the belief by family from the file's priors, after a bid and with an Echo extra; beliefs with the Expert's and Echo's mixes and none with Mara's; the kinds; the read's round, the limit, no read, a read from round 1; the bid count; a strict prize-matcher against Sable (three sampled games and the fixed one, with the full text); a random bidder read as random; Echo with and without its lesson; the words for every outcome. `review.test.ts` (5 new): the fine count and the two-thirds limit, a miss in a flat round, the perfect-play measure and ungraded rounds, the headline counts, and a real match's flat rounds. `botClient.test.ts`: `mixes` returns the beliefs. 96 e2e on chromium and mobile-chromium (4 new): the readable prize-matching match against Sable with its flat rounds, and an axe run over the same page; the Pip review shows the choice line and no read; the resumed Sable review shows the block. Lint and the build pass. Screenshots of the review and the round table against Sable (a prize-matcher and a loose bidder) and Pip at 1366×860 and 390×844; they led to the read's headline getting its own line and the footnote saying "within 0.5% of win chance" instead of "half a point".
+- **Not verified:**
+  - Python tests weren't re-run (no Python changed).
+  - The variants: their Experts return beliefs through the same code, but no variant match was reviewed for its read or calibrated.
+  - Whether "flat" and the read's wording are clear to people; I'm the only reader so far. Real phones and Safari.
+  - The read after a worker crash mid-match is the replay's, from round 1, which is what a fresh engine would have concluded, not the restarted one that played (the 6.14 note on crashes).
 
 ### 6.14 Coach: grade each bid against the rival faced (2026-12-16)
 

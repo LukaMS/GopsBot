@@ -1,6 +1,7 @@
 import type { Rank } from '../game/engine'
-import { costliestBids, gradeCounts, GRADE_LABELS, perfectGradeCounts, type Grade, type RoundReview } from '../game/review'
-import { explainBid } from '../game/reviewText'
+import type { PlayerRead } from '../game/readability'
+import { choiceCounts, costliestBids, GRADE_LABELS, isFlatBest, perfectGradeCounts, type Grade, type RoundReview } from '../game/review'
+import { choiceText, explainBid, readabilityText } from '../game/reviewText'
 import { useRankLabel } from './cardLabels'
 import type { MatchReview } from './useMatchReview'
 
@@ -14,7 +15,11 @@ function BidText({ review, rivalName }: { readonly review: RoundReview; readonly
   return <span>{explainBid(review, rivalName, label)}</span>
 }
 
-/** The results page's review: a button, then the grade counts and the bids that cost the most. */
+/**
+ * The results page's review: a button, then the grade counts over the rounds with a real choice, the
+ * bids that cost the most and, against a rival that keeps a model of the player, how readable the
+ * player was.
+ */
 export function CoachReview({ review, rivalName }: { readonly review: MatchReview; readonly rivalName: string }) {
   const { state, start } = review
   return (
@@ -39,6 +44,7 @@ export function CoachReview({ review, rivalName }: { readonly review: MatchRevie
         </div>
       )}
       {state.status === 'done' && <ReviewSummary reviews={state.reviews} rivalName={rivalName} />}
+      {state.status === 'done' && state.read && <Readability read={state.read} rivalName={rivalName} />}
     </section>
   )
 }
@@ -47,16 +53,29 @@ function countList(counts: Record<Grade, number>, grades: readonly Grade[]): str
   return grades.filter((grade) => counts[grade] > 0).map((grade) => `${counts[grade]} ${GRADE_LABELS[grade]}`).join(', ')
 }
 
+/** What the rival's model made of the player (plan 6.15). */
+function Readability({ read, rivalName }: { readonly read: PlayerRead; readonly rivalName: string }) {
+  const { headline, detail } = readabilityText(read, rivalName)
+  return (
+    <div className="coach-read" data-read={read.kind ?? 'none'}>
+      <h3>How readable you were</h3>
+      <p><strong>{headline}</strong></p>
+      <p>{detail}</p>
+    </div>
+  )
+}
+
 function ReviewSummary({ reviews, rivalName }: { readonly reviews: readonly RoundReview[]; readonly rivalName: string }) {
-  const counts = gradeCounts(reviews)
+  // The tiles count the rounds with a real choice; a Best in a flat round is counted apart.
+  const { counts, flat } = choiceCounts(reviews)
   const costly = costliestBids(reviews)
-  const graded = SHOWN_GRADES.reduce((total, grade) => total + counts[grade], 0)
+  const graded = SHOWN_GRADES.reduce((total, grade) => total + counts[grade], 0) + flat
   const ungraded = reviews.length - graded
   const againstRival = reviews.some((review) => review.versus === 'rival')
   const grades = againstRival ? SHOWN_GRADES : PERFECT_GRADES
   return (
     <>
-      <ul className={`grade-counts${againstRival ? ' with-missed' : ''}`} aria-label="Your bids by grade">
+      <ul className={`grade-counts${againstRival ? ' with-missed' : ''}`} aria-label="Your bids by grade" data-flat={flat}>
         {grades.map((grade) => (
           <li key={grade} className={`grade-${grade}`}><strong>{counts[grade]}</strong><span>{GRADE_LABELS[grade]}</span></li>
         ))}
@@ -65,6 +84,11 @@ function ReviewSummary({ reviews, rivalName }: { readonly reviews: readonly Roun
         {graded} {graded === 1 ? 'bid' : 'bids'} graded{againstRival ? ` against the bids ${rivalName} was making` : ' against perfect play'}
         {ungraded > 0 && `; ${ungraded} not graded (${[counts.decided > 0 && 'after the result was settled', counts.forced > 0 && 'the last card'].filter(Boolean).join(', ')})`}.
       </p>
+      {flat > 0 && (
+        <p className="coach-review-note coach-review-flat">
+          <strong>{flat === 1 ? '1 flat round' : `${flat} flat rounds`}:</strong> {flat === 1 ? 'one more bid was Best in a round' : `${flat} more bids were Best in rounds`} where at least two thirds of your hand was as good as the best card. With so little to choose, {flat === 1 ? 'it is' : 'they are'} left out of the counts above.
+        </p>
+      )}
       {againstRival && graded > 0 && (
         <p className="coach-review-note coach-review-perfect">
           <strong>Against perfect play:</strong> {countList(perfectGradeCounts(reviews), PERFECT_GRADES)}. A missed chance is a bid that was sound there but left a Mistake’s worth or more on the table against {rivalName}.
@@ -88,17 +112,20 @@ function ReviewSummary({ reviews, rivalName }: { readonly reviews: readonly Roun
 
 /**
  * The grade of one round for the round-by-round table, with the better bids when the bid missed.
- * When perfect play would call the bid an error of another size (a Best bid it would punish, say),
- * that grade is shown underneath.
+ * Under it: how many of the hand's cards were as good as the best one, with a Best in a flat round
+ * marked as such; and, when perfect play would call the bid an error of another size (a Best bid it
+ * would punish, say), that grade.
  */
 export function GradeCell({ review }: { readonly review: RoundReview | undefined }) {
   const label = useRankLabel()
   if (!review) return <td />
   const better = review.better.length > 0 && review.grade !== 'good' ? ` (${review.better.map((rank: Rank) => label(rank)).join('/')})` : ''
   const differs = review.versus === 'rival' && review.perfectGrade !== review.grade && ERRORS.includes(review.perfectGrade)
+  const flat = isFlatBest(review)
   return (
-    <td className={`grade grade-${review.grade}`}>
-      {GRADE_LABELS[review.grade]}{better}
+    <td className={`grade grade-${flat ? 'flat' : review.grade}`}>
+      {GRADE_LABELS[review.grade]}{flat ? ' · flat' : better}
+      {review.versus !== null && <small className="grade-choice">{choiceText(review)}</small>}
       {differs && <small className={`grade-${review.perfectGrade}`}>Perfect play: {GRADE_LABELS[review.perfectGrade]}</small>}
     </td>
   )

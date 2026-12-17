@@ -2,7 +2,7 @@ import type { PrizeOrder, Rank, TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import type { PositionAnalysis } from './analysis'
 import type { SearchPosition } from './search'
-import type { BotEngine, EngineVariant, RoundMessage, WorkerRequest, WorkerResponse } from './types'
+import type { BotEngine, EngineVariant, RivalReplay, RoundMessage, WorkerRequest, WorkerResponse } from './types'
 
 type WorkerRequestPayload =
   | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule; prizeOrder?: PrizeOrder }
@@ -212,14 +212,15 @@ export class BotClient {
    * The mix a rival played in each round of a finished match (plan 6.14): one array per round, over
    * the rival's cards ascending. The rounds are replayed from round 1 through an engine of the
    * rival's that has seen no match, so the playing engine is untouched; `lesson` is what Echo had
-   * learned when the match began. The active model stays as it is.
+   * learned when the match began. The active model stays as it is. From the Expert and Echo the
+   * replay also carries what their model of the player held in each round (plan 6.15).
    */
   async mixes(
     modelUrl: string,
     sha256: string,
     rounds: readonly RoundMessage[],
     options: { readonly variant?: EngineVariant; readonly rules?: DealRules; readonly lesson?: readonly PlayerBid[] } = {},
-  ): Promise<number[][]> {
+  ): Promise<RivalReplay> {
     const { variant, rules, lesson } = options
     await this.ensureLoaded({ url: modelUrl, sha256, ...(variant ? { variant } : {}), ...rulesOf(rules) })
     const response = await this.request(
@@ -227,7 +228,7 @@ export class BotClient {
       LOAD_TIMEOUT_MS,
     )
     if (response.type !== 'mixes') throw new Error('The coach could not replay the rival.')
-    return response.mixes
+    return { mixes: response.mixes, beliefs: response.beliefs ?? null }
   }
 
   /** Stop the worker. The client stays usable: the next call starts a fresh one. */

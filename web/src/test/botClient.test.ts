@@ -45,7 +45,9 @@ class FakeWorker {
         } as unknown as MessageEvent<WorkerResponse>)
       } else if (message.type === 'mixes') {
         const mixes = message.rounds.map((round) => round.legalRanks.map(() => 1 / round.legalRanks.length))
-        this.onmessage?.({ data: { type: 'mixes', requestId: message.requestId, mixes } } as MessageEvent<WorkerResponse>)
+        // Echo keeps a model of the player, so its replay says what the model held in each round.
+        const beliefs = message.variant === 'adaptive' ? message.rounds.map(() => ({ value: 0.4, rank: 0.1, uniform: 0.1, equilibrium: 0.3, habit: 0.1 })) : undefined
+        this.onmessage?.({ data: { type: 'mixes', requestId: message.requestId, mixes, ...(beliefs ? { beliefs } : {}) } } as MessageEvent<WorkerResponse>)
       } else if (message.type === 'follow') {
         this.onmessage?.({ data: { type: 'followed', requestId: message.requestId } } as MessageEvent<WorkerResponse>)
       } else {
@@ -193,10 +195,13 @@ describe('BotClient', () => {
     const bot = new BotClient()
     await bot.initialize('/m/a.gmlp', 'aa')
     const rounds = [{ observation: [0, 1], legalRanks: [3, 5] as Rank[] }, { observation: [1, 0], legalRanks: [5] as Rank[] }]
-    expect(await bot.mixes('/m/a.gmlp', 'aa', rounds)).toEqual([[0.5, 0.5], [1]])
+    // A rival that keeps no model of the player has no beliefs to report.
+    expect(await bot.mixes('/m/a.gmlp', 'aa', rounds)).toEqual({ mixes: [[0.5, 0.5], [1]], beliefs: null })
     // Echo is replayed with its own engine and what it had learned; a model not yet in the worker is loaded first.
     const bid = { hand: [1, 2] as Rank[], prize: 1 as Rank, carried: 0, unrevealed: [2] as Rank[], bid: 1 as Rank, weight: 1 }
-    await bot.mixes('/m/expert.gmlp', 'ee', rounds, { variant: 'adaptive', lesson: [bid] })
+    const echo = await bot.mixes('/m/expert.gmlp', 'ee', rounds, { variant: 'adaptive', lesson: [bid] })
+    expect(echo.mixes).toEqual([[0.5, 0.5], [1]])
+    expect(echo.beliefs).toEqual([1, 2].map(() => ({ value: 0.4, rank: 0.1, uniform: 0.1, equilibrium: 0.3, habit: 0.1 })))
     const worker = FakeWorker.instances[0]
     expect(worker.fetched).toEqual(['/m/a.gmlp', '/m/expert.gmlp'])
     const sent = worker.requests.filter((request) => request.type === 'mixes')

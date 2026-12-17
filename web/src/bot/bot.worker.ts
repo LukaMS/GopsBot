@@ -52,8 +52,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       return
     }
     if (message.type === 'mixes') {
-      const mixes = replayMixes(engine, message.rounds, message.lesson).map((mix) => Array.from(mix.strategy))
-      post({ type: 'mixes', requestId: message.requestId, mixes })
+      const replay = replayMixes(engine, message.rounds, message.lesson)
+      const mixes = replay.map((mix) => Array.from(mix.strategy))
+      // The Expert and Echo also say what their model of the player held in each round (plan 6.15).
+      const beliefs = replay.length > 0 && replay.every((mix) => mix.belief) ? replay.map((mix) => mix.belief!) : undefined
+      post({ type: 'mixes', requestId: message.requestId, mixes, ...(beliefs ? { beliefs } : {}) })
       return
     }
     if (message.type === 'follow') {

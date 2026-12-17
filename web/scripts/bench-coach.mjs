@@ -7,8 +7,11 @@
 //
 // Prints, per rival and style: the player's score, the share of graded bids with each grade, the
 // share at Mistake level or worse against the rival (a loss of 5% or more, whatever its name), the
-// same two shares on the old perfect-play measure, and how many games had every bid Best.
-// Runs in Node, no browser.
+// same two shares on the old perfect-play measure, and how many games had every bid Best. Since plan
+// 6.15 also: the share of graded rounds that were flat (at least two thirds of the hand as good as
+// the best card), the share of Best bids that came in such rounds, and, against the Expert and Echo,
+// what their model made of the player (the read, in how many games, and the median round it dates
+// from). Runs in Node, no browser.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -55,9 +58,9 @@ function save() {
   if (jsonPath) writeFileSync(jsonPath, JSON.stringify({ games, seed, results: all }))
   if (!markdownPath) return
   const lines = [
-    `| Rival | Style | Score | Best | Good | Inaccuracy | Missed chance | Mistake | Blunder | Mistake level or worse | All-Best games | Perfect play: Best | Perfect play: mistake level or worse | Perfect play: all-Best games |`,
-    `|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|`,
-    ...rows.map((row) => `| ${NAMES[row.rival]} | ${row.style} | ${percent(row.score)} | ${GRADES.map((grade) => percent(row.grades[grade])).join(' | ')} | ${percent(row.costly)} | ${row.allBest} of ${games} | ${percent(row.perfectBest)} | ${percent(row.perfectCostly)} | ${row.perfectAllBest} of ${games} |`),
+    `| Rival | Style | Score | Best | Good | Inaccuracy | Missed chance | Mistake | Blunder | Mistake level or worse | All-Best games | Perfect play: Best | Perfect play: mistake level or worse | Perfect play: all-Best games | Flat rounds | Best bids that were in flat rounds | The rival's read of the player |`,
+    `|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|`,
+    ...rows.map((row) => `| ${NAMES[row.rival]} | ${row.style} | ${percent(row.score)} | ${GRADES.map((grade) => percent(row.grades[grade])).join(' | ')} | ${percent(row.costly)} | ${row.allBest} of ${games} | ${percent(row.perfectBest)} | ${percent(row.perfectCostly)} | ${row.perfectAllBest} of ${games} | ${percent(row.flat)} | ${percent(row.flatBest)} | ${row.reads} |`),
   ]
   writeFileSync(markdownPath, `${lines.join('\n')}\n`)
 }
@@ -68,6 +71,15 @@ for (const rival of rivals) {
     all[`${rival}/${style}`] = samples
     const bids = samples.flatMap((sample) => sample.bids)
     const share = (test) => bids.filter(test).length / Math.max(1, bids.length)
+    const best = bids.filter((bid) => bid.grade === 'best')
+    // What the rival's model made of the player: each read's games and the median round it dates from.
+    const reads = samples.filter((sample) => sample.read)
+    const kinds = {}
+    for (const { read } of reads) (kinds[read.kind ?? 'none'] ??= []).push(read.round)
+    const median = (values) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)]
+    const readText = reads.length === 0
+      ? 'keeps no model'
+      : Object.entries(kinds).sort((a, b) => b[1].length - a[1].length).map(([kind, rounds]) => `${kind} ${rounds.length} of ${reads.length}${kind === 'none' ? '' : ` (median round ${median(rounds)})`}`).join(', ')
     rows.push({
       rival,
       style,
@@ -79,6 +91,9 @@ for (const rival of rivals) {
       perfectBest: share((bid) => bid.perfectGrade === 'best'),
       perfectCostly: share((bid) => bid.perfectLoss >= MISTAKE_LEVEL),
       perfectAllBest: samples.filter((sample) => sample.bids.every((bid) => bid.perfectGrade === 'best')).length,
+      flat: share((bid) => bid.flat),
+      flatBest: best.filter((bid) => bid.flat).length / Math.max(1, best.length),
+      reads: readText,
       drift: Math.max(...samples.map((sample) => sample.replayDrift)),
       seconds: (performance.now() - started) / 1000,
     })
@@ -88,6 +103,7 @@ for (const rival of rivals) {
       + GRADES.map((grade) => `${grade} ${percent(row.grades[grade]).padStart(4)}`).join('  ')
       + `  | mistake level+ ${percent(row.costly).padStart(4)}  all-Best games ${String(row.allBest).padStart(2)}/${games}`
       + `  | perfect play: best ${percent(row.perfectBest).padStart(4)}, mistake level+ ${percent(row.perfectCostly).padStart(4)}, all-Best ${String(row.perfectAllBest).padStart(2)}`
+      + `  | flat rounds ${percent(row.flat).padStart(4)}, of the Bests ${percent(row.flatBest).padStart(4)}  | read: ${row.reads}`
       + `  (${row.seconds.toFixed(0)} s, replay drift ${row.drift.toExponential(1)})`,
     )
     save()
