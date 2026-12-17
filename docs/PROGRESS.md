@@ -7,7 +7,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 - **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** no open tasks in §3 remain; check the plan for new ones.
+- **Next:** 6.14 (the coach grades against the rival faced), then 6.15, then Phase 7 (play a friend online, 7.1–7.7). All were added on 2026-12-16; see the log entry below.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
 - **Pushed:** every commit is on `origin/main` and live. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,23 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### Coach review and the multiplayer plan (2026-12-16, not a plan task)
+
+- **Why:** the user played a few games and the coach's review called every bid Best.
+- **Finding:** the coach is wired correctly, but its measure can hardly say anything else. It grades a bid against a rival playing the equilibrium mix, and against that rival about 75% of the cards in hand are within the Best limit in a typical round (70–80% in every cell below).
+- **Probe** (a temporary vitest file, not kept): 30 seeded 13-card games per bidding style, against an equilibrium bot, Pip's persona mix and Mara's policy mix, graded with today's `GRADE_LIMITS`. "Shipped" is today's measure. "Rival's mix" values each bid against the mix the rival actually plays, on the same `searchPayoff` matrix. Each cell is Best / Mistake or Blunder.
+  - Random bidder against the equilibrium bot (scores 10%): shipped 76% / 13%, and 4 of 30 games had every bid Best.
+  - Random against Pip: shipped 73% / 17%; rival's mix 34% / 45%.
+  - Strict prize-matcher against Pip (scores 83%): shipped 90% / 2%; rival's mix 57% / 20%.
+  - Random against Mara: shipped 78% / 12%; rival's mix 38% / 47%.
+  - Strict prize-matcher against Mara (scores 23%): shipped 87% / 5%, with 8 of 30 games all Best; rival's mix 31% / 48%.
+  - Prize + 1 against Mara (scores 53%): shipped 93% / 3%, with 17 of 30 games all Best; rival's mix 58% / 28%.
+  - Equilibrium bidding against Mara: shipped 100% Best; rival's mix 43% / 42%. So the limits need retuning for the new measure, and a sound bid that misses a chance needs a different name from an error.
+- **Caveats:** 30 games a cell, so the scores are rough. Mara's and Pip's mixes were read straight from `playDistribution` and `personaDistribution`. Sable's exploiting mix, Echo and the variants weren't probed.
+- **Tasks added:** 6.14 (grade against the rival faced) and 6.15 (flat rounds, and how readable the player was).
+- **Multiplayer:** judged feasible, and Phase 7 (7.1–7.7) was added. The user chose a Cloudflare relay (a Worker with one Durable Object per room) over browser-to-browser WebRTC. Cloudflare's docs listed SQLite-backed Durable Objects on the Workers Free plan with 100,000 requests a day when checked on 2026-12-16; 7.3 checks again before building. The relay's deploy is a step for the user.
+- **Models:** the user is now on the Max plan and said saving usage isn't important, so the new tasks all run on `opus` (§5 of the plan). The Control Center tools can't set a task's model, so the user sets it in the dashboard.
 
 ### Wrap-up: README, push, and two CPU-dependent float checks (2026-12-16, not a plan task)
 
