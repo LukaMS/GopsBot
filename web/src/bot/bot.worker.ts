@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { analyzePosition } from './analysis'
-import { AdaptiveEngine, createEngine, type TierEngine } from './engines'
+import { AdaptiveEngine, createEngine, followRounds, replayMixes, type TierEngine } from './engines'
 import type { EngineVariant, WorkerRequest, WorkerResponse } from './types'
 
 /**
@@ -44,11 +44,21 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       post({ type: 'learned', requestId: message.requestId, bids: adaptive.learn(message.bids)?.bids ?? 0 })
       return
     }
-    const engine = engines.get(message.type === 'choose' ? engineKey(message.modelUrl, message.variant) : message.modelUrl)
+    const engine = engines.get(message.type === 'analyze' ? message.modelUrl : engineKey(message.modelUrl, message.variant))
     if (!engine) throw new Error('The bot model has not loaded.')
     if (message.type === 'analyze') {
       if (!engine.searchModel) throw new Error('The coach needs a search model.')
-      post({ type: 'analysis', requestId: message.requestId, analysis: analyzePosition(engine.searchModel, message.position) })
+      post({ type: 'analysis', requestId: message.requestId, analysis: analyzePosition(engine.searchModel, message.position, message.rivalMix) })
+      return
+    }
+    if (message.type === 'mixes') {
+      const mixes = replayMixes(engine, message.rounds, message.lesson).map((mix) => Array.from(mix.strategy))
+      post({ type: 'mixes', requestId: message.requestId, mixes })
+      return
+    }
+    if (message.type === 'follow') {
+      followRounds(engine, message.rounds)
+      post({ type: 'followed', requestId: message.requestId })
       return
     }
     if (message.legalRanks.length === 0) throw new Error('The bot has no legal bid.')

@@ -42,15 +42,32 @@ export type BotEngine = 'persona' | 'policy' | 'search' | 'exploit' | 'adaptive'
 /** Another way to play a tier file: 'adaptive' plays an Expert file as Echo (plan 6.5). */
 export type EngineVariant = 'adaptive'
 
+/** One round of a match as the bot saw it: its observation and its hand (`BotRound` in `engines.ts`, as plain arrays). */
+export interface RoundMessage {
+  readonly observation: number[]
+  readonly legalRanks: Rank[]
+}
+
+/**
+ * - `analyze`: the coach's view of a position; with `rivalMix` (the chance of each of the rival's
+ *   cards, ascending) every bid is also valued against that mix (plan 6.14).
+ * - `mixes`: the mix the model played in each of a match's rounds, replayed from round 1 through an
+ *   engine that has seen no match; `lesson` is what Echo had learned when the match began.
+ * - `follow`: bring the playing engine up to date with the rounds of a resumed match.
+ */
 export type WorkerRequest =
   | { type: 'init'; requestId: number; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule; prizeOrder?: PrizeOrder }
   | { type: 'choose'; requestId: number; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
-  | { type: 'analyze'; requestId: number; modelUrl: string; position: SearchPosition }
+  | { type: 'analyze'; requestId: number; modelUrl: string; position: SearchPosition; rivalMix?: number[] }
   | { type: 'learn'; requestId: number; modelUrl: string; bids: PlayerBid[] }
+  | { type: 'mixes'; requestId: number; modelUrl: string; rounds: RoundMessage[]; variant?: EngineVariant; lesson?: PlayerBid[] }
+  | { type: 'follow'; requestId: number; modelUrl: string; rounds: RoundMessage[]; variant?: EngineVariant }
 
 export type WorkerResponse =
   | { type: 'ready'; requestId: number }
   | { type: 'choice'; requestId: number; rank: Rank; engine: BotEngine; latencyMs: number }
   | { type: 'analysis'; requestId: number; analysis: PositionAnalysis }
   | { type: 'learned'; requestId: number; bids: number }
+  | { type: 'mixes'; requestId: number; mixes: number[][] }
+  | { type: 'followed'; requestId: number }
   | { type: 'error'; requestId: number; message: string }

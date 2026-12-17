@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-16)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** 6.14 (the coach grades against the rival faced), then 6.15, then Phase 7 (play a friend online, 7.1–7.7). All were added on 2026-12-16; see the log entry below.
+- **Next:** 6.15 (the coach marks flat rounds and shows how readable the player was), then Phase 7 (play a friend online, 7.1–7.7). All were added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
 - **Pushed:** every commit is on `origin/main` and live. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,45 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### 6.14 Coach: grade each bid against the rival faced (2026-12-16)
+
+- **What changed for the player:** "Review my bids" now replays the rival's side of the match and grades each bid against the mix the rival was actually playing in that round. The perfect-play grades are still shown, in one line under the tiles and under a table cell where they call the bid an error of another size. There is a sixth grade, **Missed chance**. The list of costly bids says why in terms of the rival, for example: "You bid 5 on the 6 prize. Mara mostly bids 6 here. A 9 takes the pot almost always; your 5 about one time in ten. That left about 25% of your win chance on the table. Against perfect play the bid was sound." (the wording is in `game/reviewText.ts`) The in-game hint is unchanged (equilibrium play).
+- **The rival's mix:**
+  - `TierEngine` (`bot/engines.ts`) gained `distribution(observation, legalRanks)` (the mix; `choose` is now one draw from it, so play is unchanged), `stateful`, and `fresh()` (an engine for the same file that has seen no match; itself for personas, policies and plain search).
+  - `replayMixes(engine, rounds, lesson)` replays a match's rounds from round 1 through a fresh engine. Echo first learns `lesson`, which `App.tsx` keeps from the start of the match (`lessonRef`). The playing engine is not touched, so a new match can start while a review runs.
+  - Worker requests `mixes` (the whole match in one request, 45 s limit) and `follow`; `analyze` takes an optional `rivalMix`. `BotClient.mixes`, `BotClient.follow`. `game/review.ts` has `rivalRounds(match, version)`, the rounds as the bot saw them.
+- **The loss and the grades** (`bot/analysis.ts`, `game/review.ts`): `analyzePosition(model, position, rivalMix)` adds `rival: { cards, mix, bidValues }`, each bid's expected match score against the mix on the same `searchPayoff` matrix. `RoundReview` now has `versus` ('rival' or 'perfect'), `loss` on that measure, `perfectLoss`, `perfectGrade` and `read` (the rival's likeliest bids, the best reply, and how often it and the bid take or tie the pot). Without a mix (friend matches, Phase 7) `reviewRound` grades against perfect play as before.
+- **The retune is a naming rule, not new numbers.** `GRADE_LIMITS` stays 0.5 / 2 / 5 / 12%. `SOUND_LIMIT` = 2%: a bid that gives away less than that against perfect play is sound and is never called an error. Sound bids are Best, Good (under 5% against the rival) or a Missed chance (5% or more). Unsound bids are an Inaccuracy, Mistake or Blunder by what they cost against the rival. The best reply is Best even when perfect play would punish it. I first named sound bids in the 2–5% band Inaccuracy; that called 10–16% of an equilibrium bidder's bids inaccurate, so they became Good.
+- **Calibration** (`web/scripts/bench-coach.mjs` and `coach-sim.ts`, 30 seeded games a cell, 5 styles × 5 rivals, about 15 minutes; `training/reports/coach-v2/`). Best / Missed chance / Mistake or Blunder, then the share at Mistake level or worse (a loss of 5% or more, whatever the name), then the same share on the old measure:
+
+  | Style against rival | Score | Best | Missed | Mistake or Blunder | Mistake level+ | Old measure: Best, mistake level+ |
+  |---|---:|---:|---:|---:|---:|---|
+  | random, Pip | 33% | 26% | 30% | 21% | 51% | 72%, 19% |
+  | random, Mara | 3% | 34% | 36% | 14% | 50% | 79%, 11% |
+  | match-prize, Mara | 10% | 25% | 46% | 6% | 52% | 89%, 4% |
+  | match-prize, Sable | 0% | 26% | 52% | 4% | 55% | 91%, 1% |
+  | equilibrium, Mara | 47% | 42% | 44% | 0% | 44% | 100%, 0% |
+  | equilibrium, Sable | 47% | 63% | 6% | 0% | 6% | 100%, 0% |
+  | best-reply, any of the five | 42–100% | 100% | 0% | 0% | 0% | 95–99%, 0–1% |
+
+  - **Done-when:** random gets 26% Best against Pip and 34% against Mara (target at most 45%); the prize-matcher against Mara has 52% at Mistake level or worse and 0 of 30 all-Best games (target at least 35% and none); the best reply is Best on every bid, 30 of 30 games against each rival.
+  - **How I read the 35% check:** by what a bid cost, not by its name. Only 6% of the prize-matcher's bids against Mara are *named* Mistake or Blunder; 46% are Missed chances, because its bids are nearly all sound against perfect play (89% Best there). The plan asked for both things (at least 35%, and sound bids named differently), and they only fit together read this way. The plan's ✅ note says so.
+  - In all 25 cells the replayed mixes equal the mixes played exactly (largest difference 0), Sable and Echo included.
+- **Side findings:**
+  - A player who could see the mix would score 100% / 88% / 97% against Pip / Juno / Mara and 63% against Sable. Against Echo the same style scores 42%: Echo learns from the earlier matches of the run, and a reply that is best for one round isn't the best plan against a rival that learns.
+  - The prize-matching styles win none of 30 matches against Sable or Echo.
+- **A resumed match now keeps Sable's and Echo's read of the player.** Before, a page reload restarted their opponent model and risk budget at the resume round (and Echo's on any resume), so reloading was a way to make Sable forget. `startGame` now calls `bot.follow(rivalRounds(resume.state, …))`, which replays the earlier rounds through the playing engine (`followRounds`; a no-op for the lower tiers). This also makes the review's replay exact for resumed matches. A late resume against Sable loads about a second longer.
+- **Fixed on the way:** in the round table a tied row coloured its last cell orange, which was the Coach column once the review had run (since 6.1). The rule now targets the result cell (`td.outcome`).
+- **Tests:** 263 unit tests (20 new). `review.test.ts`: the rival values and a bad mix; the naming rule; a missed chance, a risky Best and an error; the wording, odds and articles; `rivalRounds`; the Expert's replay equal to its play while the engine is mid-match, a cold engine differing and a followed one matching; the lower tiers stateless; Echo with and without its lesson; a 7-card open-hand, ties-discard match against its own Beginner and Expert; and the simulation (a best reply all Best against Pip and Mara, a prize-matcher against Mara over 30% costly). `botClient.test.ts`: `rivalMix`, `mixes` and `follow`. 92 e2e on chromium and mobile-chromium (2 new): the Pip review's tiles, note, perfect-play line and wording; a resumed Expert match reviewed against Sable with no page error; Echo's review at the end of its match. Lint and the build pass. Screenshots of the review and the round table against Pip, Mara and Sable at 1366×860 and 390×844 (they caught "only almost never", the rival's bids listed in an odd order, a perfect-play line under every Good bid, and the tie-row colour).
+- **Gotchas:** a background command stops at 10 minutes unless it is given a longer timeout; the first calibration was cut off before it wrote anything, so the script now saves after every cell. `web/scripts/` isn't in `tsconfig.app.json`; `review.test.ts` imports `coach-sim.ts`, which gets it type-checked.
+- **Not verified:**
+  - Python tests weren't re-run (no Python changed).
+  - Review time on a real phone. In desktop Chromium a 13-round review took 0.9 s against Pip or Mara and 1.4 s against Sable; Sable's and Echo's replay is one worker request, and a new match's first bid waits behind it.
+  - The variants were not calibrated, only unit-tested. Real phones and Safari.
+  - Whether "Missed chance" reads well to people. Against Sable a strict prize-matcher sees mostly missed chances whose best reply only exists because Sable had read the habit (she dumps an Ace when she expects to be outbid). That is true to her mix but can't be learned from one review; 6.15 (how readable you were) is the place to explain it.
+  - A worker that crashes mid-match still restarts Sable's read from that round; only resumes follow the earlier rounds.
+  - The cost numbers assume best play from the next round on, so against a weak rival they are approximate.
 
 ### Coach review and the multiplayer plan (2026-12-16, not a plan task)
 
@@ -1073,5 +1112,6 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
   - screenshots at 1366×860 and 390×844 for any UI change.
 - Commit after every task, end the message with the `Co-Authored-By` trailer, tick the checkbox in the plan, and add an entry here.
 - **Hashed text files:** anything the browser checks by SHA-256 must be written as bytes with `\n` (Python's `write_text` gives CRLF on Windows) and be `-text` in `.gitattributes`, or the deployed copy won't match its hash.
+- **Background commands:** the default limit is 10 minutes. Give a long run an explicit timeout (up to 2 hours), and make it save as it goes.
 - **Leagues one at a time:** two `league --workers N` runs at once crashed one of them with a torch shared-memory error ("Couldn't open shared event … error code 6"). Chain them in one background job instead (mind the 2-hour background limit), and run the unit tests after a league rather than during one.
 - **Pushing deploys the public site.** Commit locally as you go, and push to `origin main` only when the user asks. CI runs the checks, then deploys.

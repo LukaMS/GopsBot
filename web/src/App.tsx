@@ -24,7 +24,7 @@ import { MatchUnlocks } from './components/AchievementList'
 import { KeyMoments, RoundRecap, ScoreChart } from './components/MatchRecap'
 import { nextTier } from './game/recap'
 import { LADDER_PERSONAS, personaFor } from './game/personas'
-import { playerBids, studiedMatches, tendencies } from './game/habits'
+import { playerBids, studiedMatches, tendencies, type PlayerBid } from './game/habits'
 import { HabitsCard } from './components/HabitsCard'
 import { achievementStatus, type AchievementStatus } from './game/achievements'
 import { estimateRating } from './game/rating'
@@ -59,7 +59,7 @@ import {
 import { carriedPrizes, discardedPoints, matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from './game/table'
 import { DAILY_TIER, dailyKey, dailyLabel, dailyResultOf, dailySeed, dailyStats, siteLink } from './game/daily'
 import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
-import { playerPosition, suggestedBids } from './game/review'
+import { playerPosition, rivalRounds, suggestedBids } from './game/review'
 import type { SearchPosition } from './bot/search'
 
 type Screen = 'home' | 'game' | 'results' | 'watch'
@@ -246,7 +246,9 @@ export function App() {
   /** Set when the player asks to change difficulty from the results, so the home screen opens on the picker. */
   const scrollToPickerRef = useRef(false)
   const revealing = reveal !== null
-  const review = useMatchReview(screen === 'results' ? match : null, coachAnalysis)
+  /** What Echo had learned when the current match began; the coach replays Echo's bids from it (plan 6.14). */
+  const lessonRef = useRef<PlayerBid[]>([])
+  const review = useMatchReview(screen === 'results' ? match : null, { analyze: coachAnalysis, rivalMixes })
   const settings = playerData.settings
   const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
   const withLabels = (node: ReactNode) => <CardLabelContext value={settings.cardLabels}>{node}</CardLabelContext>
@@ -259,9 +261,10 @@ export function App() {
   /**
    * The coach reads positions with the Expert's search network for the deal's length, tie rule and
    * prize order, loaded next to whichever tier is playing. A position's round and hand size give the
-   * deal's length; the rule and order are the match's.
+   * deal's length; the rule and order are the match's. With `rivalMix` (the rival's chance of each of
+   * its cards) the bids are also valued against what the rival actually played.
    */
-  async function coachAnalysis(position: SearchPosition): Promise<PositionAnalysis> {
+  async function coachAnalysis(position: SearchPosition, rivalMix?: readonly number[]): Promise<PositionAnalysis> {
     const length = position.round + position.own.length - 1
     const deck = isDeckSize(length) ? length : FULL_DECK
     const rule = match?.tieRule ?? STANDARD_TIES
@@ -270,7 +273,24 @@ export function App() {
     const manifest = await loadManifest(`${base}manifest.json`)
     const entry = manifest.models.find((item) => item.difficulty === 'expert')
     if (!entry || (entry.engine !== 'search' && entry.engine !== 'exploit')) throw new Error('The coach is not available with these models.')
-    return botRef.current.analyze(`${base}${entry.file}`, entry.sha256, position, { deckSize: deck, ties: rule, prizeOrder: order })
+    return botRef.current.analyze(`${base}${entry.file}`, entry.sha256, position, { deckSize: deck, ties: rule, prizeOrder: order }, rivalMix)
+  }
+
+  /**
+   * The mix the rival played in each round of a finished match (plan 6.14): the worker replays the
+   * rounds through an engine of the rival's that has seen no match. Echo starts from what it had
+   * learned when the match began.
+   */
+  async function rivalMixes(played: MatchState): Promise<number[][]> {
+    if (!modelEntry || !isObservationVersion(modelEntry.observationVersion)) throw new Error('The rival\'s model is not loaded.')
+    const rules = { deckSize: deckOf(played), ties: played.tieRule ?? STANDARD_TIES, prizeOrder: played.prizeOrder ?? STANDARD_ORDER }
+    const adaptive = modelEntry.engine === 'adaptive'
+    return botRef.current.mixes(
+      `${modelsBase(rules.deckSize, rules.ties, rules.prizeOrder)}${modelEntry.file}`,
+      modelEntry.sha256,
+      rivalRounds(played, modelEntry.observationVersion),
+      { rules, ...(adaptive ? { variant: 'adaptive' as const, lesson: lessonRef.current } : {}) },
+    )
   }
 
   async function requestHint() {
@@ -503,7 +523,10 @@ export function App() {
       await bot.initialize(`${base}${entry.file}`, entry.sha256, variant, { deckSize: deck, ties: rule, prizeOrder: order })
       if (forfeiting) forfeitSavedMatch(forfeiting)
       // Echo starts every match from every full game saved so far, including a match just forfeited.
-      if (variant === 'adaptive') await bot.learn(playerBids(fullGames(loadPlayerData().matches)))
+      lessonRef.current = variant === 'adaptive' ? playerBids(fullGames(loadPlayerData().matches)) : []
+      if (variant === 'adaptive') await bot.learn(lessonRef.current)
+      // The Expert and Echo read the player as a match goes: a resumed match picks that reading up again.
+      if (resume) await bot.follow(rivalRounds(resume.state, entry.observationVersion))
       setModelEntry(entry)
       setDifficulty(tier)
       setCoaching(guided)
@@ -954,7 +977,7 @@ export function App() {
           {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
           <ScoreChart match={match} />
           <KeyMoments match={match} labels={settings.cardLabels} />
-          <CoachReview review={review} coachName={personaFor('expert').name} />
+          <CoachReview review={review} rivalName={rival.name} />
           <RoundRecap match={match} labels={settings.cardLabels} reviews={review.state.status === 'done' ? review.state.reviews : undefined} />
         </div>
       </main>

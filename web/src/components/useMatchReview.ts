@@ -4,11 +4,22 @@ import type { SearchPosition } from '../bot/search'
 import type { MatchState } from '../game/engine'
 import { needsAnalysis, reviewPositions, reviewRound, type RoundReview } from '../game/review'
 
-export type Analyze = (position: SearchPosition) => Promise<PositionAnalysis>
+/** What the review needs from the bot worker. */
+export interface Coach {
+  /** The coach's view of a position. With the rival's mix, every bid is also valued against it. */
+  readonly analyze: (position: SearchPosition, rivalMix?: readonly number[]) => Promise<PositionAnalysis>
+  /**
+   * The mix the rival played in each round of the match (one array per round played, over the
+   * rival's cards ascending). Left out when the rival has no known mix, such as a person: the
+   * review then grades against perfect play.
+   */
+  readonly rivalMixes?: (match: MatchState) => Promise<ReadonlyArray<readonly number[]>>
+}
 
 export type ReviewState =
   | { readonly status: 'idle' }
-  | { readonly status: 'running'; readonly done: number; readonly total: number }
+  /** `stage` is 'rival' while the rival's bids are replayed, then 'bids' with `done` of `total` bids analysed. */
+  | { readonly status: 'running'; readonly stage: 'rival' | 'bids'; readonly done: number; readonly total: number }
   | { readonly status: 'done'; readonly reviews: readonly RoundReview[] }
   | { readonly status: 'error'; readonly message: string }
 
@@ -22,11 +33,12 @@ export interface MatchReview {
 }
 
 /**
- * The coach's review of a finished match (plan 6.1). Nothing runs until `start` is called; then
- * each graded round is analysed in turn in the bot worker, so the bot can still answer a new
- * match in between. A different match (or leaving the results) drops the review.
+ * The coach's review of a finished match (plans 6.1 and 6.14). Nothing runs until `start` is called.
+ * Then the rival's rounds are replayed for the mix it played, and each graded round is analysed in
+ * turn in the bot worker, so the bot can still answer a new match in between. A different match (or
+ * leaving the results) drops the review.
  */
-export function useMatchReview(match: MatchState | null, analyze: Analyze): MatchReview {
+export function useMatchReview(match: MatchState | null, coach: Coach): MatchReview {
   const key = matchKey(match)
   const [stored, setStored] = useState<{ readonly key: string | null; readonly state: ReviewState }>({ key: null, state: { status: 'idle' } })
   const runRef = useRef(0)
@@ -42,15 +54,20 @@ export function useMatchReview(match: MatchState | null, analyze: Analyze): Matc
     const run = ++runRef.current
     const positions = reviewPositions(match)
     const pending = positions.filter(needsAnalysis)
-    setStored({ key, state: { status: 'running', done: 0, total: pending.length } })
+    const { analyze, rivalMixes } = coach
+    setStored({ key, state: { status: 'running', stage: rivalMixes && pending.length > 0 ? 'rival' : 'bids', done: 0, total: pending.length } })
     void (async () => {
       try {
+        const mixes = rivalMixes && pending.length > 0 ? await rivalMixes(match) : null
+        if (runRef.current !== run) return
+        if (mixes && mixes.length !== positions.length) throw new Error('The rival\'s bids could not be replayed.')
         const analyses = new Map<number, PositionAnalysis>()
-        for (const entry of pending) {
-          const analysis = await analyze(entry.position)
+        for (const [index, entry] of positions.entries()) {
+          if (!needsAnalysis(entry)) continue
+          setStored({ key, state: { status: 'running', stage: 'bids', done: analyses.size, total: pending.length } })
+          const analysis = await analyze(entry.position, mixes?.[index])
           if (runRef.current !== run) return
           analyses.set(entry.round, analysis)
-          setStored({ key, state: { status: 'running', done: analyses.size, total: pending.length } })
         }
         const reviews = positions.map((entry, index) => reviewRound(match.history[index], entry, analyses.get(entry.round) ?? null))
         setStored({ key, state: { status: 'done', reviews } })

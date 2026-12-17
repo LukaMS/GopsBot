@@ -12,6 +12,8 @@ class FakeWorker {
   readonly loadedModels = new Set<string>()
   /** How many bids each `learn` request carried. */
   readonly lessons: number[] = []
+  /** Every request this worker was sent. */
+  readonly requests: WorkerRequest[] = []
   terminated = false
   silent = false
   onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null = null
@@ -23,6 +25,7 @@ class FakeWorker {
 
   postMessage(message: WorkerRequest) {
     if (this.terminated || this.silent) return
+    this.requests.push(message)
     queueMicrotask(() => {
       if (message.type === 'init') {
         if (!this.loadedModels.has(message.modelUrl)) {
@@ -40,6 +43,11 @@ class FakeWorker {
         this.onmessage?.({
           data: { type: 'analysis', requestId: message.requestId, analysis: { cards, best: cards.map(() => 1 / cards.length), bidValues: cards.map(() => 0.5), value: 0.5, source: 'network' as const } },
         } as unknown as MessageEvent<WorkerResponse>)
+      } else if (message.type === 'mixes') {
+        const mixes = message.rounds.map((round) => round.legalRanks.map(() => 1 / round.legalRanks.length))
+        this.onmessage?.({ data: { type: 'mixes', requestId: message.requestId, mixes } } as MessageEvent<WorkerResponse>)
+      } else if (message.type === 'follow') {
+        this.onmessage?.({ data: { type: 'followed', requestId: message.requestId } } as MessageEvent<WorkerResponse>)
       } else {
         this.onmessage?.({
           data: { type: 'choice', requestId: message.requestId, rank: message.legalRanks[0], engine: 'policy', latencyMs: 1 },
@@ -169,6 +177,47 @@ describe('BotClient', () => {
     FakeWorker.instances[1].crash()
     await bot.choose(observation, [6])
     expect(FakeWorker.instances[2].lessons).toEqual([])
+  })
+
+  it('sends the rival\'s mix along with a position for the coach', async () => {
+    const bot = new BotClient()
+    const position = { round: 12, own: [4, 9], rival: [2, 13], unrevealed: [5], prize: 7, carried: 0, ownScore: 40, rivalScore: 35 } satisfies SearchPosition
+    await bot.analyze('/m/expert.gmlp', 'ee', position, undefined, [0.25, 0.75])
+    await bot.analyze('/m/expert.gmlp', 'ee', position)
+    const sent = FakeWorker.instances[0].requests.filter((request) => request.type === 'analyze')
+    expect(sent[0]).toMatchObject({ rivalMix: [0.25, 0.75] })
+    expect(sent[1]).not.toHaveProperty('rivalMix')
+  })
+
+  it('replays a rival\'s rounds for its mixes without switching the bot', async () => {
+    const bot = new BotClient()
+    await bot.initialize('/m/a.gmlp', 'aa')
+    const rounds = [{ observation: [0, 1], legalRanks: [3, 5] as Rank[] }, { observation: [1, 0], legalRanks: [5] as Rank[] }]
+    expect(await bot.mixes('/m/a.gmlp', 'aa', rounds)).toEqual([[0.5, 0.5], [1]])
+    // Echo is replayed with its own engine and what it had learned; a model not yet in the worker is loaded first.
+    const bid = { hand: [1, 2] as Rank[], prize: 1 as Rank, carried: 0, unrevealed: [2] as Rank[], bid: 1 as Rank, weight: 1 }
+    await bot.mixes('/m/expert.gmlp', 'ee', rounds, { variant: 'adaptive', lesson: [bid] })
+    const worker = FakeWorker.instances[0]
+    expect(worker.fetched).toEqual(['/m/a.gmlp', '/m/expert.gmlp'])
+    const sent = worker.requests.filter((request) => request.type === 'mixes')
+    expect(sent[0]).not.toHaveProperty('variant')
+    expect(sent[0]).not.toHaveProperty('lesson')
+    expect(sent[1]).toMatchObject({ modelUrl: '/m/expert.gmlp', variant: 'adaptive', lesson: [bid], rounds })
+    await bot.choose(observation, [3, 5])
+    expect(worker.requests.at(-1)).toMatchObject({ type: 'choose', modelUrl: '/m/a.gmlp' })
+  })
+
+  it('brings the active model up to date with a resumed match', async () => {
+    const bot = new BotClient()
+    await expect(bot.follow([{ observation: [0], legalRanks: [1] }])).rejects.toThrow('has not loaded')
+    await bot.initialize('/m/expert.gmlp', 'ee', 'adaptive')
+    const rounds = [{ observation: [0, 1], legalRanks: [3, 5] as Rank[] }]
+    await bot.follow(rounds)
+    // Nothing played yet means nothing to send.
+    await bot.follow([])
+    const sent = FakeWorker.instances[0].requests.filter((request) => request.type === 'follow')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ modelUrl: '/m/expert.gmlp', variant: 'adaptive', rounds })
   })
 
   it('starts a fresh worker after terminate', async () => {

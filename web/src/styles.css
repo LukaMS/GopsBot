@@ -431,7 +431,7 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 .round-recap tbody th { font-weight: 600; color: var(--felt-soft); }
 .round-recap td { color: var(--paper); }
 .round-recap td.took { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
-.round-recap tr.tie td:last-child { color: #f0b983; }
+.round-recap tr.tie td.outcome { color: #f0b983; }
 
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pulse { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
@@ -587,7 +587,7 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
   .coach { margin-bottom: 8px; padding: 8px 12px; font-size: .72rem; }
 }
 
-/* Coach: in-game hints and the post-game review (plan 6.1) */
+/* Coach: in-game hints and the post-game review (plans 6.1 and 6.14) */
 .hand-status { display: inline-flex; align-items: center; gap: 10px; }
 .hint-button { min-height: 28px; padding: 0 12px; border: 1px solid rgba(240,213,138,.7); border-radius: 999px; background: rgba(240,213,138,.12); color: #f6e2a6; font-size: .68rem; font-weight: 750; letter-spacing: .06em; cursor: pointer; }
 .hint-button:hover:not(:disabled) { background: rgba(240,213,138,.22); }
@@ -603,14 +603,18 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 .grade-counts { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .grade-counts li { display: grid; justify-items: center; gap: 2px; padding: 10px 4px; background: rgba(247,243,233,.06); border-top: 3px solid currentColor; }
 .grade-counts strong { font-family: var(--display); font-size: 1.6rem; line-height: 1; color: var(--paper); }
-.grade-counts span { font-size: .7rem; letter-spacing: .04em; color: var(--felt-soft); }
+.grade-counts span { font-size: .7rem; letter-spacing: .04em; color: var(--felt-soft); text-align: center; }
+.grade-counts.with-missed { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .grade-best, .grade-good { color: #9fd8b9; }
 .grade-inaccuracy { color: #f0d58a; }
+.grade-missed { color: #a9c8f5; }
 .grade-mistake { color: #f0b983; }
 .grade-blunder { color: #ff9d8a; }
 .grade-decided, .grade-forced { color: var(--deep-soft); }
 .coach-review-note, .coach-review-clean { margin: 10px 0 0; color: var(--deep-soft); font-size: .75rem; }
 .coach-review-clean { color: var(--felt-soft); font-size: .85rem; }
+.coach-review-perfect { margin-top: 6px; line-height: 1.5; }
+.coach-review-perfect strong { color: var(--felt-soft); font-weight: 650; }
 .mistake-list { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .mistake-list li { display: grid; gap: 3px; padding: 12px 14px; border-left: 3px solid currentColor; background: rgba(247,243,233,.06); font-size: .85rem; line-height: 1.5; }
 .mistake-list li strong { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; }
@@ -618,6 +622,8 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 .round-recap td.grade { font-weight: 650; }
 .round-recap td.grade-best, .round-recap td.grade-good { color: #9fd8b9; }
 .round-recap td.grade-inaccuracy { color: #f0d58a; }
+.round-recap td.grade-missed { color: #a9c8f5; }
+.round-recap td.grade small { display: block; font-size: .7rem; font-weight: 500; }
 .round-recap td.grade-mistake { color: #f0b983; }
 .round-recap td.grade-blunder { color: #ff9d8a; }
 .round-recap td.grade-decided, .round-recap td.grade-forced { color: var(--deep-soft); font-weight: 500; }
@@ -626,6 +632,7 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
   .grade-counts li { padding: 8px 2px; }
   .grade-counts strong { font-size: 1.3rem; }
   .grade-counts span { letter-spacing: 0; }
+  .grade-counts.with-missed { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .round-recap th, .round-recap td { padding: 7px 5px; }
 }
 @media (max-width: 380px) {

@@ -79,7 +79,7 @@ export function RoundRecap({ match, labels, reviews }: { readonly match: MatchSt
               <td>{rankLabel(round.prize, labels)}{round.potValue > round.prize ? ` +${round.potValue - round.prize}` : ''}</td>
               <td className={round.winner === 'human' ? 'took' : undefined}>{rankLabel(round.humanBid, labels)}</td>
               <td className={round.winner === 'bot' ? 'took' : undefined}>{rankLabel(round.botBid, labels)}</td>
-              <td>{roundOutcome(round)}</td>
+              <td className="outcome">{roundOutcome(round)}</td>
               {reviews && <GradeCell review={reviews.find((review) => review.round === round.round)} />}
             </tr>
           ))}

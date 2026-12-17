@@ -6,7 +6,7 @@ A responsive, privacy-first web game for GOPS against bots built with self-play 
 
 - **Five rivals.** Pip (Beginner), Juno (Casual), Mara (Skilled) and Sable (Expert) are calibrated about 150 Elo apart. Sable plays a depth-1 matrix-game search with an exact endgame solver, plus safe exploitation of weak play. Echo (Adaptive) learns your bidding habits across matches on this device.
 - **Variants.** A quick game with 7 or 9 cards, a "ties discard" rule, and open hand (the prize order dealt face up), each with its own calibrated bots.
-- **More ways to play.** A daily deal, challenge links for an exact deal, a coach that grades your bids after the match, watch mode (bot vs bot with commentary), a player rating, stats by tier and achievements.
+- **More ways to play.** A daily deal, challenge links for an exact deal, a coach that grades your bids after the match against what the rival was actually bidding, watch mode (bot vs bot with commentary), a player rating, stats by tier and achievements.
 
 ## Quick start
 

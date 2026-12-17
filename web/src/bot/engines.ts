@@ -26,8 +26,16 @@ import { modelDeckSize, modelPrizeOrder, modelTies, positionFromObservation, sam
 import { parsePersonaFile, personaDistribution, playDistribution, type Persona } from './tiers'
 import type { BotEngine, EngineVariant } from './types'
 
+/** A bot's mix in one position: its cards, ascending, and how often it bids each. */
+export interface BidMix {
+  readonly cards: readonly Rank[]
+  readonly strategy: Float64Array
+}
+
 export interface TierEngine {
   readonly kind: BotEngine
+  /** Whether the engine follows a match from round to round (the Expert and Echo read the rival as it goes). */
+  readonly stateful: boolean
   /** Cards in the deals this engine plays. */
   readonly deckSize: number
   /** The tie rule a search engine was trained for; absent for engines that play either rule. */
@@ -36,8 +44,22 @@ export interface TierEngine {
   readonly prizeOrder?: PrizeOrder
   /** The value network of a search engine, which the coach (`analysis.ts`) reads too. */
   readonly searchModel?: Mlp
-  /** Pick a bid. `legalRanks` must be the bot's hand. Stateful engines expect every round of a match in order. */
+  /**
+   * The mix the engine plays in a position; `choose` samples from it. `legalRanks` must be the bot's
+   * hand. A stateful engine moves on a round with every call, so it expects each round of a match
+   * once, in order.
+   */
+  distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix
+  /** Pick a bid: one draw from `distribution`, with the same rules about calls. */
   choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random?: () => number): Rank
+  /** An engine for the same file that has seen no match yet (itself, when it keeps no match state). */
+  fresh(): TierEngine
+}
+
+/** The shared `choose`: one draw from the engine's mix. */
+function draw(engine: TierEngine, observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number): Rank {
+  const { cards, strategy } = engine.distribution(observation, legalRanks)
+  return sampleStrategy(cards, strategy, random)
 }
 
 const GMLP_MAGIC = [0x47, 0x4d, 0x4c, 0x50]
@@ -57,32 +79,51 @@ function checkHand(observation: ArrayLike<number>, legalRanks: readonly Rank[], 
 
 class PersonaEngine implements TierEngine {
   readonly kind = 'persona'
+  readonly stateful = false
   constructor(private readonly persona: Persona, readonly deckSize: number) {}
 
-  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+  distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix {
     const position = checkHand(observation, legalRanks, this.deckSize)
     const cards = [...position.own].sort((a, b) => a - b)
-    return sampleStrategy(cards, personaDistribution(this.persona, cards, position.prize, position.carried), random)
+    return { cards, strategy: personaDistribution(this.persona, cards, position.prize, position.carried) }
+  }
+
+  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+    return draw(this, observation, legalRanks, random)
+  }
+
+  fresh(): TierEngine {
+    return this
   }
 }
 
 class PolicyEngine implements TierEngine {
   readonly kind = 'policy'
+  readonly stateful = false
   readonly deckSize = 13
   constructor(private readonly mlp: Mlp) {}
 
-  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+  distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix {
     checkSize(this.mlp, observation)
     const position = checkHand(observation, legalRanks, this.deckSize)
     const cards = [...position.own].sort((a, b) => a - b)
     const { logits } = this.mlp.forward(observation)
     if (logits.length !== 13) throw new Error('The model returned an invalid action vector.')
-    return sampleStrategy(cards, playDistribution(this.mlp.header.play, logits, cards, position.prize, position.carried), random)
+    return { cards, strategy: playDistribution(this.mlp.header.play, logits, cards, position.prize, position.carried) }
+  }
+
+  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+    return draw(this, observation, legalRanks, random)
+  }
+
+  fresh(): TierEngine {
+    return this
   }
 }
 
 class SearchEngine implements TierEngine {
   readonly kind = 'search'
+  readonly stateful = false
   readonly deckSize: number
   readonly ties: TieRule
   readonly prizeOrder: PrizeOrder
@@ -96,15 +137,24 @@ class SearchEngine implements TierEngine {
     return this.mlp
   }
 
-  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+  distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix {
     checkSize(this.mlp, observation)
     const { cards, strategy } = searchStrategy(this.mlp, checkHand(observation, legalRanks, this.deckSize))
-    return sampleStrategy(cards, strategy, random)
+    return { cards, strategy }
+  }
+
+  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+    return draw(this, observation, legalRanks, random)
+  }
+
+  fresh(): TierEngine {
+    return this
   }
 }
 
 class ExploitEngine implements TierEngine {
   readonly kind = 'exploit'
+  readonly stateful = true
   readonly deckSize: number
   readonly ties: TieRule
   readonly prizeOrder: PrizeOrder
@@ -120,16 +170,25 @@ class ExploitEngine implements TierEngine {
     return this.mlp
   }
 
-  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+  distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix {
     checkSize(this.mlp, observation)
     const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
-    return sampleStrategy(cards, strategy, random)
+    return { cards, strategy }
+  }
+
+  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+    return draw(this, observation, legalRanks, random)
+  }
+
+  fresh(): TierEngine {
+    return new ExploitEngine(this.mlp)
   }
 }
 
 /** Echo: the Expert's engine, starting each match from what the player's history says about them. */
 export class AdaptiveEngine implements TierEngine {
   readonly kind = 'adaptive'
+  readonly stateful = true
   /** Echo learns from full games under the standard rule and plays only those. */
   readonly deckSize = 13
   readonly ties: TieRule = STANDARD_TIES
@@ -152,11 +211,47 @@ export class AdaptiveEngine implements TierEngine {
     return this.profile
   }
 
-  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+  distribution(observation: ArrayLike<number>, legalRanks: readonly Rank[]): BidMix {
     checkSize(this.mlp, observation)
     const { cards, strategy } = this.expert.decide(checkHand(observation, legalRanks, this.deckSize))
-    return sampleStrategy(cards, strategy, random)
+    return { cards, strategy }
   }
+
+  choose(observation: ArrayLike<number>, legalRanks: readonly Rank[], random: () => number = Math.random): Rank {
+    return draw(this, observation, legalRanks, random)
+  }
+
+  /** A fresh Echo has learned nothing: teach it again with `learn`. */
+  fresh(): AdaptiveEngine {
+    return new AdaptiveEngine(this.mlp)
+  }
+}
+
+/** One round of a match as the bot saw it: its observation and its hand. */
+export interface BotRound {
+  readonly observation: ArrayLike<number>
+  readonly legalRanks: readonly Rank[]
+}
+
+/**
+ * The mix the bot played in every round of a match (the coach, plan 6.14). The Expert and Echo read
+ * the rival as a match goes, so the rounds are replayed in order, from round 1, through an engine
+ * that has seen no match; `lesson` is what Echo had learned when the match began. The engine that
+ * played is left as it is, so it can be in the middle of another match.
+ */
+export function replayMixes(engine: TierEngine, rounds: readonly BotRound[], lesson: readonly PlayerBid[] = []): BidMix[] {
+  const replay = engine.fresh()
+  if (replay instanceof AdaptiveEngine) replay.learn(lesson)
+  return rounds.map((round) => replay.distribution(round.observation, round.legalRanks))
+}
+
+/**
+ * Bring an engine that follows a match up to date with the rounds already played, so a resumed
+ * match goes on from what the bot had read of the rival instead of starting over. Teach Echo first.
+ */
+export function followRounds(engine: TierEngine, rounds: readonly BotRound[]): void {
+  if (!engine.stateful) return
+  for (const round of rounds) engine.distribution(round.observation, round.legalRanks)
 }
 
 /** The engine for a network that's already parsed. */

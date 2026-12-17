@@ -2,13 +2,15 @@ import type { PrizeOrder, Rank, TieRule } from '../game/engine'
 import type { PlayerBid } from '../game/habits'
 import type { PositionAnalysis } from './analysis'
 import type { SearchPosition } from './search'
-import type { BotEngine, EngineVariant, WorkerRequest, WorkerResponse } from './types'
+import type { BotEngine, EngineVariant, RoundMessage, WorkerRequest, WorkerResponse } from './types'
 
 type WorkerRequestPayload =
   | { type: 'init'; modelUrl: string; sha256: string; variant?: EngineVariant; deckSize?: number; ties?: TieRule; prizeOrder?: PrizeOrder }
   | { type: 'choose'; modelUrl: string; observation: number[]; legalRanks: Rank[]; variant?: EngineVariant }
-  | { type: 'analyze'; modelUrl: string; position: SearchPosition }
+  | { type: 'analyze'; modelUrl: string; position: SearchPosition; rivalMix?: number[] }
   | { type: 'learn'; modelUrl: string; bids: PlayerBid[] }
+  | { type: 'mixes'; modelUrl: string; rounds: RoundMessage[]; variant?: EngineVariant; lesson?: PlayerBid[] }
+  | { type: 'follow'; modelUrl: string; rounds: RoundMessage[]; variant?: EngineVariant }
 
 interface PendingRequest {
   readonly resolve: (response: WorkerResponse) => void
@@ -181,14 +183,51 @@ export class BotClient {
   }
 
   /**
-   * Ask the coach about a position (plan 6.1), using a search model that may differ from the
-   * one playing: it is loaded alongside, and the active model stays as it is.
+   * Bring the active model up to date with the rounds of a resumed match (as the bot saw them, from
+   * round 1), so the Expert and Echo go on from what they had read of the player instead of starting
+   * over. Teach Echo first. Engines that keep no match state ignore it.
    */
-  async analyze(modelUrl: string, sha256: string, position: SearchPosition, rules?: DealRules): Promise<PositionAnalysis> {
+  async follow(rounds: readonly RoundMessage[]): Promise<void> {
+    const model = this.active
+    if (!model) throw new Error('The bot model has not loaded.')
+    if (rounds.length === 0) return
+    await this.ensureLoaded(model)
+    const response = await this.request({ type: 'follow', modelUrl: model.url, rounds: [...rounds], ...(model.variant ? { variant: model.variant } : {}) }, LOAD_TIMEOUT_MS)
+    if (response.type !== 'followed') throw new Error('The bot did not catch up with the match.')
+  }
+
+  /**
+   * Ask the coach about a position (plan 6.1), using a search model that may differ from the
+   * one playing: it is loaded alongside, and the active model stays as it is. With `rivalMix` (the
+   * chance of each of the rival's cards, ascending) every bid is also valued against it (plan 6.14).
+   */
+  async analyze(modelUrl: string, sha256: string, position: SearchPosition, rules?: DealRules, rivalMix?: readonly number[]): Promise<PositionAnalysis> {
     await this.ensureLoaded({ url: modelUrl, sha256, ...rulesOf(rules) })
-    const response = await this.request({ type: 'analyze', modelUrl, position }, CHOOSE_TIMEOUT_MS)
+    const response = await this.request({ type: 'analyze', modelUrl, position, ...(rivalMix ? { rivalMix: [...rivalMix] } : {}) }, CHOOSE_TIMEOUT_MS)
     if (response.type !== 'analysis') throw new Error('The coach did not return an analysis.')
     return response.analysis
+  }
+
+  /**
+   * The mix a rival played in each round of a finished match (plan 6.14): one array per round, over
+   * the rival's cards ascending. The rounds are replayed from round 1 through an engine of the
+   * rival's that has seen no match, so the playing engine is untouched; `lesson` is what Echo had
+   * learned when the match began. The active model stays as it is.
+   */
+  async mixes(
+    modelUrl: string,
+    sha256: string,
+    rounds: readonly RoundMessage[],
+    options: { readonly variant?: EngineVariant; readonly rules?: DealRules; readonly lesson?: readonly PlayerBid[] } = {},
+  ): Promise<number[][]> {
+    const { variant, rules, lesson } = options
+    await this.ensureLoaded({ url: modelUrl, sha256, ...(variant ? { variant } : {}), ...rulesOf(rules) })
+    const response = await this.request(
+      { type: 'mixes', modelUrl, rounds: [...rounds], ...(variant ? { variant } : {}), ...(lesson ? { lesson: [...lesson] } : {}) },
+      LOAD_TIMEOUT_MS,
+    )
+    if (response.type !== 'mixes') throw new Error('The coach could not replay the rival.')
+    return response.mixes
   }
 
   /** Stop the worker. The client stays usable: the next call starts a fresh one. */
