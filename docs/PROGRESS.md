@@ -2,14 +2,14 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-12-17)
+## Status (2026-12-21)
 
 - **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session, not yet wired into the app).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** 7.2 (the table against a human rival, two tabs over `BroadcastChannel`), then 7.3–7.7. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
-- In §3 of the plan the open tasks are listed in execution order; §5 lists each task's Control Center model.
-- **Pushed:** `origin/main` is at the CI float fix (`51d6c77`), which is live. The plan additions, 6.14, 6.15 and 7.1 are committed locally and not pushed. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
+- **Next:** P7.2 (the table against a human rival, two tabs over `BroadcastChannel`), then P7.3–P7.7. P7.8 (the relay's deploy) is the user's. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
+- **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
 
 ## Key findings so far
@@ -28,6 +28,29 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### Finished work ships by itself (2026-12-21, not a plan task)
+
+- **Why:** the user asked for committing, pushing and merging to be automatic. Control Center has a Merge button but no automatic merge or push.
+- **What:** `scripts/ship.mjs`, which Claude runs at the end of a task (the steps are in `CLAUDE.md`, "Shipping").
+  - It refuses uncommitted files, merges the newest `main` into the branch, and runs the checks the changed files need, one at a time: lint and unit tests, the relay's tests once it exists, the Python tests for `training/` or `contracts/`, and the build with the e2e suite. A change to documents only needs none.
+  - Then it pushes to `main` (never forced), fast-forwards the local `main` and deletes the `cc/` branch. If anything fails, nothing is pushed or merged.
+  - `--ci` waits for GitHub's checks and the deploy; a failure there leaves the previous version of the site up. `--all` forces every check and `--dry-run` changes nothing.
+- **Tests:** eight cases on throwaway repositories: a branch, uncommitted files, a conflict and its fix, a failing check, a separate work folder, a commit on `main`, nothing to ship, and a rejected push.
+- **Not verified:** a whole dashboard run ending in a ship; P7.2 will be the first.
+
+### Plan: the open tasks in Control Center's format (2026-12-21, not a plan task)
+
+- **What changed:** 7.2–7.7 are now `P7.2`–`P7.7`, checkbox headings with **Deps**, **Files**, **Load**, **Parallel** and **Model** fields, as `CONTROL_CENTER.md` describes. The work in them is the same. `CLAUDE.md` and the `/next` skill follow the new format. Done tasks were left as they are.
+- **Problems fixed in the tasks:**
+  - Their design notes never reached Claude in a dashboard run: for a list task Control Center passes on only the checkbox line. A heading task passes on everything under it (up to 3,000 characters).
+  - Nothing recorded that they build on each other. Now P7.3 needs P7.2, P7.4 needs P7.3, P7.5 and P7.6 need P7.4, and P7.7 needs both.
+  - 7.3 couldn't be finished without the user's Cloudflare account, so the deploy and the check on the live site are now P7.8, a task for the user.
+  - 7.7 said to ask the user first; it now has a `⏸` line, which pauses it until they answer.
+  - The e2e suite uses the fixed port 4173 and, outside CI, reuses a server already on it. Two runs at once could test each other's build, so the tasks are **Parallel: no**.
+- **Memory, measured on this computer (15.4 GB usable):** the unit tests peak at 2.3 GB (29 s) and the e2e suite on chromium and mobile-chromium at 3.4 GB (115 s, 51 processes), counted as private memory of the whole process tree. The computer had 2.7 GB free beforehand and 0.6 GB at the lowest point. So every open task is `high CPU, high memory`. The relay (P7.3 on) isn't built, so its share isn't measured.
+- **Gotcha, renaming a task:** Control Center would have orphaned the old tasks. The IDs were changed through a short-lived in-between version of the plan, a table with the new ID beside the old text, which it matches by the old text and then remembers by the ID.
+- **Checks:** 328 unit tests and 96 e2e tests passed during the measurement. No code changed.
 
 ### 7.1 Friend-match protocol and session (2026-12-17)
 
@@ -1182,4 +1205,4 @@ The ledger is a bottom sheet below 920 px. On phones the hand wraps into two bal
 - **Hashed text files:** anything the browser checks by SHA-256 must be written as bytes with `\n` (Python's `write_text` gives CRLF on Windows) and be `-text` in `.gitattributes`, or the deployed copy won't match its hash.
 - **Background commands:** the default limit is 10 minutes. Give a long run an explicit timeout (up to 2 hours), and make it save as it goes.
 - **Leagues one at a time:** two `league --workers N` runs at once crashed one of them with a torch shared-memory error ("Couldn't open shared event … error code 6"). Chain them in one background job instead (mind the 2-hour background limit), and run the unit tests after a league rather than during one.
-- **Pushing deploys the public site.** Commit locally as you go, and push to `origin main` only when the user asks. CI runs the checks, then deploys.
+- **Pushing deploys the public site.** Push only through `node scripts/ship.mjs`, once a task is finished ("Shipping" in `CLAUDE.md`). CI runs the checks again, then deploys.

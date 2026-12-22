@@ -8,11 +8,11 @@ A browser game for GOPS (Game of Pure Strategy, 13 cards) against bots trained w
 
 ## Where the work stands
 
-- **Plan:** [`docs/IMPROVEMENT_PLAN.md`](docs/IMPROVEMENT_PLAN.md). Tasks have IDs like `1.1` with checkboxes. In §3 the open tasks are listed in execution order, and §5 repeats that order with the Claude model each task runs on.
+- **Plan:** [`docs/IMPROVEMENT_PLAN.md`](docs/IMPROVEMENT_PLAN.md). In §3 the open tasks are listed in execution order, in the format of [`CONTROL_CENTER.md`](CONTROL_CENTER.md) with IDs like `P7.2`. Done tasks keep their old one-line form (`7.1`). §5 has the order at a glance, with the memory each task needs.
 - **Progress log and working notes:** [`docs/PROGRESS.md`](docs/PROGRESS.md). Read it before starting a task.
-- **`/next`** continues with the first unchecked task in §3. `/next 4.1` runs a specific task.
-- **Claude Control Center** syncs its task list from the plan file and runs tasks with `/next`. Each task's model is set in the dashboard, following the table in §5 of the plan.
-- **Deployment:** `origin` is https://github.com/LukaMS/GopsBot. Every push to `main` runs the CI workflow, which deploys GitHub Pages at https://lukams.github.io/GopsBot/. Push only when the user asks.
+- **`/next`** continues with the first open task in §3 that is ready. `/next 7.4` (or `P7.4`) runs a specific task.
+- **Claude Control Center** syncs its task list from the plan file and starts Claude on the tasks. It reads each task's dependencies, files, load and model from the task's fields in the plan. **When you write or change tasks, follow `CONTROL_CENTER.md`.**
+- **Deployment:** `origin` is https://github.com/LukaMS/GopsBot. Every push to `main` runs the CI workflow, which deploys GitHub Pages at https://lukams.github.io/GopsBot/. Finished work ships by itself, see "Shipping" below.
 
 ## Commands
 
@@ -33,4 +33,13 @@ npx playwright test --project=chromium --project=mobile-chromium   # e2e, deskto
 - **Local storage:** player data lives under `gops.player-data.v1` and saved matches under `gops.match-in-progress.v1`. Adding fields is fine if missing values fall back to defaults; renaming or removing fields needs a schema bump.
 - **UI changes:** check both 1366×860 and 390×844 with screenshots, respect `prefers-reduced-motion`, and keep phone text ≥ 0.7 rem.
 - **Committing:** one commit per plan task. Tick its checkbox in the plan and add an entry to `docs/PROGRESS.md` in the same commit.
-- **Plan edits:** Control Center matches tasks by the text of their checkbox line. Don't reword a task's checkbox line, and never append notes to it. Put outcome notes on an indented `- ✅ …` line under it. Add new tasks in execution order, give each one a model in §5, and set that model on the dashboard task.
+- **Shipping (the user's standing instruction, 2026-12-21):** commit, push and merge finished work without asking. This replaces "the owner reviews and merges it" in `CONTROL_CENTER.md`.
+  1. When a task is finished, verified and committed, run `node scripts/ship.mjs` (allow 10 minutes). It runs the checks the change needs, pushes to `main`, updates the local `main` and deletes the task branch. Do this before `complete_task`, so the next task starts from this one.
+  2. Then run `node scripts/ship.mjs --ci` until it reports success or failure (exit code 3 means run it again). If GitHub's checks fail, fix the cause, commit and ship again.
+  3. If it stops, fix the reason it gives. Never work around it: no force-push, no skipped or weakened tests, no direct `git push`. If two attempts don't fix it, leave the work on its branch and tell the user (`block_task` in a dashboard run).
+  4. Don't ship unfinished work. An unfinished task stays committed on its branch, unticked.
+- **Plan edits:**
+  - Control Center matches open tasks by their ID, so never change or reuse an ID. Done tasks without a letter in their ID (`7.1`) are matched by their whole checkbox line, so don't reword those.
+  - Put outcome notes on a `- ✅ …` line under the task, never on its checkbox line.
+  - Add new tasks in execution order with **Deps**, **Files**, **Load**, **Model** (default `opus`) and **Verification**. A step only the user can do goes in the "Yours" table.
+- **Memory:** this computer has 16 GB. Run heavy commands (the unit tests, the e2e suite, leagues, probes, training) one at a time. §5 of the plan has measured numbers. Mark a task `high memory` when it runs any of them.

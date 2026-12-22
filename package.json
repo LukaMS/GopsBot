@@ -8,7 +8,8 @@
     "preview": "npm --prefix web run preview",
     "lint": "npm --prefix web run lint",
     "test": "npm --prefix web run test",
-    "test:e2e": "npm --prefix web run test:e2e"
+    "test:e2e": "npm --prefix web run test:e2e",
+    "ship": "node scripts/ship.mjs"
   }
 }
 

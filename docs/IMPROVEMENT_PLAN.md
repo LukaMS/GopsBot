@@ -82,9 +82,11 @@ Round-1 policy entropy: Beginner 2.52 nats (uniform over 13 cards is 2.56), Expe
 
 Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days). Every task has a done-when check.
 
-**Order.** Open tasks are listed in the order to do them. Control Center and `/next` both take the first unchecked one, and §5 gives the same order with the model for each task. Done tasks are kept below, by phase.
+**Order.** Open tasks are listed in the order to do them, and `/next` takes the first one that is ready. §5 gives the same order at a glance. Done tasks are kept below, by phase.
 
-**Keep task lines stable.** Control Center matches tasks by their checkbox line, because IDs like `1.7` have no letter prefix. If a line's text changes, the dashboard creates a new task and leaves the old one open, without its model. So when finishing a task, tick the box and put any outcome note on an indented `- ✅ …` line under it, not on the checkbox line.
+**Task format (since 2026-12-21).** Open tasks follow [`CONTROL_CENTER.md`](../CONTROL_CENTER.md): a checkbox heading with an ID like `P7.2` and fields under it. Control Center reads **Deps**, **Files**, **Load**, **Parallel** and **Model** from here, so change them here and not in the dashboard. It matches a task by its ID, so never change or reuse one. Done tasks keep their old one-line form, which it matches by the whole line, so don't reword those. Outcome notes go on a `- ✅ …` line under the task.
+
+"The web checks" in a task means `npm run lint && npm test && npm run build`, and "the e2e suite" means `npx playwright test --project=chromium --project=mobile-chromium`, both run from `web/`.
 
 ### Next — strong bots in the browser (Phase 2, plus 1.7)
 - [x] **2.0 [S]** **Keep the release candidates.** `training/runs/` is gitignored, so the only copies of the 13-card value net (`value-deck13/best.pt`, iteration 120, 1.8 MB) and the PPO picks (`ppo-deck13` updates 350 and 2000, `ppo-deck13-baseline` updates 825 and 1050, about 325 KB each) are on this machine. Copy them into a tracked `training/releases/` folder (add a `!training/releases/*.pt` exception to `.gitignore`) with a README giving each file's source run, update, SHA-256 and league numbers from `docs/PROGRESS.md`. *Done when:* a fresh clone can run `league` with `search:training/releases/<value net>.pt` and the PPO picks.
@@ -183,9 +185,10 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 Two players, each in their own browser, play a match in a private room. This is feasible without changing the rules engine: it is pure and symmetric, so each browser keeps its own `MatchState` with itself in the `human` seat and the friend in the `bot` seat. A match is at most 13 commits and 13 reveals each way, and a match already replays from its seed and bids.
 
-- **Connection (user's decision, 2026-12-16):** a small WebSocket relay on Cloudflare's free plan, a Worker with one Durable Object per room. It was chosen over browser-to-browser WebRTC because it works on any network and its stored message log makes reloads and reconnects simple. Deploying it needs the user once; 7.3 lists the steps.
-- **Fairness without a trusted server:** bids use commit and reveal (7.1), and the deal's seed is hashed from a half from each player. One limit remains: both browsers hold the prize order from round 1. 7.7 removes it.
+- **Connection (user's decision, 2026-12-16):** a small WebSocket relay on Cloudflare's free plan, a Worker with one Durable Object per room. It was chosen over browser-to-browser WebRTC because it works on any network and its stored message log makes reloads and reconnects simple. Deploying it needs the user once; P7.8 lists the steps.
+- **Fairness without a trusted server:** bids use commit and reveal (7.1), and the deal's seed is hashed from a half from each player. One limit remains: both browsers hold the prize order from round 1. P7.7 removes it.
 - **Not in this phase:** matchmaking with strangers, accounts, chat, spectators, clocks, more than two players.
+- **Why these run one at a time:** nearly all of them change `App.tsx`, and each builds on the one before, so each task ships (`scripts/ship.mjs`) before the next one starts. They are also marked **Parallel: no** because the e2e suite uses the fixed port 4173 and reuses any server already there: two runs at once could test each other's build.
 
 - [x] **7.1 [M] Friend-match protocol and session, with no network yet.** The messages, the fairness rules and the session state machine for a two-player match, as pure TypeScript under `web/src/net/`, tested over an in-memory transport. *Done when:* unit tests play full 13-, 9- and 7-card matches over the loopback from both seats, with either player bidding first; a changed reveal, an illegal card, a reveal sent before the rival's commit, a wrong round, a repeated message and a version mismatch each end in a named fault and never in a wrong score; and replaying the same message log twice gives the same state.
   - **Messages** (`net/protocol.ts`): versioned JSON for hello (name, protocol version), rules (deck size, tie rule, prize order), seed halves, commit, reveal, resign and rematch. Unknown or malformed messages are faults, not crashes.
@@ -194,35 +197,97 @@ Two players, each in their own browser, play a match in a private room. This is 
   - **Session** (`net/session.ts`): a pure reducer from the ordered message log and the local secrets (own nonce, own seed half) to the session state: lobby, bidding, waiting, revealing, finished or fault. `engine.ts` doesn't change.
   - **Transport** (`net/transport.ts`): an interface for an ordered, replayable room log (`connect(room, seat, since)`, `send`, `onMessage(seq, message)`, `onPresence`). Two implementations here: in memory for tests, and `BroadcastChannel` for two tabs of one browser.
   - ✅ Done (2026-12-17). `web/src/net/`: `protocol.ts` (messages, hashes), `session.ts` (the reducer `step`/`replay` and `viewSession`), `friendSession.ts` (one player's side, which sends the hello, the seed exchange and the reveals itself), `transport.ts` (`MemoryRoom` and `connectBroadcast`), `sha256.ts`. Two changes from the plan. The hashes use a small synchronous SHA-256 instead of `crypto.subtle`, so the reducer stays pure and synchronous; it matches `crypto.subtle` on every length from 0 to 300 bytes. `onMessage` hands over one log entry `{ seq, from, body }`, where the transport sets `from`, not the sender. Faults: `malformed`, `version`, `wrong-seat`, `out-of-turn`, `repeated`, `wrong-round`, `early-reveal`, `bad-reveal`, `illegal-card`, `bad-seed` and `gap`. Each is final and leaves the score as it was. 47 new unit tests.
-- [ ] **7.2 [L] The table against a human rival.** Split the match flow in `App.tsx` so the rival is either the bot worker or a friend session, and play a whole friend match between two tabs of one browser (`?friend=local`, the `BroadcastChannel` transport from 7.1). *Done when:* an e2e test with two pages plays a full 7-card match to the same result on both screens, at 1366×860 and 390×844, with axe clean and reduced motion respected; and every existing e2e test still passes.
+
+#### [ ] P7.2 [L] The table against a human rival
+- **Goal:** split the match flow in `App.tsx` so the rival is either the bot worker or a friend session, and play a whole friend match between two tabs of one browser (`?friend=local`, the `BroadcastChannel` transport from 7.1).
+- **Deps:** none
+- **Files:** `web/src/App.tsx`, `web/src/styles.css`, `web/src/components/`, `web/src/net/`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
   - **The split:** `playSelectedBid` awaits `bot.choose` today; the friend path sends the commit and awaits the rival's reveal. Keep one reveal sequence (flip, settle) for both.
   - **Table states:** my bid locked face down (final once the commit is sent), "Waiting for <name>", "<name> has bid" when their commit arrives, then the usual reveal on both screens.
   - **The rival's seat:** the friend's name and a neutral crest in place of a persona. No hint button, no thinking delay, no engine readout.
   - **Ending early:** once the result is decided, "Finish now" plays my own remaining cards lowest first; the friend may do the same or keep choosing. Resign asks first.
   - **Separate from bot play:** a friend match never touches the saved bot match (`gops.match-in-progress.v1`) or the bot record.
-- [ ] **7.3 [M] Online rooms: the relay and its client.** A Cloudflare Worker with one Durable Object per room that relays and stores a room's messages over WebSocket (`relay/`), and the browser transport that talks to it (`web/src/net/relayTransport.ts`). *Done when:* two separate browser contexts play a full match through a local relay in an e2e test that CI runs; with `VITE_RELAY_URL` unset the app says online play isn't set up and everything else works; and, after the user's deploy, a match between two devices on the live site works (the user's check, recorded under this task).
+- **Out:** online rooms (P7.3), the lobby (P7.4), reloads (P7.5), the saved record (P7.6)
+- **Verification:** the web checks and the e2e suite pass, every existing e2e test included. A new e2e test with two pages plays a full 7-card match to the same result on both screens, at 1366×860 and 390×844, with axe clean and reduced motion respected.
+
+#### [ ] P7.3 [M] Online rooms: the relay and its client
+- **Goal:** a Cloudflare Worker with one Durable Object per room that relays and stores a room's messages over WebSocket (`relay/`), and the browser transport that talks to it (`web/src/net/relayTransport.ts`).
+- **Deps:** P7.2
+- **Files:** `relay/`, `web/src/net/`, `web/src/App.tsx`, `web/src/vite-env.d.ts`, `web/src/test/`, `web/e2e/`, `web/playwright.config.ts`, `web/package.json`, `web/package-lock.json`, `.github/workflows/quality-and-pages.yml`, `.gitignore`, `README.md`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
   - **First:** check Cloudflare's current free-plan terms for Durable Objects and WebSocket hibernation. If they are no longer free, stop and ask the user.
   - **The relay:** it routes `/room/<code>` to the room's Durable Object. Two seats, claimed by secret seat tokens; a third visitor gets "room full". Every message gets a sequence number, is stored and goes to both seats; connecting with `since=N` returns what a client missed. Joined and left events are sent but not stored. The relay holds no game rules, so a protocol change needs no redeploy.
   - **Limits:** allowed origins (the Pages site and localhost), 2 KB a message, 500 messages a room, and a room's storage deleted after 24 idle hours (an alarm).
   - **The client:** WebSocket with backoff reconnect and `since`. The relay URL comes from `VITE_RELAY_URL`, a repository variable passed to the Pages build in `quality-and-pages.yml`.
   - **Tests:** relay tests on a local `wrangler dev` (or the Workers vitest pool). Playwright's `webServer` starts the local relay for the e2e; CI installs `relay/` too.
-  - **The user's steps, once** (document them in the README): a free Cloudflare account, `npx wrangler login`, `npm run deploy` in `relay/`, then set the repository variable to the deployed URL and push.
-- [ ] **7.4 [M] Lobby, invite links and rematch.** Creating and joining a room, choosing the rules together, and playing again. *Done when:* in e2e the host creates a room, the guest joins by its link, they play and rematch, and a third page is refused; a mistyped code and a full room each show a clear message; screenshots are checked at 1366×860 and 390×844.
+  - **README:** the user's one-time deploy steps, listed in P7.8.
+- **Out:** the deploy and the check on the live site (P7.8, the user's)
+- **Verification:** the web checks, the relay's tests and the e2e suite pass. Two separate browser contexts play a full match through a local relay in an e2e test that CI runs too. With `VITE_RELAY_URL` unset the app says online play isn't set up and everything else works.
+
+#### [ ] P7.4 [M] Lobby, invite links and rematch
+- **Goal:** creating and joining a room, choosing the rules together, and playing again.
+- **Deps:** P7.3
+- **Files:** `web/src/App.tsx`, `web/src/styles.css`, `web/src/components/`, `web/src/net/`, `web/src/game/storage.ts`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
   - **Create and join:** a 6-character code (no 0, O, 1 or I) and a link `?room=CODE`, with Copy and the phone's share sheet. Join by the link or by typing the code. "Play a friend" on the home screen no longer needs `?friend=local`.
   - **Names:** a display name of up to 16 characters (optional `playerName` in the settings; the schema stays v1).
   - **Rules:** the host picks the length, tie rule and prize order with the existing pickers; the guest sees them change live; the match starts when both press Ready.
   - **After a match:** the winner by name, "Rematch" (both must press; the seed-commit roles swap) and "Leave".
   - **Links:** like a challenge link, `?room=` never starts a match by itself, and it leaves the address bar when the player leaves the room.
-- [ ] **7.5 [M] Drop-outs, reloads and resume.** A friend match survives a reload, a lost connection and a closed tab. *Done when:* an e2e test reloads one page after its commit and before the reveal, and both sides finish with the same result; closing a page shows the other player a disconnected banner; and unit tests cover a reload at every point of a round (before the commit, after it, after the rival's commit, after the reveal).
+- **Verification:** the web checks and the e2e suite pass. In e2e the host creates a room, the guest joins by its link, they play and rematch, and a third page is refused; a mistyped code and a full room each show a clear message. Screenshots are checked at 1366×860 and 390×844.
+
+#### [ ] P7.5 [M] Drop-outs, reloads and resume
+- **Goal:** a friend match survives a reload, a lost connection and a closed tab.
+- **Deps:** P7.4
+- **Files:** `web/src/App.tsx`, `web/src/styles.css`, `web/src/components/`, `web/src/net/`, `web/src/game/storage.ts`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
   - **Saved session:** under `gops.friend-match.v1`: the room, seat token, own seed half, and the pending bid and nonce. Save before the commit is sent, so a reload can't lose a committed bid.
   - **Coming back:** rejoin with the seat token, replay the room's log and land on the same round and phase. The home screen offers "Rejoin match" while the room lives.
   - **Friend away:** a "<name> disconnected" banner and the match pauses. After 2 minutes, offer "Claim the win" or keep waiting. Leaving on purpose is a resignation.
   - **Offline:** a clear message and automatic retries; the bots stay playable.
-- [ ] **7.6 [M] Friend results, record and coach.** The results page, the saved record and the coach's review for friend matches. *Done when:* unit tests cover the storage defaults and the per-friend table; an e2e test checks both players' records after a match; saves from before this task load unchanged; and the review of a friend match can be switched to the friend's bids.
+- **Verification:** the web checks and the e2e suite pass. An e2e test reloads one page after its commit and before the reveal, and both sides finish with the same result; closing a page shows the other player a disconnected banner. Unit tests cover a reload at every point of a round (before the commit, after it, after the rival's commit, after the reveal).
+
+#### [ ] P7.6 [M] Friend results, record and coach
+- **Goal:** the results page, the saved record and the coach's review for friend matches.
+- **Deps:** P7.4
+- **Files:** `web/src/App.tsx`, `web/src/styles.css`, `web/src/components/`, `web/src/game/`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
   - **Results:** reuse the score chart, key moments and round table, with both names.
   - **Coach:** the review needs only the positions, so it runs on a friend match, for either seat. It grades against perfect play, since a person has no known mix (see 6.14).
   - **Record:** an optional `friendMatches` list in `PlayerData` (the newest 100; the schema stays v1) with the name, result, scores, rules, seed and bids, and a "Friends" block on the home record, by name. Friend matches stay out of the rating, achievements, tier stats, habits and Echo.
-- [ ] **7.7 [M] Deal the prizes round by round.** Optional hardening: ask the user before starting. With a joint seed both browsers hold the whole prize order from round 1, so a friend who opens the developer tools could read it (open hand is unaffected). Draw each next prize from both players' revealed nonces instead, so no browser knows a prize before it is turned over. *Done when:* a test shows the next prize can't be computed before both reveals of the round; a replayed log gives the same deal; open-hand rooms still use the joint seed; and saved friend matches replay from their prize sequence.
+- **Verification:** the web checks and the e2e suite pass. Unit tests cover the storage defaults and the per-friend table; an e2e test checks both players' records after a match; saves from before this task load unchanged; and the review of a friend match can be switched to the friend's bids.
+
+#### [ ] P7.7 [M] Deal the prizes round by round
+- ⏸ Optional hardening, not needed to play. Build it? With a joint seed both browsers hold the whole prize order from round 1, so a friend who opens the developer tools could read it (open hand is unaffected).
+- **Goal:** draw each next prize from both players' revealed nonces instead of the joint seed, so no browser knows a prize before it is turned over.
+- **Deps:** P7.5, P7.6
+- **Files:** `web/src/App.tsx`, `web/src/net/`, `web/src/game/`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **Verification:** the web checks and the e2e suite pass. A test shows the next prize can't be computed before both reveals of the round; a replayed log gives the same deal; open-hand rooms still use the joint seed; and saved friend matches replay from their prize sequence.
+
+#### Yours (Claude skips these)
+
+| ✓ | ID | Task | Needs | Owner |
+|---|---|---|---|---|
+| [ ] | P7.8 | Put the relay online: make a free Cloudflare account, run `npx wrangler login` and `npm run deploy` in `relay/`, set the repository variable `VITE_RELAY_URL` to the deployed address, ask Claude to redeploy the site, then play a match between two devices on the live site | P7.3 | YOU |
 
 ### Done — Phase 0: Foundations
 - [x] **0.1 [S]** Make an initial commit and rename `master` → `main` (or point CI at `master`). Stop tracking `.venv`/checkpoints (already in `.gitignore`; verify). *Done when:* `git log` shows the baseline and CI triggers on the right branch.
@@ -274,13 +339,33 @@ Two players, each in their own browser, play a match in a private room. This is 
 3. **Drop ONNX in the browser (2.4):** ✅ Yes, move to a pure-TS MLP.
 4. **Start order:** ✅ 0.1 → 0.2 → quick UX wins (3.1–3.3) while training runs.
 
-## 5. Execution order and models
+## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15 and 7.1. See `docs/PROGRESS.md` for the log. **Open (added 2026-12-16):** Phase 7 (7.2–7.7), in that order; 7.7 is optional and waits for the user.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15 and 7.1. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.2–P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step, after P7.3.
 
-The open tasks in §3 are already in this order; `/next` and Control Center take the first unchecked one. Exception: while a long training run is going in the background, take the next task that doesn't need the CPU (a UI task) instead.
+| # | Task | Size | Model | Memory | Why this model |
+|---|---|---|---|---|---|
+| 1 | **P7.2** The table against a human rival | L | `opus` | **High**, 3.4 GB (e2e) | Restructures the core match flow in `App.tsx`; every existing e2e must survive |
+| 2 | **P7.3** Online rooms: the relay and its client | M | `opus` | **High**, 3.4 GB plus the relay | A new deployable, reconnect logic and CI wiring |
+| 3 | **P7.4** Lobby, invite links and rematch | M | `opus` | **High**, 3.4 GB plus the relay | UI flow across two browsers |
+| 4 | **P7.5** Drop-outs, reloads and resume | M | `opus` | **High**, 3.4 GB plus the relay | Races between a reload, a commit and a reveal |
+| 5 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
+| 6 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
 
-**Model** is the Claude model a task runs on in Control Center. It's set on each task in the dashboard (Task → Model). Control Center doesn't read it from this file, so if a task is ever re-created, set it again from this table. The rule of thumb: `opus` for open-ended research and algorithm work where a subtle mistake costs days, `sonnet` for well-specified features and UI, and `haiku` for small, mechanical changes. Since 2026-12-16 the user is on the Max plan and saving usage no longer matters much, so tasks added from then on (rows 20 and up) default to `opus`.
+**Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
+
+| Command | Peak memory | Source |
+|---|---|---|
+| The e2e suite, chromium and mobile-chromium | 3.4 GB | measured 2026-12-21 |
+| The unit tests (`npm test`) | 2.3 GB | measured 2026-12-21 |
+| `probe --workers 8` | about 6 GB (0.75 GB a worker) | the 2.7 entry in `PROGRESS.md` |
+| `league --workers N`, `release`, training runs | not measured; treat as high | two leagues at once crashed on shared memory |
+
+Run these one at a time. If memory is short, `--workers=2` on the Playwright command starts fewer browsers and takes longer. No open task trains a network or runs a league.
+
+**Model** is the Claude model a task runs on. For open tasks it's the **Model** field in §3, which Control Center reads. The user is on the Max plan (since 2026-12-16) and saving usage no longer matters much, so every open task runs on `opus`, and new ones default to it.
+
+The models the finished tasks were planned for, kept as a record:
 
 | # | Task | Size | Model | Why |
 |---|---|---|---|---|
@@ -306,9 +391,3 @@ The open tasks in §3 are already in this order; `/next` and Control Center take
 | 20 | **6.14** Coach: grade against the rival you faced | L | `opus` | A new measure, replaying stateful engines, and grade limits tuned on a calibration run |
 | 21 | **6.15** Coach: flat rounds and readability | M | `opus` | Reads the Expert's opponent model; the wording has to stay honest about what it shows |
 | 22 | **7.1** Friend-match protocol and session | M | `opus` | Fairness rules and a state machine where a subtle hole lets a player cheat or a match diverge |
-| 23 | **7.2** The table against a human rival | L | `opus` | Restructures the core match flow in `App.tsx`; every existing e2e must survive |
-| 24 | **7.3** Online rooms: the relay and its client | M | `opus` | A new deployable, reconnect logic and CI wiring |
-| 25 | **7.4** Lobby, invite links and rematch | M | `opus` | UI flow across two browsers; well specified, `sonnet` would also do |
-| 26 | **7.5** Drop-outs, reloads and resume | M | `opus` | Races between a reload, a commit and a reveal |
-| 27 | **7.6** Friend results, record and coach | M | `opus` | Storage and UI; well specified, `sonnet` would also do |
-| 28 | **7.7** Deal the prizes round by round (optional) | M | `opus` | Changes how the engine gets its prize order, with a protocol proof to match |
