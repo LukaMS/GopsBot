@@ -2,12 +2,13 @@
 // The session needs no DOM, and jsdom's clamped timers make every simulated network hop slow.
 import { applyBidPair, startMatch, type Rank } from '../game/engine'
 import { FriendSession } from '../net/friendSession'
-import { STANDARD_RULES, bidCommitHash, dealSeed, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
+import { PROTOCOL_VERSION, STANDARD_RULES, bidCommitHash, dealSeed, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
 import { replay, viewSession, type FaultCode, type SessionState } from '../net/session'
 import { MemoryRoom, connectBroadcast, nextTask, type ChannelFactory, type RoomTransport } from '../net/transport'
 
 const ROOM = 'TESTRM'
 const GAME0 = matchId(ROOM, 0)
+const SPRINT: MatchRules = { deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' }
 const HALF = '0123456789abcdef0123456789abcdef'
 const NONCE = 'fedcba9876543210fedcba9876543210'
 
@@ -172,13 +173,14 @@ describe('a friend match over the loopback', () => {
     const guest = friend(room, 'guest', 2)
     await room.settle()
     expect(() => host.bid(1)).toThrow()
-    guest.ready() // before the host's commit: the guest's half waits for it
+    guest.ready() // the deal waits for the host
     await room.settle()
-    expect(room.log.map((entry) => (entry.body as { type: string }).type)).toEqual(['hello', 'hello'])
+    expect(room.log.map((entry) => (entry.body as { type: string }).type)).toEqual(['hello', 'hello', 'ready'])
+    expect(host.view.ready).toEqual({ me: false, rival: true })
     host.ready()
     await room.settle()
     const types = room.log.map((entry) => `${entry.from}:${(entry.body as { type: string }).type}`)
-    expect(types).toEqual(['host:hello', 'guest:hello', 'host:seed-commit', 'guest:seed', 'host:seed'])
+    expect(types).toEqual(['host:hello', 'guest:hello', 'guest:ready', 'host:ready', 'host:seed-commit', 'guest:seed', 'host:seed'])
     const { seedHalves, seed, seedCommit } = host.shared
     expect(seedCommit).toBe(seedCommitHash(GAME0, seedHalves.host as string))
     expect(host.secrets.seed?.half).toBe(seedHalves.host)
@@ -187,6 +189,61 @@ describe('a friend match over the loopback', () => {
     expect(guest.view.match?.revealedPrizes).toEqual(host.view.match?.revealedPrizes)
     expect(host.view.phase).toBe('bidding')
     expect(() => host.setRules(STANDARD_RULES)).toThrow()
+  })
+
+  it('asks both players again when the rules change', async () => {
+    const room = new MemoryRoom()
+    const host = friend(room, 'host', 1)
+    const guest = friend(room, 'guest', 2)
+    await room.settle()
+    host.ready()
+    await room.settle()
+    expect(guest.view.ready).toEqual({ me: false, rival: true })
+    host.setRules(SPRINT)
+    await room.settle()
+    expect(guest.view.ready).toEqual({ me: false, rival: false })
+    guest.ready()
+    await room.settle()
+    expect(host.view).toMatchObject({ phase: 'lobby', ready: { me: false, rival: true } })
+    // The host's "ready" waits for its own change to be in the log.
+    host.setRules({ ...SPRINT, prizeOrder: 'open' })
+    host.ready()
+    await room.settle()
+    expect(host.view).toMatchObject({ phase: 'lobby', ready: { me: true, rival: false } })
+    guest.ready()
+    await room.settle()
+    expect(guest.view.match).toMatchObject({ deckSize: 7, prizeOrder: 'open' })
+    expect(guest.shared).toEqual(host.shared)
+  })
+
+  it('holds nobody to rules they had not seen when a change crosses their “ready”', async () => {
+    const room = new MemoryRoom()
+    const host = friend(room, 'host', 1)
+    const guest = friend(room, 'guest', 2)
+    await room.settle()
+    host.ready()
+    await room.settle()
+    host.setRules(SPRINT)
+    guest.ready() // sent before the change arrived
+    await room.settle()
+    expect(room.log.slice(-2).map((entry) => (entry.body as { type: string }).type)).toEqual(['rules', 'ready'])
+    expect(guest.view).toMatchObject({ phase: 'lobby', rules: SPRINT, ready: { me: false, rival: false } })
+    expect(guest.shared.fault).toBeNull()
+  })
+
+  it('keeps the rules both agreed to when a change crosses the second “ready”', async () => {
+    const room = new MemoryRoom()
+    const host = friend(room, 'host', 1)
+    const guest = friend(room, 'guest', 2)
+    await room.settle()
+    host.ready()
+    await room.settle()
+    guest.ready()
+    host.setRules(SPRINT) // the guest's "ready" is in the log already
+    await room.settle()
+    expect(host.view.phase).toBe('bidding')
+    expect(host.view.match?.deckSize).toBe(13)
+    expect(guest.shared).toEqual(host.shared)
   })
 
   it('plays a rematch with the seed roles swapped', async () => {
@@ -204,6 +261,7 @@ describe('a friend match over the loopback', () => {
     expect(host.shared.committer).toBe('guest')
     expect(host.view.match).toBeNull()
     host.setRules({ deckSize: 9, tieRule: 'discard', prizeOrder: 'open' })
+    await room.settle()
     host.ready()
     guest.ready()
     await room.settle()
@@ -246,7 +304,7 @@ describe('a friend match over the loopback', () => {
 async function hostAgainstScript(options: { helloVersion?: number } = {}) {
   const room = new MemoryRoom()
   const host = friend(room, 'host', 5)
-  room.post('guest', { type: 'hello', version: options.helloVersion ?? 1, name: 'Eve' })
+  room.post('guest', { type: 'hello', version: options.helloVersion ?? PROTOCOL_VERSION, name: 'Eve' })
   await room.settle()
   const eve = {
     commit(round: number, bid: number, nonce = NONCE) {
@@ -257,6 +315,7 @@ async function hostAgainstScript(options: { helloVersion?: number } = {}) {
     },
     async start() {
       host.ready()
+      room.post('guest', { type: 'ready', rules: host.shared.rulesSeq })
       await room.settle()
       room.post('guest', { type: 'seed', half: HALF })
       await room.settle()
@@ -442,7 +501,7 @@ describe('a friend match that breaks the protocol', () => {
   it('names a repeated hello', async () => {
     const { room, host } = await hostAgainstScript()
     const before = host.shared
-    room.post('guest', { type: 'hello', version: 1, name: 'Eve' })
+    room.post('guest', { type: 'hello', version: PROTOCOL_VERSION, name: 'Eve' })
     await expectFault(room, host, 'repeated', 'guest', before)
   })
 
@@ -457,11 +516,11 @@ describe('a friend match that breaks the protocol', () => {
   })
 
   it('names a protocol version mismatch', async () => {
-    const { room, host } = await hostAgainstScript({ helloVersion: 2 })
+    const { room, host } = await hostAgainstScript({ helloVersion: PROTOCOL_VERSION + 1 })
     await room.settle()
     expect(host.view.phase).toBe('fault')
     expect(host.view.fault).toMatchObject({ code: 'version', seat: null })
-    expect(host.view.fault?.detail).toContain('version 2')
+    expect(host.view.fault?.detail).toContain(`version ${PROTOCOL_VERSION + 1}`)
     // The host sends nothing at all to a client it can't understand, not even its hello.
     host.ready()
     await room.settle()
@@ -486,6 +545,11 @@ describe('a friend match that breaks the protocol', () => {
 
     setup = await hostAgainstScript()
     before = setup.host.shared
+    setup.room.post('guest', { type: 'ready', rules: 9 }) // no such rules
+    await expectFault(setup.room, setup.host, 'out-of-turn', 'guest', before)
+
+    setup = await hostAgainstScript()
+    before = setup.host.shared
     setup.eve.commit(1, 5) // still in the lobby
     await expectFault(setup.room, setup.host, 'out-of-turn', 'guest', before)
 
@@ -504,10 +568,11 @@ describe('a friend match that breaks the protocol', () => {
   it('catches a host who cheats the guest the same way', async () => {
     const room = new MemoryRoom()
     const guest = friend(room, 'guest', 9)
-    room.post('host', { type: 'hello', version: 1, name: 'Mal' })
+    room.post('host', { type: 'hello', version: PROTOCOL_VERSION, name: 'Mal' })
     await room.settle()
-    room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
     guest.ready()
+    room.post('host', { type: 'ready', rules: 0 })
+    room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
     await room.settle()
     room.post('host', { type: 'seed', half: HALF })
     await room.settle()
@@ -523,30 +588,36 @@ describe('a friend match that breaks the protocol', () => {
   it('names a seed half that does not match its commit, or comes too early', async () => {
     let room = new MemoryRoom()
     let guest = friend(room, 'guest', 9)
-    room.post('host', { type: 'hello', version: 1, name: 'Mal' })
+    room.post('host', { type: 'hello', version: PROTOCOL_VERSION, name: 'Mal' })
     await room.settle()
-    room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
     guest.ready()
+    room.post('host', { type: 'ready', rules: 0 })
+    room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
     await room.settle()
-    let before = guest.shared
+    const before = guest.shared
     room.post('host', { type: 'seed', half: NONCE }) // a different half, picked after seeing the guest's
     await expectFault(room, guest, 'bad-seed', 'host', before)
     expect(guest.view.match).toBeNull()
 
     room = new MemoryRoom()
     guest = friend(room, 'guest', 9)
-    room.post('host', { type: 'hello', version: 1, name: 'Mal' })
+    room.post('host', { type: 'hello', version: PROTOCOL_VERSION, name: 'Mal' })
     await room.settle()
+    room.post('guest', { type: 'ready', rules: 0 })
+    room.post('host', { type: 'ready', rules: 0 })
     room.post('host', { type: 'seed-commit', hash: seedCommitHash(GAME0, HALF) })
     room.post('host', { type: 'seed', half: HALF }) // before the guest's half
-    before = replay(ROOM, room.log.slice(0, -1))
-    await expectFault(room, guest, 'out-of-turn', 'host', before)
+    const early = replay(ROOM, room.log)
+    expect(early.fault).toMatchObject({ code: 'out-of-turn', seat: 'host', seq: room.log.length })
+    await room.settle() // the guest, being ready, sends its half all the same
+    expect(guest.shared).toEqual(early)
+    expect(guest.view.match).toBeNull()
   })
 
   it('names a gap in the log', () => {
     const state = replay(ROOM, [
-      { seq: 1, from: 'host', body: { type: 'hello', version: 1, name: 'Ana' } },
-      { seq: 3, from: 'guest', body: { type: 'hello', version: 1, name: 'Ben' } },
+      { seq: 1, from: 'host', body: { type: 'hello', version: PROTOCOL_VERSION, name: 'Ana' } },
+      { seq: 3, from: 'guest', body: { type: 'hello', version: PROTOCOL_VERSION, name: 'Ben' } },
     ])
     expect(state.fault).toMatchObject({ code: 'gap', seat: null, seq: 3 })
     expect(replay(ROOM, [{ seq: 1, from: 'nobody' as Seat, body: { type: 'resign' } }]).fault).toMatchObject({ code: 'gap' })
@@ -636,8 +707,6 @@ describe('replaying a friend match', () => {
 })
 
 describe('finishing a decided match', () => {
-  const SPRINT: MatchRules = { deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' }
-
   /** The host bids one above the guest's lowest card until the result is decided. */
   async function decide(room: MemoryRoom, host: FriendSession, guest: FriendSession) {
     for (;;) {
@@ -736,6 +805,7 @@ async function playOverTabs(connect: (seat: Seat, since?: number) => RoomTranspo
   expect(host.view.rival?.name).toBe('Ben')
   expect(guest.view.rival?.name).toBe('Ana')
   host.setRules({ deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' })
+  await wait()
   host.ready()
   guest.ready()
   await wait()

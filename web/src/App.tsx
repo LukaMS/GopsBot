@@ -11,9 +11,12 @@ import { useMatchReview } from './components/useMatchReview'
 import { useReveal } from './components/useReveal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { DailyCard, DailyShare } from './components/DailyDeal'
+import { FriendInvite } from './components/FriendInvite'
 import { FriendMatch } from './components/FriendMatch'
+import { FriendSection } from './components/FriendSection'
 import { GameTable } from './components/GameTable'
 import { usePrefersReducedMotion } from './components/motion'
+import { RulePickers } from './components/RulePickers'
 import { SettingsDialog } from './components/SettingsDialog'
 import { Tutorial } from './components/Tutorial'
 import { WatchMode } from './components/WatchMode'
@@ -30,7 +33,7 @@ import { HabitsCard } from './components/HabitsCard'
 import { achievementStatus, type AchievementStatus } from './game/achievements'
 import { estimateRating } from './game/rating'
 import { recordStats } from './game/stats'
-import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, STANDARD_ORDER, STANDARD_TIES, startMatch, totalPoints, type DeckSize, type Difficulty, type MatchState, type PrizeOrder, type Rank, type TieRule } from './game/engine'
+import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, STANDARD_ORDER, STANDARD_TIES, startMatch, type DeckSize, type Difficulty, type MatchState, type PrizeOrder, type Rank, type TieRule } from './game/engine'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
 import {
   achievementsEarnedSince,
@@ -60,10 +63,12 @@ import { DAILY_TIER, dailyKey, dailyLabel, dailyResultOf, dailySeed, dailyStats,
 import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
 import { playerPosition, rivalRounds, suggestedBids } from './game/review'
 import type { SearchPosition } from './bot/search'
-import { parseFriendLink, takeLocalSeat } from './net/localRoom'
-import { parseRoomLink, takeOnlineSeat } from './net/onlineRoom'
+import { parseFriendLink, takeLocalSeat, type FriendLink, type TakeSeat } from './net/localRoom'
+import { parseRoomLink, relayUrl, roomUrl, takeOnlineSeat } from './net/onlineRoom'
+import { cleanName, type MatchRules } from './net/protocol'
+import type { Open } from './net/relayTransport'
 
-type Screen = 'home' | 'game' | 'results' | 'watch' | 'friend'
+type Screen = 'home' | 'game' | 'results' | 'watch' | 'invite' | 'friend'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
 /**
  * Which deal to play: a challenge or a rematch. Without a seed, the match is dealt at random. A deal
@@ -79,25 +84,6 @@ type Deal = {
   readonly tieRule?: TieRule
   readonly prizeOrder?: PrizeOrder
 }
-
-/** The game lengths on offer (plan 6.7): the full game and two quick ones, each with its own tiers. */
-const GAME_LENGTHS: readonly { readonly deckSize: DeckSize; readonly name: string }[] = [
-  { deckSize: 13, name: 'Full game' },
-  { deckSize: 9, name: 'Quick' },
-  { deckSize: 7, name: 'Sprint' },
-]
-
-/** The tie rules on offer (plan 6.7). Under "ties discard" each length has its own Expert. */
-const TIE_CHOICES: readonly { readonly tieRule: TieRule; readonly name: string; readonly detail: string }[] = [
-  { tieRule: 'carry', name: 'Ties carry', detail: 'A tied prize joins the next' },
-  { tieRule: 'discard', name: 'Ties discard', detail: 'A tied prize is lost' },
-]
-
-/** Whether the prize order is face up (plan 6.7, open hand). Open-hand games have their own Experts. */
-const ORDER_CHOICES: readonly { readonly prizeOrder: PrizeOrder; readonly name: string; readonly detail: string }[] = [
-  { prizeOrder: 'hidden', name: 'Hidden order', detail: 'Turned up one by one' },
-  { prizeOrder: 'open', name: 'Open hand', detail: 'All face up from the start' },
-]
 
 const ROUND_WORDS: Readonly<Record<DeckSize, string>> = { 13: 'thirteen', 9: 'nine', 7: 'seven' }
 
@@ -154,10 +140,14 @@ function difficultyLabel(difficulty: Difficulty): string {
 
 export function App() {
   const initialData = useMemo(() => loadPlayerData(), [])
-  /** `?friend=local` opens a table shared with a second tab of this browser (plan 7.2), and `?room=CODE` an online one (P7.3). */
-  const [friendLink] = useState(() => parseFriendLink(window.location.search) ?? parseRoomLink(window.location.search))
-  const [takeSeat] = useState(() => (friendLink?.room ? takeOnlineSeat(friendLink.room) : takeLocalSeat))
-  const [screen, setScreen] = useState<Screen>(friendLink ? 'friend' : 'home')
+  /** The table shared with a friend: one opened from the home screen or an invitation, or with a second tab (`?friend=local`, plan 7.2). */
+  const [friendTable, setFriendTable] = useState<{ readonly link: FriendLink; readonly takeSeat: TakeSeat } | null>(() => {
+    const link = parseFriendLink(window.location.search)
+    return link && { link, takeSeat: takeLocalSeat }
+  })
+  /** The code in a `?room=CODE` link (plan P7.4), which is an invitation until the player accepts it. */
+  const [invitation] = useState(() => (friendTable ? null : parseRoomLink(window.location.search)))
+  const [screen, setScreen] = useState<Screen>(friendTable ? 'friend' : invitation ? 'invite' : 'home')
   /** A challenge link (`?seed=…&tier=…`) is offered on the home screen until it is played or dismissed. */
   const [challenge, setChallenge] = useState<Challenge | null>(() => parseChallenge(window.location.search))
   const [difficulty, setDifficulty] = useState<Difficulty>(challenge?.tier ?? initialData.preferredDifficulty)
@@ -204,8 +194,8 @@ export function App() {
   const botRef = useRef<BotClient>(new BotClient())
   /** Bumped whenever a match starts or is abandoned, so stale reveal timers do nothing. */
   const matchTokenRef = useRef(0)
-  /** Set when the player asks to change difficulty from the results, so the home screen opens on the picker. */
-  const scrollToPickerRef = useRef(false)
+  /** The section the home screen opens on: the picker after "Change difficulty", or the friend section after a room. */
+  const scrollTargetRef = useRef<'rival' | 'friend' | null>(null)
   const revealing = reveal !== null
   /** What Echo had learned when the current match began; the coach replays Echo's bids from it (plan 6.14). */
   const lessonRef = useRef<PlayerBid[]>([])
@@ -288,9 +278,10 @@ export function App() {
   }, [screen, difficulty, deckSize, tieRule, prizeOrder])
 
   useEffect(() => {
-    if (screen !== 'home' || !scrollToPickerRef.current) return
-    scrollToPickerRef.current = false
-    document.getElementById('rival')?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+    if (screen !== 'home' || !scrollTargetRef.current) return
+    const target = document.getElementById(scrollTargetRef.current)
+    scrollTargetRef.current = null
+    target?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
   }, [screen, reducedMotion])
 
   // Every change to a live match is saved, so a refresh or a trip home never loses it.
@@ -360,6 +351,12 @@ export function App() {
     setPlayerData(savePrizeOrderPreference(next))
     if (next !== STANDARD_ORDER && difficulty === 'adaptive') selectDifficulty('expert')
     setError(null)
+  }
+
+  function selectRules(picked: Partial<MatchRules>) {
+    if (picked.deckSize) selectDeckSize(picked.deckSize)
+    if (picked.tieRule) selectTieRule(picked.tieRule)
+    if (picked.prizeOrder) selectPrizeOrder(picked.prizeOrder)
   }
 
   /**
@@ -546,14 +543,26 @@ export function App() {
     rulesSeen()
   }
 
-  /** Leave the friend's table for the home screen, and take `?friend=` or `?room=` out of the address bar. */
+  /** Go to an online room (plan P7.4). A host's lobby starts with the rules picked on the home screen. */
+  function openRoom(room: string, open: Open, typedName: string) {
+    const name = cleanName(typedName)
+    if (name !== (settings.playerName ?? '')) updateSettings({ playerName: name || undefined })
+    window.history.replaceState(null, '', roomUrl(window.location.href, room))
+    window.scrollTo(0, 0)
+    setFriendTable({ link: { name: name || null, rules: { deckSize, tieRule, prizeOrder }, room }, takeSeat: takeOnlineSeat(room, open) })
+    setScreen('friend')
+  }
+
+  /** Leave the friend's table (or turn down the invitation) for the home screen, and take `?friend=` or `?room=` out of the address bar. */
   function leaveFriend() {
     window.history.replaceState(null, '', window.location.pathname)
+    scrollTargetRef.current = friendTable?.link.room ? 'friend' : null
+    setFriendTable(null)
     setScreen('home')
   }
 
   function returnHome(toPicker = false) {
-    scrollToPickerRef.current = toPicker
+    scrollTargetRef.current = toPicker ? 'rival' : null
     abandonReveal()
     setThinking(false)
     setScreen('home')
@@ -578,9 +587,13 @@ export function App() {
     )
   }
 
-  if (screen === 'friend' && friendLink) {
+  if (screen === 'invite' && invitation) {
+    return <FriendInvite room={invitation} playerName={settings.playerName ?? ''} onJoin={(name) => openRoom(invitation, 'join', name)} onDismiss={leaveFriend} />
+  }
+
+  if (screen === 'friend' && friendTable) {
     return withLabels(
-      <FriendMatch link={friendLink} takeSeat={takeSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} />,
+      <FriendMatch link={friendTable.link} takeSeat={friendTable.takeSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} />,
     )
   }
 
@@ -702,6 +715,7 @@ export function App() {
         <div>
           <button type="button" onClick={() => setShowTutorial(true)}>How to play</button>
           <button type="button" onClick={() => setShowSettings(true)}>Settings</button>
+          {relayUrl() && <a href="#friend">Play a friend</a>}
           <a href="#statistics">Your record</a>
         </div>
       </nav>
@@ -816,54 +830,7 @@ export function App() {
             <span className="selection-check">✓</span>
           </button>
         </div>
-        <div className="length-picker" role="group" aria-labelledby="length-title">
-          <span id="length-title" className="length-title">Game length</span>
-          <div className="length-options">
-            {GAME_LENGTHS.map((item) => (
-              <button
-                key={item.deckSize}
-                className={`length-option ${deckSize === item.deckSize ? 'selected' : ''}`}
-                type="button"
-                aria-pressed={deckSize === item.deckSize}
-                onClick={() => selectDeckSize(item.deckSize)}
-              >
-                <strong>{item.name}</strong> <span>{item.deckSize} cards<span className="length-points"> · {totalPoints(item.deckSize)} points</span></span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="length-picker tie-picker" role="group" aria-labelledby="ties-title">
-          <span id="ties-title" className="length-title">Ties</span>
-          <div className="length-options">
-            {TIE_CHOICES.map((item) => (
-              <button
-                key={item.tieRule}
-                className={`length-option ${tieRule === item.tieRule ? 'selected' : ''}`}
-                type="button"
-                aria-pressed={tieRule === item.tieRule}
-                onClick={() => selectTieRule(item.tieRule)}
-              >
-                <strong>{item.name}</strong> <span>{item.detail}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="length-picker tie-picker" role="group" aria-labelledby="order-title">
-          <span id="order-title" className="length-title">Prizes</span>
-          <div className="length-options">
-            {ORDER_CHOICES.map((item) => (
-              <button
-                key={item.prizeOrder}
-                className={`length-option ${prizeOrder === item.prizeOrder ? 'selected' : ''}`}
-                type="button"
-                aria-pressed={prizeOrder === item.prizeOrder}
-                onClick={() => selectPrizeOrder(item.prizeOrder)}
-              >
-                <strong>{item.name}</strong> <span>{item.detail}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <RulePickers rules={{ deckSize, tieRule, prizeOrder }} onChange={selectRules} />
         <div className="start-row">
           <div><span className="privacy-dot" /> Runs privately in your browser</div>
           <button className="start-button" type="button" onClick={() => requestNewGame()} disabled={loadState === 'loading'}>
@@ -872,6 +839,9 @@ export function App() {
         </div>
         {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={() => requestNewGame()}>Retry</button></div>}
       </section>
+
+      {/* Without a relay there is nobody to play against, so nothing is offered; a room's link still says why. */}
+      {relayUrl() && <FriendSection playerName={settings.playerName ?? ''} onOpen={openRoom} />}
 
       <WatchPicker left={watchSeats.left} right={watchSeats.right} onChange={(left, right) => setWatchSeats({ left, right })} onWatch={() => { setWatchRun((count) => count + 1); setScreen('watch') }} />
 

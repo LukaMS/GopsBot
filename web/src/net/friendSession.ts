@@ -7,6 +7,7 @@ import {
   matchId,
   newSecret,
   otherSeat,
+  parseMessage,
   seedCommitHash,
   type LogEntry,
   type MatchRules,
@@ -14,7 +15,7 @@ import {
   type RandomBytes,
   type Seat,
 } from './protocol'
-import { NO_SECRETS, initialSession, sealedBid, step, viewSession, type LocalView, type Secrets, type SessionState } from './session'
+import { NO_SECRETS, initialSession, isAgreed, sealedBid, step, viewSession, type LocalView, type Secrets, type SessionState } from './session'
 import type { RoomTransport } from './transport'
 
 export interface FriendSessionOptions {
@@ -29,7 +30,7 @@ export interface FriendSessionOptions {
 
 /**
  * One player's side of a friend match (plan 7.1). It reduces the room's log with `step`, and does
- * the protocol's chores itself: the hello, the seed exchange once the player is ready, and the
+ * the protocol's chores itself: the hello, the seed exchange once both players are ready, and the
  * reveal once both bids are sealed. The player's own moves are `ready`, `bid`, `finish`, `resign`
  * and `rematch`. It acts only after the transport's backlog has arrived, so a reconnect never resends.
  *
@@ -47,7 +48,11 @@ export class FriendSession {
   private readonly name: string
   private readonly sent = new Set<string>()
   private readonly listeners = new Set<(view: LocalView) => void>()
-  private readyFor: number | null = null
+  /** The player's wish to start: for which match and, for a guest, under which rules. */
+  private readyFor: { readonly game: number; readonly rulesSeq: number | null } | null = null
+  /** How many changes of the rules this host has sent that aren't in the log yet, and the last of them. */
+  private rulesOnTheWay = 0
+  private lastRules: MatchRules | null = null
   private rematchFor: number | null = null
   private finishingGame: number | null = null
   private synced = false
@@ -99,16 +104,30 @@ export class FriendSession {
     return () => this.listeners.delete(listener)
   }
 
-  /** The host's rules for the next match; only in the lobby before the deal is sealed. */
-  setRules(rules: MatchRules): void {
-    if (this.seat !== 'host') throw new Error('Only the host sets the rules.')
-    if (this.state.status !== 'lobby' || this.state.seedCommit) throw new Error('The rules are fixed once the deal is sealed.')
-    this.send({ type: 'rules', ...rules })
+  /** Whether the room's rules were ever chosen; if not, they are still the standard ones. */
+  get rulesChosen(): boolean {
+    return this.state.rulesSeq > 0
   }
 
-  /** The player is ready to start the next match; the seed exchange runs once both are. */
+  /** The rules as this player should see them: a host's own change counts at once. */
+  get rules(): MatchRules {
+    return this.rulesOnTheWay > 0 && this.lastRules ? this.lastRules : this.state.rules
+  }
+
+  /** The host's rules for the next match; only in the lobby until both are ready. Both must then press ready again. */
+  setRules(rules: MatchRules): void {
+    if (this.seat !== 'host') throw new Error('Only the host sets the rules.')
+    if (this.state.status !== 'lobby' || isAgreed(this.state)) throw new Error('The rules are fixed once both players are ready.')
+    this.readyFor = null
+    this.rulesOnTheWay += 1
+    this.lastRules = rules
+    this.send({ type: 'rules', ...rules })
+    this.emit()
+  }
+
+  /** The player agrees to start the next match under the rules as they are now; the seed exchange runs once both have. */
   ready(): void {
-    this.readyFor = this.state.game
+    this.readyFor = { game: this.state.game, rulesSeq: this.seat === 'host' ? null : this.state.rulesSeq }
     this.act()
   }
 
@@ -166,6 +185,7 @@ export class FriendSession {
     if (this.closed || entry.seq <= this.state.seq) return
     this.log.push(entry)
     this.state = step(this.state, entry)
+    if (this.rulesOnTheWay > 0 && entry.from === this.seat && parseMessage(entry.body)?.type === 'rules') this.rulesOnTheWay -= 1
     this.act()
     this.emit()
   }
@@ -198,13 +218,19 @@ export class FriendSession {
 
     if (state.status === 'lobby' && state.players.host && state.players.guest) {
       const id = matchId(this.room, game)
-      if (this.readyFor === game && state.committer === me && !state.seedCommit && !this.sent.has(`seed-commit:${game}`)) {
+      const wish = this.readyFor
+      // The host's own change of rules must be in the log first, or this would agree to the old ones.
+      if (wish?.game === game && !state.ready[me] && (wish.rulesSeq === null ? this.rulesOnTheWay === 0 : wish.rulesSeq === state.rulesSeq)) {
+        this.sendOnce(`ready:${game}:${state.rulesSeq}`, () => ({ type: 'ready', rules: state.rulesSeq }))
+      }
+      const agreed = isAgreed(state)
+      if (agreed && state.committer === me && !state.seedCommit && !this.sent.has(`seed-commit:${game}`)) {
         const half = newSecret(this.random)
         this.secretsNow = { ...this.secretsNow, seed: { game, half } }
         this.emit()
         this.sendOnce(`seed-commit:${game}`, () => ({ type: 'seed-commit', hash: seedCommitHash(id, half) }))
       }
-      if (this.readyFor === game && state.committer !== me && state.seedCommit && !state.seedHalves[me]) {
+      if (agreed && state.committer !== me && state.seedCommit && !state.seedHalves[me]) {
         this.sendOnce(`seed:${game}`, () => ({ type: 'seed', half: newSecret(this.random) }))
       }
       const own = this.secretsNow.seed

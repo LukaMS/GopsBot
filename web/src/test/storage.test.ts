@@ -36,6 +36,18 @@ describe('local player data', () => {
     expect(loadPlayerData().coachSeen).toBe(true)
   })
 
+  it('keeps a name for friends only if it is one they could be shown', () => {
+    expect(loadPlayerData().settings.playerName).toBeUndefined()
+    saveSettings({ playerName: 'Ana' })
+    expect(loadPlayerData().settings.playerName).toBe('Ana')
+    saveSettings({ playerName: undefined })
+    expect('playerName' in loadPlayerData().settings).toBe(false)
+    for (const playerName of [7, '  ', 'a name that is far too long', 'evil\u202Eeman']) {
+      localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, settings: { playerName }, matches: [] }))
+      expect('playerName' in loadPlayerData().settings).toBe(false)
+    }
+  })
+
   it('fills in missing settings and rejects unknown values', () => {
     localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, settings: { tapToPlay: false, revealSpeed: 'warp', cardLabels: 'numbers' }, matches: [] }))
     expect(loadPlayerData().settings).toEqual({ tapToPlay: false, revealSpeed: 'normal', cardLabels: 'numbers', countingAids: true, soundEffects: false })

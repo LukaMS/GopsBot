@@ -42,7 +42,7 @@ The browser tests also need the relay's packages once: `npm ci --prefix relay`.
 
 ## Online play and the relay
 
-Two people can play each other from two browsers at `?room=CODE` (any 4–12 letters and digits). Their messages go through the relay in `relay/`, which numbers them, keeps them for a day and passes them on. It holds no game rules; the browsers check each other's moves. Without a relay address the site says online play isn't set up, and everything else works.
+Two people can play each other from two browsers: "Play a friend" on the home screen makes a room and its link, `?room=CODE`. Their messages go through the relay in `relay/`, which numbers them, keeps them for a day and passes them on. It holds no game rules; the browsers check each other's moves. Without a relay address the home screen doesn't offer it, a room's link says online play isn't set up, and everything else works.
 
 ```powershell
 npm ci --prefix relay
@@ -60,7 +60,7 @@ It fits Cloudflare's free plan (checked in December 2026): 100,000 requests a da
 3. Run `npm run deploy`. The first time it asks you to pick a `workers.dev` name. It prints the relay's address, like `https://gops-relay.<your-name>.workers.dev`; opening it should say "The GOPS relay is running."
 4. On GitHub, under Settings → Secrets and variables → Actions → Variables, add the repository variable `VITE_RELAY_URL` with that address.
 5. Redeploy the site: re-run the latest "Quality and GitHub Pages" run on `main`, or push anything.
-6. Open `https://lukams.github.io/GopsBot/?room=TEST22` on two devices and play a match.
+6. Open `https://lukams.github.io/GopsBot/`, create a room under "Play a friend", open its link on a second device and play a match.
 
 Deploy again only when `relay/` changes. If the site ever moves to another address, change `ALLOWED_ORIGINS` in `relay/wrangler.jsonc` first.
 

@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, bidCommitHash, dealSeed, isValidName, newSecret, parseMessage, seedCommitHash } from '../net/protocol'
+import { PROTOCOL_VERSION, bidCommitHash, cleanName, dealSeed, isValidName, newSecret, parseMessage, seedCommitHash } from '../net/protocol'
 import { sha256, sha256Hex, toHex } from '../net/sha256'
 
 async function subtleHex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -30,8 +30,9 @@ describe('protocol messages', () => {
   it('parses every message type and drops unknown fields', () => {
     const hash = 'a'.repeat(64)
     const secret = 'b'.repeat(32)
-    expect(parseMessage({ type: 'hello', version: PROTOCOL_VERSION, name: 'Ana', extra: 1 })).toEqual({ type: 'hello', version: 1, name: 'Ana' })
+    expect(parseMessage({ type: 'hello', version: PROTOCOL_VERSION, name: 'Ana', extra: 1 })).toEqual({ type: 'hello', version: PROTOCOL_VERSION, name: 'Ana' })
     expect(parseMessage({ type: 'rules', deckSize: 9, tieRule: 'discard', prizeOrder: 'open' })).toEqual({ type: 'rules', deckSize: 9, tieRule: 'discard', prizeOrder: 'open' })
+    expect(parseMessage({ type: 'ready', rules: 3, extra: 1 })).toEqual({ type: 'ready', rules: 3 })
     expect(parseMessage({ type: 'seed-commit', hash })).toEqual({ type: 'seed-commit', hash })
     expect(parseMessage({ type: 'seed', half: secret })).toEqual({ type: 'seed', half: secret })
     expect(parseMessage({ type: 'commit', round: 3, hash })).toEqual({ type: 'commit', round: 3, hash })
@@ -59,6 +60,8 @@ describe('protocol messages', () => {
       { type: 'hello', version: 1 },
       { type: 'rules', deckSize: 8, tieRule: 'carry', prizeOrder: 'hidden' },
       { type: 'rules', deckSize: 13, tieRule: 'split', prizeOrder: 'hidden' },
+      { type: 'ready' },
+      { type: 'ready', rules: -1 },
       { type: 'seed-commit', hash: hash.toUpperCase() },
       { type: 'seed', half: secret.slice(1) },
       { type: 'commit', round: 0, hash },
@@ -110,5 +113,15 @@ describe('protocol messages', () => {
     const secrets = new Set(Array.from({ length: 50 }, () => newSecret()))
     expect(secrets.size).toBe(50)
     for (const secret of secrets) expect(secret).toMatch(/^[0-9a-f]{32}$/)
+  })
+})
+
+describe('a typed name', () => {
+  it('is trimmed, stripped of invisible characters and cut to length', () => {
+    expect(cleanName('  Ana ')).toBe('Ana')
+    expect(cleanName('a\u202Eb\tc')).toBe('abc')
+    expect(cleanName('fifteen letters and more')).toBe('fifteen letters')
+    expect(cleanName('   ')).toBe('')
+    for (const typed of ['🂡'.repeat(20), 'x'.repeat(40), 'a\u0000b']) expect(isValidName(cleanName(typed))).toBe(true)
   })
 })

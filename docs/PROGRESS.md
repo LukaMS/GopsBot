@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-22)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** P7.4 (lobby, invite links and rematch), then P7.5–P7.7. P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- **Next:** P7.5 (drop-outs, reloads and resume), then P7.6 and P7.7. P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
 - **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,28 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P7.4 Lobby, invite links and rematch (2026-12-22)
+
+- **What it is:** "Play a friend" on the home screen makes a room with a 6-character code, or joins one by its code. The host sends the link, picks the rules while the guest watches them change, and the match starts when both have pressed Ready. Afterwards both can ask for a rematch.
+- **Not on the live site yet:** the section (and its link in the top bar) shows only in a build with `VITE_RELAY_URL`, so it appears with P7.8. Until then a `?room=` link says online play isn't set up.
+- **Trying it by hand:** `npm run dev --prefix relay`, then the web app with `VITE_RELAY_URL=http://127.0.0.1:8788`. `?friend=local` still opens a table between two tabs, with the same lobby.
+- **The screens:** `FriendSection` (home), `FriendInvite` (what a link opens; it takes no seat until "Join the room"), `FriendLobby`, and the result card in `FriendMatch`. The home screen's pickers moved to `RulePickers.tsx`, and the copy button to `CopyLink.tsx`, which offers the device's share sheet where there is one.
+- **Protocol version 2, a new `ready` message:**
+  - In version 1 a player's "Ready" was never sent, so the other couldn't see it, and a guest could be dealt rules changed after they agreed.
+  - `ready` names the log entry of the rules it agrees to (`rulesSeq`). A change of the rules takes back both; a "ready" that crossed a change on the wire doesn't count; a change that crossed the second "ready" is ignored. The deal needs both.
+  - The relay didn't change, so this needs no new deploy.
+- **Rematch:** both asking is a yes to the same rules, so `FriendMatch` sends "ready" by itself and the cards are dealt at once. The protocol would allow new rules between matches; the screen doesn't offer it.
+- **Codes:** `isRoomCode` now takes only 6 characters of the 32 without 0, O, 1 and I. The field also reads small letters, spaces, dashes and a pasted link. `create` and `join` are sent to the relay, so a wrong code says there's no such room and makes none.
+- **Seats:** the seat's token stays in memory while the page is open, so leaving a room and typing its code again gives the same seat and the same rules.
+- **For P7.5:**
+  - A reload still loses the seat. A host who reloads in the lobby gets the invitation to their own room and would join it as the guest.
+  - "Ben isn't connected right now" comes from the relay's presence events. A player who arrives while the other is already away isn't told.
+- **For P7.6:** the result card is still minimal.
+- **The relay's limit of 500 messages** is unchanged (there is a separate task for it). When it is reached after a match, the result stays and the card says there is no rematch in this room.
+- **Tests:** 384 unit tests (21 new). `e2e/online.spec.ts` goes from creating a room to a rematch in two browsers, at both sizes, with two lost connections, a third visitor refused, and axe on every new screen; it also covers typed, mistyped and unknown codes. The P7.2 tests now press Ready first; nothing else in them changed but the "Leave" button's name.
+- **Screenshots checked** at 1366×860 and 390×844 with 16-character names. The lobby's first version put Ready below the fold on both; it is on the first screen now.
+- **Gotcha:** a column flexbox with `flex-wrap: wrap` made Chromium give the rule options 15 px of empty space. The pickers use `nowrap` in a column now, on the home screen's phone layout too.
 
 ### P7.3 Online rooms: the relay and its client (2026-12-22)
 

@@ -2,6 +2,8 @@ import type { ClientFrame, Open, ServerFrame } from '../../../relay/src/frames'
 import { newSecret, otherSeat, type LogEntry, type Seat } from './protocol'
 import { Listeners, OrderedInbox, type Presence, type RoomEnd, type RoomTransport } from './transport'
 
+export type { Open }
+
 /**
  * An online room (plan P7.3): the transport that talks to the relay in `relay/`. It reconnects by
  * itself, asks only for the entries it missed, and resends whatever the relay hasn't logged. The

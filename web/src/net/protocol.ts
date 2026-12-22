@@ -9,8 +9,9 @@ import { sha256Hex, toHex } from './sha256'
  *
  * Bump `PROTOCOL_VERSION` for any change a client of the previous version would misread. Both
  * players' `hello` must carry the same version or the session ends in a `version` fault.
+ * Version 2 (plan P7.4) added `ready`.
  */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 /** The room's creator is the host; the friend who joins is the guest. */
 export type Seat = 'host' | 'guest'
@@ -39,8 +40,10 @@ export const NAME_LIMIT = 16
 export type Message =
   /** First message from each seat. */
   | { readonly type: 'hello'; readonly version: number; readonly name: string }
-  /** Host only, in the lobby, until the deal's seed is committed. */
+  /** Host only, in the lobby, until both are ready. A change takes back whatever `ready` was given before it. */
   | ({ readonly type: 'rules' } & MatchRules)
+  /** This seat agrees to start under the rules set by log entry `rules` (0: the standard ones). The deal follows once both have. */
+  | { readonly type: 'ready'; readonly rules: number }
   /** The seed committer's SHA-256 of its half (`seedCommitHash`). */
   | { readonly type: 'seed-commit'; readonly hash: string }
   /** A seed half: the other seat's after the commit, then the committer's, which must match its commit. */
@@ -77,6 +80,12 @@ export function isSecret(value: unknown): value is string {
   return typeof value === 'string' && SECRET.test(value)
 }
 
+/** What a player typed, made into a name they can use: invisible characters and spaces around it go, and it is cut to length. */
+export function cleanName(typed: string): string {
+  const visible = [...typed].filter((char) => !CONTROL.test(char)).join('').trim()
+  return [...visible].slice(0, NAME_LIMIT).join('').trim()
+}
+
 export function isValidName(value: unknown): value is string {
   return typeof value === 'string' && [...value].length <= NAME_LIMIT && !CONTROL.test(value)
 }
@@ -100,6 +109,8 @@ export function parseMessage(body: unknown): Message | null {
       return isDeckSize(raw.deckSize) && isTieRule(raw.tieRule) && isPrizeOrder(raw.prizeOrder)
         ? { type: 'rules', deckSize: raw.deckSize, tieRule: raw.tieRule, prizeOrder: raw.prizeOrder }
         : null
+    case 'ready':
+      return Number.isInteger(raw.rules) && (raw.rules as number) >= 0 ? { type: 'ready', rules: raw.rules as number } : null
     case 'seed-commit':
       return isHash(raw.hash) ? { type: 'seed-commit', hash: raw.hash } : null
     case 'seed':

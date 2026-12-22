@@ -1,6 +1,7 @@
 import { justUnlocked, unlockAchievements, isAchievementUnlock, type AchievementInput, type AchievementStatus, type AchievementUnlock } from './achievements'
 import { dailyKey, isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
 import { applyBidPair, FULL_DECK, isDeckSize, isPrizeOrder, isTieRule, startMatch, STANDARD_ORDER, STANDARD_TIES, type CardLabelStyle, type DeckSize, type Difficulty, type MatchState, type MatchWinner, type PrizeOrder, type Rank, type TieRule } from './engine'
+import { isValidName } from '../net/protocol'
 
 const STORAGE_KEY = 'gops.player-data.v1'
 const MATCH_KEY = 'gops.match-in-progress.v1'
@@ -62,6 +63,8 @@ export interface Settings {
   readonly countingAids: boolean
   /** Quiet table sounds (deal, flip, win, carry). Off by default. */
   readonly soundEffects: boolean
+  /** The name a friend sees (plan P7.4). Absent until the player gives one. */
+  readonly playerName?: string
 }
 
 export interface PlayerData {
@@ -150,6 +153,7 @@ function parseSettings(value: unknown): Settings {
     cardLabels: raw.cardLabels === 'numbers' || raw.cardLabels === 'faces' ? raw.cardLabels : DEFAULT_SETTINGS.cardLabels,
     countingAids: typeof raw.countingAids === 'boolean' ? raw.countingAids : DEFAULT_SETTINGS.countingAids,
     soundEffects: typeof raw.soundEffects === 'boolean' ? raw.soundEffects : DEFAULT_SETTINGS.soundEffects,
+    ...(isValidName(raw.playerName) && raw.playerName.trim() !== '' ? { playerName: raw.playerName } : {}),
   }
 }
 

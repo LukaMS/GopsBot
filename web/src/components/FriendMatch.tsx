@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { applyBidPair, type MatchState, type Rank } from '../game/engine'
 import { discardedPoints } from '../game/table'
 import type { Settings } from '../game/storage'
@@ -7,13 +7,17 @@ import { SeatProblem, type FriendLink, type TakeSeat } from '../net/localRoom'
 import { endedProblem } from '../net/onlineRoom'
 import type { MatchRules, Seat } from '../net/protocol'
 import type { FaultCode, LocalView } from '../net/session'
+import type { RoomEnd } from '../net/transport'
 import { FriendCrest } from './Crest'
+import { FriendCard } from './FriendCard'
+import { FriendLobby } from './FriendLobby'
 import { GameTable } from './GameTable'
 import { useReveal } from './useReveal'
 
 /** What the session last reported. */
 interface Table {
   readonly view: LocalView
+  readonly rules: MatchRules
   readonly locked: Rank | null
   readonly finishing: boolean
 }
@@ -40,40 +44,24 @@ function faultText(code: FaultCode, online: boolean): string {
   return 'A move arrived that the rules don’t allow, so the match can’t go on.'
 }
 
-function lobbyText(seat: Seat | null, online: boolean): string {
-  if (!online) return seat === 'host' ? 'The match starts when the other seat is taken, in a second tab of this browser.' : 'Waiting for the other tab to deal.'
-  if (seat === null) return 'Connecting to the room.'
-  return seat === 'host' ? 'The match starts when your friend opens this address:' : 'Waiting for your friend to deal.'
-}
-
-/** The card shown when there is no table to show: before the deal, after the match, or when it can't go on. */
-function FriendCard({ eyebrow, title, children, action }: { readonly eyebrow: string; readonly title: string; readonly children: ReactNode; readonly action: ReactNode }) {
-  return (
-    <main className="results-page">
-      <div className="results-card">
-        <FriendCrest size={64} className="results-crest" />
-        <p className="eyebrow">{eyebrow}</p>
-        <h1 className="friend-title">{title}</h1>
-        {children}
-        <div className="results-actions">{action}</div>
-      </div>
-    </main>
-  )
-}
-
 /**
- * A match against a friend (plan 7.2). The session holds the truth and may run ahead of the screen:
- * `shown` follows it one round at a time, each through the same reveal as a bot's match. Nothing
- * here is saved, so the bot's saved match and record are never touched.
+ * A room with a friend: the lobby, the match and its rematches (plans 7.2 and P7.4). The session
+ * holds the truth and may run ahead of the screen: `shown` follows it one round at a time, each
+ * through the same reveal as a bot's match. Nothing here is saved, so the bot's saved match and
+ * record are never touched.
  */
 export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRulesClosed, onExit }: FriendMatchProps) {
   const { reveal, play, skip, cancel, sound } = useReveal(settings)
-  const [seat, setSeat] = useState<Seat | null>(null)
   const [session, setSession] = useState<FriendSession | null>(null)
   const [table, setTable] = useState<Table | null>(null)
   const [shown, setShown] = useState<MatchState | null>(null)
   /** The session has ended and its last round has been shown. */
   const [over, setOver] = useState(false)
+  /** Both asked for a rematch, and its deal is on the way. */
+  const [redealing, setRedealing] = useState(false)
+  const [away, setAway] = useState(false)
+  /** Why the room closed after the match, if it did; there can be no rematch then. */
+  const [roomEnd, setRoomEnd] = useState<RoomEnd | null>(null)
   const [problem, setProblem] = useState<SeatProblem | null>(null)
   const online = link.room !== undefined
 
@@ -89,10 +77,30 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     let release: (() => void) | null = null
     let onScreen: MatchState | null = null
     let following = false
+    /** Which of the room's matches the screen is on; `null` until the log so far has arrived. */
+    let game: number | null = null
 
     const show = (match: MatchState) => {
       onScreen = match
       setShown(match)
+      setRedealing(false)
+    }
+
+    /** Puts the session's news on the screen. */
+    function update(current: FriendSession) {
+      if (game === null) return
+      const { view } = current
+      setTable({ view, rules: current.rules, locked: current.lockedBid, finishing: current.finishing })
+      if (view.game > game) {
+        // Both pressed "Rematch", which is a yes to the same rules, so nobody is asked again.
+        game = view.game
+        onScreen = null
+        setShown(null)
+        setOver(false)
+        setRedealing(true)
+        current.ready()
+      }
+      void follow(current)
     }
 
     /** Brings the screen up to the session, one reveal per round; a finishing player skips the reveals. */
@@ -142,24 +150,25 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         const current = new FriendSession({ room: taken.room, seat: taken.seat, name: joinAs(taken.seat), transport: taken.transport })
         live = current
         void taken.transport.ended?.then((reason) => {
+          if (left) return
           // A match that is over keeps its result on the screen.
-          if (left || current.shared.status === 'finished' || current.shared.status === 'fault') return
+          if (current.shared.status === 'finished' || current.shared.status === 'fault') {
+            setRoomEnd(reason)
+            return
+          }
           cancelReveal()
           setProblem(endedProblem(reason))
         })
-        current.subscribe((view) => {
-          setTable({ view, locked: current.lockedBid, finishing: current.finishing })
-          void follow(current)
-        })
-        setSeat(taken.seat)
+        current.subscribe(() => update(current))
+        taken.transport.onPresence(({ online: connected }) => setAway(!connected))
         setSession(current)
-        if (taken.seat === 'host') {
-          // The host's hello goes out first; the rules must follow it and come before the deal.
-          await taken.transport.ready
-          if (left) return
-          current.setRules(hostRules())
-        }
-        current.ready()
+        // A player who comes back to a room gets its log first, and goes straight to where it is now.
+        await taken.transport.ready
+        if (left) return
+        game = current.view.game
+        // The host's hello has gone out, and the rules must follow it. A host who came back keeps the room's.
+        if (taken.seat === 'host' && !current.rulesChosen) current.setRules(hostRules())
+        update(current)
       } catch (caught) {
         if (!left) setProblem(caught instanceof SeatProblem ? caught : new SeatProblem('No seat for you.', caught instanceof Error ? caught.message : 'The table could not be opened.'))
       }
@@ -203,12 +212,21 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     )
   }
 
-  if (over && view?.outcome && view.match) {
+  if (over && session && view?.outcome && view.match) {
     const { result, by } = view.outcome
-    const { match } = view
+    const { match, rematch } = view
     const discarded = discardedPoints(match.history)
     return (
-      <FriendCard eyebrow={`Friend match · ${rulesLine(view.rules)}`} title={result === 'draw' ? 'An even table.' : result === 'win' ? 'You take it.' : `${friend} takes it.`} action={leaveButton}>
+      <FriendCard
+        eyebrow={`Friend match · ${rulesLine(view.rules)}`}
+        title={result === 'draw' ? 'An even table.' : result === 'win' ? 'You take it.' : `${friend} takes it.`}
+        action={(
+          <>
+            {!roomEnd && <button className="primary-button" type="button" disabled={rematch.me} onClick={() => session.rematch()}>Rematch <span aria-hidden="true">↻</span></button>}
+            <button className="secondary-button" type="button" onClick={onExit}>Leave</button>
+          </>
+        )}
+      >
         {by === 'resign' && <p className="results-copy">{result === 'win' ? friend : 'You'} resigned in round {match.round}.</p>}
         <div className="final-score">
           <div><span>You</span><strong>{match.humanScore}</strong></div>
@@ -217,28 +235,38 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         </div>
         {match.phase === 'complete' && match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
         {discarded > 0 && <p className="unclaimed-note">Ties discarded {discarded} {discarded === 1 ? 'point' : 'points'}.</p>}
+        <p className="rematch-status" role="status">
+          {roomEnd ? `No rematch in this room. ${endedProblem(roomEnd).message}`
+            : away ? `${friend} isn’t connected right now.`
+              : rematch.me ? `Waiting for ${friend} to accept the rematch.`
+                : rematch.rival ? `${friend} wants a rematch.`
+                  : 'A rematch keeps the same rules.'}
+        </p>
         <p className="results-rival">Friend matches don’t count in your record against the bots.</p>
       </FriendCard>
     )
   }
 
   if (!shown || !table || !session || !view) {
-    const waiting = seat === 'host'
+    const eyebrow = `Play a friend · ${online ? `Room ${link.room}` : 'Two tabs'}`
+    if (!table || !session || !view || redealing || (view.ready.me && view.ready.rival)) {
+      return (
+        <FriendCard eyebrow={eyebrow} title={view ? 'Dealing the cards…' : 'Taking a seat…'} action={<button className="secondary-button" type="button" onClick={onExit}>Leave</button>}>
+          <p className="results-copy" role="status">{view ? `${friend} is ready, and so are you.` : online ? 'Connecting to the room.' : 'Looking for the other tab.'}</p>
+        </FriendCard>
+      )
+    }
     return (
-      <FriendCard
-        eyebrow={`Play a friend · ${online ? `Room ${link.room}` : 'Two tabs'}`}
-        title={waiting ? 'One seat is free.' : 'Taking a seat…'}
-        action={(
-          <>
-            {waiting && !online && <a className="primary-button" href={`${window.location.pathname}?friend=local`} target="_blank" rel="noopener">Open the second tab <span aria-hidden="true">↗</span></a>}
-            <button className="secondary-button" type="button" onClick={onExit}>Leave</button>
-          </>
-        )}
-      >
-        <p className="results-copy" role="status">{lobbyText(seat, online)}</p>
-        {waiting && online && <p className="friend-address">{`${window.location.origin}${window.location.pathname}?room=${link.room}`}</p>}
-        {waiting && <p className="results-rival">{rulesLine(link.rules)}</p>}
-      </FriendCard>
+      <FriendLobby
+        view={view}
+        rules={table.rules}
+        room={link.room}
+        friend={friend}
+        away={away}
+        onRules={(rules) => session.setRules(rules)}
+        onReady={() => session.ready()}
+        onLeave={onExit}
+      />
     )
   }
 
@@ -252,6 +280,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
 
   return (
     <GameTable
+      key={view.game}
       match={shown}
       rival={{ name: friend, seat: friend, tag: 'Friend', pillClass: 'friend', clinched: `${friend} has clinched it`, crest: (size, className) => <FriendCrest size={size} className={className} /> }}
       reveal={reveal}

@@ -93,6 +93,10 @@ export interface SessionState {
   readonly seq: number
   readonly players: BySeat<PlayerInfo | null>
   readonly rules: MatchRules
+  /** The log entry that set the rules; 0 while they are the standard ones nobody chose. */
+  readonly rulesSeq: number
+  /** Who has agreed to start under these rules. Once both have, the rules are fixed and the deal goes ahead. */
+  readonly ready: BySeat<boolean>
   /** Which match of the room: 0, then one more for each rematch. */
   readonly game: number
   /** Commits to its seed half first: the host in even games, the guest in odd ones (rematches swap roles). */
@@ -113,7 +117,7 @@ export interface SessionState {
 }
 
 const NOBODY = { host: null, guest: null } as const
-const NO_REMATCH = { host: false, guest: false } as const
+const NEITHER = { host: false, guest: false } as const
 
 export function initialSession(room: string): SessionState {
   return {
@@ -122,6 +126,8 @@ export function initialSession(room: string): SessionState {
     seq: 0,
     players: NOBODY,
     rules: STANDARD_RULES,
+    rulesSeq: 0,
+    ready: NEITHER,
     game: 0,
     committer: 'host',
     seedCommit: null,
@@ -132,7 +138,7 @@ export function initialSession(room: string): SessionState {
     commits: NOBODY,
     reveals: NOBODY,
     outcome: null,
-    rematch: NO_REMATCH,
+    rematch: NEITHER,
     results: [],
     fault: null,
   }
@@ -176,7 +182,7 @@ export function step(state: SessionState, entry: LogEntry): SessionState {
     if (!isSeat(entry.from)) fail('gap', null, 'A log entry named no seat.')
     const message = parseMessage(entry.body)
     if (!message) fail('malformed', entry.from, 'A message this version does not understand.')
-    return { ...apply(state, entry.from, message), seq: entry.seq }
+    return { ...apply(state, entry.from, message, entry.seq), seq: entry.seq }
   } catch (error) {
     if (!(error instanceof ProtocolFault)) throw error
     return { ...state, status: 'fault', seq: entry.seq, fault: { code: error.code, seat: error.seat, seq: entry.seq, detail: error.detail } }
@@ -190,7 +196,12 @@ export function replay(room: string, log: Iterable<LogEntry>): SessionState {
   return state
 }
 
-function apply(state: SessionState, from: Seat, message: Message): SessionState {
+/** Both players have agreed to the rules, so the deal goes ahead. */
+export function isAgreed(state: SessionState): boolean {
+  return state.ready.host && state.ready.guest
+}
+
+function apply(state: SessionState, from: Seat, message: Message, seq: number): SessionState {
   if (message.type === 'hello') {
     if (state.players[from]) fail('repeated', from, 'A second hello.')
     if (message.version !== PROTOCOL_VERSION) {
@@ -205,14 +216,24 @@ function apply(state: SessionState, from: Seat, message: Message): SessionState 
   switch (message.type) {
     case 'rules':
       if (from !== 'host') fail('wrong-seat', from, 'Only the host sets the rules.')
-      if (state.status !== 'lobby' || state.seedCommit) fail('out-of-turn', from, 'The rules can change only in the lobby, before the deal is sealed.')
-      return { ...state, rules: { deckSize: message.deckSize, tieRule: message.tieRule, prizeOrder: message.prizeOrder } }
+      if (state.status !== 'lobby') fail('out-of-turn', from, 'The rules can change only in the lobby.')
+      // The change crossed the second "ready" on the wire: both had agreed to the old rules, so those stand.
+      if (isAgreed(state)) return state
+      return { ...state, rules: { deckSize: message.deckSize, tieRule: message.tieRule, prizeOrder: message.prizeOrder }, rulesSeq: seq, ready: NEITHER }
+
+    case 'ready':
+      if (state.status !== 'lobby') fail('out-of-turn', from, 'Ready outside the lobby.')
+      if (!state.players[otherSeat(from)]) fail('out-of-turn', from, 'Ready before both players arrived.')
+      if (message.rules > state.rulesSeq) fail('out-of-turn', from, 'Ready for rules that were never set.')
+      // It crossed a change of the rules on the wire, and nobody may be held to rules they haven't seen.
+      if (message.rules < state.rulesSeq) return state
+      return { ...state, ready: withSeat(state.ready, from, true) }
 
     case 'seed-commit':
       if (state.status !== 'lobby') fail('out-of-turn', from, 'A seed commit outside the lobby.')
       if (from !== state.committer) fail('wrong-seat', from, `The ${state.committer} commits to the seed in this match.`)
       if (state.seedCommit) fail('repeated', from, 'A second seed commit.')
-      if (!state.players[otherSeat(from)]) fail('out-of-turn', from, 'A seed commit before both players arrived.')
+      if (!isAgreed(state)) fail('out-of-turn', from, 'A seed commit before both players were ready.')
       return { ...state, seedCommit: message.hash }
 
     case 'seed':
@@ -240,6 +261,7 @@ function apply(state: SessionState, from: Seat, message: Message): SessionState 
       return {
         ...state,
         status: 'lobby',
+        ready: NEITHER,
         game: state.game + 1,
         committer: otherSeat(state.committer),
         seedCommit: null,
@@ -250,7 +272,7 @@ function apply(state: SessionState, from: Seat, message: Message): SessionState 
         commits: NOBODY,
         reveals: NOBODY,
         outcome: null,
-        rematch: NO_REMATCH,
+        rematch: NEITHER,
       }
   }
 }
@@ -333,6 +355,8 @@ export interface LocalView {
   readonly me: PlayerInfo | null
   readonly rival: PlayerInfo | null
   readonly rules: MatchRules
+  /** Who has agreed to start under these rules. */
+  readonly ready: { readonly me: boolean; readonly rival: boolean }
   readonly game: number
   /** The match with this player in the engine's `human` seat and the friend in the `bot` seat. */
   readonly match: MatchState | null
@@ -392,6 +416,7 @@ export function viewSession(state: SessionState, seat: Seat, secrets: Secrets = 
     me: state.players[seat],
     rival: state.players[rival],
     rules: state.rules,
+    ready: { me: state.ready[seat], rival: state.ready[rival] },
     game: state.game,
     match: matchFor(state, seat),
     myBid: state.reveals[seat] ?? sealed?.bid ?? null,

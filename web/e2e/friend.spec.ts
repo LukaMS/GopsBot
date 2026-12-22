@@ -42,6 +42,9 @@ async function twoTabs(context: BrowserContext, isMobile: boolean, rules = 'card
   const ana = await open(`name=Ana&${rules}`)
   await expect(ana.getByRole('heading', { name: 'One seat is free.' })).toBeVisible()
   const ben = await open('name=Ben')
+  await expect(ana.getByRole('heading', { name: 'Ben is here.' })).toBeVisible()
+  await expect(ben.getByRole('heading', { name: 'Ana is hosting.' })).toBeVisible()
+  for (const page of [ana, ben]) await page.getByRole('button', { name: 'Ready' }).click()
   for (const page of [ana, ben]) await expect(page.locator('section.table')).toBeVisible()
   return { ana, ben, errors }
 }
@@ -123,7 +126,7 @@ test('two tabs play a 7-card match to the same result', async ({ context, isMobi
   expect(models).toEqual([])
   const stored = () => ana.evaluate(([player, match]) => [localStorage.getItem(player), localStorage.getItem(match)], [PLAYER_KEY, MATCH_KEY])
   expect(await stored()).toEqual([PLAYER_DATA, SAVED_MATCH])
-  await ana.getByRole('button', { name: 'Back to home' }).click()
+  await ana.getByRole('button', { name: 'Leave' }).click()
   await expect(ana.getByRole('heading', { name: /Round 3 of 13/ })).toBeVisible()
   expect(new URL(ana.url()).search).toBe('')
   expect(await stored()).toEqual([PLAYER_DATA, SAVED_MATCH])
@@ -184,7 +187,7 @@ test('resigning asks first, a third tab finds no seat, and leaving frees one', a
   await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
   await expect(ana.getByText('Ben resigned in round 1.')).toBeVisible()
 
-  for (const page of [ana, ben]) await page.getByRole('button', { name: 'Back to home' }).click()
+  for (const page of [ana, ben]) await page.getByRole('button', { name: 'Leave' }).click()
   await third.reload()
   await expect(third.getByRole('heading', { name: 'One seat is free.' })).toBeVisible()
   expect(errors).toEqual([])

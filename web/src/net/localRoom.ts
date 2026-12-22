@@ -8,22 +8,21 @@ import { connectBroadcast, type RoomTransport } from './transport'
  */
 
 export interface FriendLink {
-  /** This tab's display name (`&name=`), or `null` for the seat's default. */
+  /** This player's display name, or `null` for the seat's default. */
   readonly name: string | null
-  /** The host tab's rules, from the same `cards`, `ties` and `order` a challenge link uses. */
+  /** The rules a host's lobby starts with. */
   readonly rules: MatchRules
-  /** The online room (`?room=`, plan P7.3); without one, the table is between two tabs. */
+  /** The online room (plan P7.3); without one, the table is between two tabs. */
   readonly room?: string
 }
 
-/** Reads `?friend=local`. A name or rule it can't use falls back to the default. */
+/**
+ * Reads `?friend=local`, with this tab's name (`&name=`) and the same `cards`, `ties` and `order` a
+ * challenge link uses. A name or rule it can't use falls back to the default.
+ */
 export function parseFriendLink(search: string): FriendLink | null {
   const params = new URLSearchParams(search)
-  return params.get('friend') === 'local' ? readPlayer(params) : null
-}
-
-/** The name and rules in a friend link. */
-export function readPlayer(params: URLSearchParams): Pick<FriendLink, 'name' | 'rules'> {
+  if (params.get('friend') !== 'local') return null
   const name = params.get('name')?.trim() ?? ''
   const deckSize = Number(params.get('cards'))
   const tieRule = params.get('ties')

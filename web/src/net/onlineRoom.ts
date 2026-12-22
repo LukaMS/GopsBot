@@ -1,25 +1,43 @@
-import { SeatProblem, readPlayer, type FriendLink, type TakeSeat } from './localRoom'
-import { newSecret } from './protocol'
-import { RoomRefused, connectRelay } from './relayTransport'
+import { SeatProblem, type TakeSeat } from './localRoom'
+import { cryptoRandom, newSecret, type RandomBytes } from './protocol'
+import { RoomRefused, connectRelay, type Open } from './relayTransport'
 import type { RoomEnd } from './transport'
 
 /**
  * A friend match between two browsers anywhere (`?room=CODE`, plan P7.3), over the relay at
- * `VITE_RELAY_URL`. The first to open a room is the host. The lobby that makes the codes is P7.4.
+ * `VITE_RELAY_URL`. The player who creates the room is the host; its code or link lets the guest in.
  */
 
-/** The same shape as in relay/src/index.ts. */
-const ROOM_CODE = /^[A-Z0-9]{4,12}$/
+/** What a code is made of: 32 letters and digits, without the pairs that look alike (0 and O, 1 and I). */
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const ROOM_CODE = /^[A-HJ-NP-Z2-9]{6}$/
 
 export function isRoomCode(value: string): boolean {
   return ROOM_CODE.test(value)
 }
 
+/** A code for a new room: one of a billion, so a clash with a room in use is no concern (and the relay would refuse it). */
+export function newRoomCode(random: RandomBytes = cryptoRandom): string {
+  return [...random(6)].map((byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('')
+}
+
+/** The code in what a player typed or pasted: in either case, with spaces or dashes, or a whole room link. `null` if there is none. */
+export function readRoomCode(typed: string): string | null {
+  const code = (/[?&]room=([^&#\s]+)/i.exec(typed)?.[1] ?? typed).replace(/[\s-]/g, '').toUpperCase()
+  return isRoomCode(code) ? code : null
+}
+
 /** Reads `?room=CODE`, in either case. The code isn't checked here, so that a mistyped one can be named. */
-export function parseRoomLink(search: string): (FriendLink & { readonly room: string }) | null {
-  const params = new URLSearchParams(search)
-  const room = params.get('room')?.trim().toUpperCase()
-  return room ? { room, ...readPlayer(params) } : null
+export function parseRoomLink(search: string): string | null {
+  return new URLSearchParams(search).get('room')?.trim().toUpperCase() || null
+}
+
+/** The link that invites a friend to a room, on whatever page the game is served from. */
+export function roomUrl(href: string, room: string): string {
+  const url = new URL(href)
+  url.hash = ''
+  url.search = `?room=${room}`
+  return url.toString()
 }
 
 /** The relay's WebSocket address from what the build was given (`https://…` or `wss://…`), or `null` if there's none it can use. */
@@ -49,14 +67,26 @@ export function endedProblem(reason: RoomEnd | 'unreachable'): SeatProblem {
   }
 }
 
-/** Takes a seat in an online room. Each call is a new visitor; keeping the token through a reload is plan P7.5. */
-export function takeOnlineSeat(room: string): TakeSeat {
+/** What stands in the way of a room before anyone is asked for a seat, or `null`. */
+export function roomProblem(room: string): SeatProblem | null {
+  if (!relayUrl()) return new SeatProblem('Online play isn’t set up.', 'This copy of the game has no relay to connect two players. Everything else works as usual.')
+  if (!isRoomCode(room)) return new SeatProblem('That isn’t a room code.', 'A code has 6 letters and digits, such as K7MW3P, and never 0, O, 1 or I. Check it with your friend.')
+  return null
+}
+
+/** The seats taken since the page was loaded, so that leaving a room and coming back gives the same one. Keeping them through a reload is plan P7.5. */
+const seatTokens = new Map<string, string>()
+
+/** Takes a seat in an online room: the host's in a new one, or a free one in a room that exists. */
+export function takeOnlineSeat(room: string, open: Open): TakeSeat {
   return async () => {
+    const problem = roomProblem(room)
     const url = relayUrl()
-    if (!url) throw new SeatProblem('Online play isn’t set up.', 'This copy of the game has no relay to connect two players. Everything else works as usual.')
-    if (!isRoomCode(room)) throw new SeatProblem('That isn’t a room code.', 'A code is made of letters and digits only, such as K7MW3P. Check it with your friend.')
+    if (problem || !url) throw problem
     try {
-      const transport = await connectRelay({ url, room, token: newSecret() })
+      const token = seatTokens.get(room) ?? newSecret()
+      const transport = await connectRelay({ url, room, token, open })
+      seatTokens.set(room, token)
       return { room, seat: transport.seat, transport, release: () => {} }
     } catch (caught) {
       throw caught instanceof RoomRefused ? endedProblem(caught.reason) : caught

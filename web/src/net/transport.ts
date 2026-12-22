@@ -131,6 +131,8 @@ class MemoryTransport implements RoomTransport {
   readonly presence = new Listeners<Presence>()
   private readonly inbox: OrderedInbox
   private closed = false
+  /** Entries that came before anyone listened, as the relay's client keeps them. */
+  private held: LogEntry[] | null = []
 
   constructor(
     private readonly room: MemoryRoom,
@@ -148,7 +150,9 @@ class MemoryTransport implements RoomTransport {
   }
 
   receive(entry: LogEntry): void {
-    if (!this.closed) this.inbox.push(entry)
+    if (this.closed) return
+    if (this.held) this.held.push(entry)
+    else this.inbox.push(entry)
   }
 
   send(body: unknown): void {
@@ -157,7 +161,11 @@ class MemoryTransport implements RoomTransport {
   }
 
   onMessage(handler: (entry: LogEntry) => void): () => void {
-    return this.inbox.subscribe(handler)
+    const unsubscribe = this.inbox.subscribe(handler)
+    const waiting = this.held ?? []
+    this.held = null
+    for (const entry of waiting) this.inbox.push(entry)
+    return unsubscribe
   }
 
   onPresence(handler: (presence: Presence) => void): () => void {

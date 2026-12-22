@@ -807,7 +807,7 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
 .quick-record strong { color: var(--ink); }
 .length-picker.tie-picker { margin-top: 14px; }
 @media (max-width: 620px) {
-  .length-picker { flex-direction: column; align-items: stretch; gap: 10px; }
+  .length-picker { flex-flow: column nowrap; align-items: stretch; gap: 10px; }
   .length-option { min-width: 0; flex: 1; padding: 11px 12px; }
   .length-points { display: none; }
 }
@@ -844,7 +844,6 @@ button.playing-card.compact.locked { opacity: .4; transform: translateY(-7px); }
 .ledger-bids .seat-name { display: inline-block; max-width: 48px; vertical-align: bottom; }
 .score-ribbon > div { min-width: 0; }
 .results-card h1.friend-title { font-size: clamp(2.4rem, 7vw, 4.4rem); overflow-wrap: anywhere; }
-.friend-address { margin: 12px 0 0; padding: 10px 14px; border: 1px solid rgba(247,243,233,.22); border-radius: 10px; font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; user-select: all; }
 .results-actions a.primary-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 @keyframes seal-from-human { from { transform: translateY(46px); opacity: 0; } }
 @keyframes seal-from-rival { from { transform: translateY(-46px); opacity: 0; } }
@@ -855,4 +854,64 @@ button.playing-card.compact.locked { opacity: .4; transform: translateY(-7px); }
   .score-ribbon span.seat-name { max-width: 62px; }
   .ledger-bids .seat-name { max-width: 130px; }
   .final-score div .seat-name { max-width: 120px; font-size: .7rem; }
+}
+
+/* A friend's room (plan P7.4): the home-screen section, the invitation and the lobby. */
+.friend-section { margin-inline: max(48px, calc((100vw - 1284px) / 2)); padding: 56px 0; display: grid; grid-template-columns: 1.1fr .9fr; align-items: center; gap: 30px 70px; }
+.friend-section-copy h2 { margin: 0 0 12px; font-family: var(--display); font-size: clamp(1.6rem, 3vw, 2.3rem); line-height: 1.1; letter-spacing: -.03em; }
+.friend-section-copy p:not(.eyebrow) { max-width: 560px; margin: 0; color: var(--ink-soft); line-height: 1.6; }
+.friend-forms { display: grid; gap: 14px; }
+.friend-field { display: grid; gap: 7px; text-align: left; }
+.friend-field label { font-size: .76rem; font-weight: 750; }
+/* 16 px, or a phone zooms in on a field that is tapped. */
+.friend-field input { width: 100%; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid rgba(20,55,46,.55); border-radius: 0; background: #fffdf7; color: var(--ink); font: inherit; font-size: 1rem; }
+.friend-field input::placeholder { color: #66756f; opacity: 1; }
+.friend-field input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.friend-field input[aria-invalid='true'] { border-color: var(--red); }
+.friend-forms form { margin-top: 6px; padding-top: 18px; border-top: 1px solid var(--line); }
+.friend-code-entry { display: flex; gap: 10px; }
+.friend-code-entry input { flex: 1; letter-spacing: .08em; }
+.friend-code-error { margin: 0; color: #9c332a; font-size: .78rem; line-height: 1.5; }
+.friend-section + .watch-section { padding-top: 56px; }
+.invite-form { width: min(320px, 100%); margin: 0 auto; }
+.challenge-share.room-invite { margin-top: 6px; }
+.challenge-share .room-code { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; font-size: .8rem; }
+.room-code strong { color: var(--paper); font-family: var(--display); font-size: 1.9rem; line-height: 1; letter-spacing: .12em; user-select: all; }
+/* Tight enough that "Ready" is on the screen without scrolling. */
+.results-card.compact { padding: 38px 40px; }
+.results-card.compact .results-copy { margin-block: 16px; }
+.results-card.compact .results-actions { margin-top: 26px; }
+.lobby-seats { width: min(560px, 100%); margin: 22px auto 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; list-style: none; text-align: left; }
+.lobby-seat { min-width: 0; min-height: 62px; padding: 12px 14px; display: flex; align-items: center; gap: 11px; border: 1px solid rgba(247,243,233,.2); }
+.lobby-seat.ready { border-color: #e49a58; background: rgba(228,154,88,.12); }
+.lobby-seat.empty { border-style: dashed; color: var(--deep-soft); font-size: .8rem; }
+.lobby-seat-name { flex: 1; min-width: 0; }
+.lobby-seat-name strong, .lobby-seat-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-seat-name strong { font-size: .9rem; }
+.lobby-seat-name small, .lobby-seat-state { color: var(--felt-soft); font-size: .72rem; }
+.lobby-seat-state { white-space: nowrap; }
+.lobby-seat.ready .lobby-seat-state { color: #f0c795; font-weight: 750; }
+.lobby-rules { width: min(560px, 100%); margin: 24px auto 0; }
+.lobby-rules .length-picker { margin-top: 14px; flex-flow: column nowrap; align-items: stretch; gap: 8px; text-align: left; }
+.lobby-rules .length-title, .rule-summary dt { color: var(--felt-soft); font-size: .72rem; }
+.lobby-rules .length-options { border-color: rgba(247,243,233,.22); }
+.lobby-rules .length-option { flex: 1; min-width: 0; padding: 11px 14px; border-color: rgba(247,243,233,.22); color: var(--paper); }
+.lobby-rules .length-option span { color: var(--felt-soft); }
+.lobby-rules .length-option:hover { background: rgba(247,243,233,.08); }
+.lobby-rules .length-option.selected { background: var(--paper); color: var(--ink); }
+.lobby-rules .length-option.selected span { color: var(--ink-soft); }
+.rule-summary { margin: 0; text-align: left; }
+.rule-summary > div { padding: 11px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-top: 1px solid rgba(247,243,233,.15); }
+.rule-summary dt { font-family: var(--display); letter-spacing: .13em; text-transform: uppercase; }
+.rule-summary dd { margin: 0; text-align: right; }
+.rule-summary dd strong { font-size: .9rem; }
+.rule-summary dd span { display: block; color: var(--felt-soft); font-size: .74rem; }
+.results-actions .primary-button:disabled { opacity: .6; cursor: default; }
+.rematch-status { margin: 20px 0 0; color: var(--felt-soft); font-size: .88rem; line-height: 1.6; }
+@media (max-width: 620px) {
+  .friend-section { margin-inline: 16px; padding: 40px 0; grid-template-columns: minmax(0, 1fr); }
+  .friend-section + .watch-section { padding-top: 40px; }
+  .lobby-seats { grid-template-columns: minmax(0, 1fr); }
+  .results-card.compact { padding: 30px 20px; }
+  .final-score div span { font-size: .7rem; }
 }
