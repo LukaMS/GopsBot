@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-22)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** P7.3 (online rooms: the relay and its client), then P7.4–P7.7. P7.8 (the relay's deploy) is the user's. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- **Next:** P7.4 (lobby, invite links and rematch), then P7.5–P7.7. P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
 - **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,30 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P7.3 Online rooms: the relay and its client (2026-12-22)
+
+- **What it is:** two people in two browsers can play a whole match at `?room=CODE`, through a relay in `relay/`. **It isn't online yet:** that is P7.8, and until then the live site says online play isn't set up. Nothing on the home screen links to it (P7.4).
+- **Trying it by hand:** `npm run dev --prefix relay`, then the web app with `VITE_RELAY_URL=http://127.0.0.1:8788`. Open `/?room=ABC234&name=Ana&cards=7` and, in another browser, `/?room=ABC234&name=Ben`. The first is the host and sets the rules, with the same parameters as `?friend=local`.
+- **Cloudflare's terms, checked first:** Durable Objects are on the free plan with SQLite storage only: 100,000 requests, 100,000 rows written and 13,000 GB-s a day. Idle hibernated sockets cost nothing, and going over a limit makes requests fail rather than cost money. Their pages don't say whether an account needs a card.
+- **The relay** (`relay/src/room.ts`):
+  - A visitor brings a secret token, sent as a WebSocket subprotocol so it stays out of addresses and logs. The first token gets the host's seat and the second the guest's; a token always gets its own seat back, and the newest connection wins.
+  - Every message has the sender's own id. A message sent twice is logged once, so the client can resend after a lost connection without causing a `repeated` fault.
+  - A browser can't read why a handshake was refused, so the relay accepts and closes with a code (`CLOSE` in `frames.ts`).
+  - `open=create|join` tells a new room from an existing one, and a mistyped code stores nothing. P7.4 needs both; the app doesn't send them yet, except that a reconnect only joins.
+  - Besides the 24-hour deletion, the alarm runs each minute while someone is connected and drops connections silent for 150 s (a phone that lost its network), so P7.5 gets its "left" event.
+- **The client** (`net/relayTransport.ts`): retries after 0.5 s, doubling to 15 s, or at once when the network or the tab comes back; pings every 25 s; gives up the first connection after 15 s. `RoomTransport` has a new optional `ended`, for a room that closes under the players.
+- **Bug found by the e2e test, not the relay's own tests:** nothing answers a browser's close for a hibernating socket, so the browser never saw its connection end. The relay now answers it.
+- **For P7.4 and P7.5:**
+  - The limit of 500 messages is about 8 matches of 13 cards in one room (some 57 messages each), then "This room is used up". Rematches need to handle that, or the limit has to go up before the deploy.
+  - Leaving keeps the seat, and a reload loses it (the room says it's full), because the token is only in memory.
+  - While the player's own connection is down the table shows nothing; the client just retries.
+- **Tests:** 16 relay tests inside Cloudflare's local runtime (hibernation and the alarm included), 20 new unit tests (363 in all), and `e2e/online.spec.ts`: two separate browsers play 7 cards through a local relay at both sizes, one of them cut off twice, and a third is turned away. Playwright starts the relay on port 8788, and CI runs all of it.
+- **Screenshots checked** at 1366×860 and 390×844, with axe clean: waiting for the friend, a full room, and online play not set up (from a build without the address).
+- **Gotchas:**
+  - `wrangler` is pinned to 4.165.0, because newer ones need Node 22.19 and this computer has 22.13.
+  - npm 10 crashes when it makes `relay/package-lock.json` (`reading 'edgesOut'`), but installs from it fine. To change a relay dependency, use `npx npm@11 install`.
+  - `npm audit` reports problems in wrangler's local tools. The deployed relay has no dependencies.
 
 ### P7.2 The table against a human rival (2026-12-22)
 

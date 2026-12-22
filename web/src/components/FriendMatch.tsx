@@ -3,7 +3,8 @@ import { applyBidPair, type MatchState, type Rank } from '../game/engine'
 import { discardedPoints } from '../game/table'
 import type { Settings } from '../game/storage'
 import { FriendSession } from '../net/friendSession'
-import type { FriendLink, TakeSeat } from '../net/localRoom'
+import { SeatProblem, type FriendLink, type TakeSeat } from '../net/localRoom'
+import { endedProblem } from '../net/onlineRoom'
 import type { MatchRules, Seat } from '../net/protocol'
 import type { FaultCode, LocalView } from '../net/session'
 import { FriendCrest } from './Crest'
@@ -33,10 +34,16 @@ function rulesLine({ deckSize, tieRule, prizeOrder }: MatchRules): string {
   return `${deckSize} cards · ${prizeOrder === 'open' ? 'open hand' : 'hidden order'} · ties ${tieRule}`
 }
 
-function faultText(code: FaultCode): string {
-  if (code === 'version') return 'The two of you are running different versions of the game. Reload both tabs and start again.'
-  if (code === 'gap') return 'The two tabs lost track of each other.'
+function faultText(code: FaultCode, online: boolean): string {
+  if (code === 'version') return `The two of you are running different versions of the game. Reload ${online ? 'the page on both devices' : 'both tabs'} and start again.`
+  if (code === 'gap') return `The two ${online ? 'browsers' : 'tabs'} lost track of each other.`
   return 'A move arrived that the rules don’t allow, so the match can’t go on.'
+}
+
+function lobbyText(seat: Seat | null, online: boolean): string {
+  if (!online) return seat === 'host' ? 'The match starts when the other seat is taken, in a second tab of this browser.' : 'Waiting for the other tab to deal.'
+  if (seat === null) return 'Connecting to the room.'
+  return seat === 'host' ? 'The match starts when your friend opens this address:' : 'Waiting for your friend to deal.'
 }
 
 /** The card shown when there is no table to show: before the deal, after the match, or when it can't go on. */
@@ -67,7 +74,8 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   const [shown, setShown] = useState<MatchState | null>(null)
   /** The session has ended and its last round has been shown. */
   const [over, setOver] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useState<SeatProblem | null>(null)
+  const online = link.room !== undefined
 
   const playRound = useEffectEvent(play)
   const cancelReveal = useEffectEvent(cancel)
@@ -122,7 +130,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
       try {
         const taken = await takeSeat()
         if (!taken) {
-          if (!left) setProblem('Two tabs are already sitting at this table. Close one of them first.')
+          if (!left) setProblem(new SeatProblem('No seat for you.', 'Two tabs are already sitting at this table. Close one of them first.'))
           return
         }
         if (left) {
@@ -133,6 +141,12 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         release = taken.release
         const current = new FriendSession({ room: taken.room, seat: taken.seat, name: joinAs(taken.seat), transport: taken.transport })
         live = current
+        void taken.transport.ended?.then((reason) => {
+          // A match that is over keeps its result on the screen.
+          if (left || current.shared.status === 'finished' || current.shared.status === 'fault') return
+          cancelReveal()
+          setProblem(endedProblem(reason))
+        })
         current.subscribe((view) => {
           setTable({ view, locked: current.lockedBid, finishing: current.finishing })
           void follow(current)
@@ -147,7 +161,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         }
         current.ready()
       } catch (caught) {
-        if (!left) setProblem(caught instanceof Error ? caught.message : 'The table could not be opened.')
+        if (!left) setProblem(caught instanceof SeatProblem ? caught : new SeatProblem('No seat for you.', caught instanceof Error ? caught.message : 'The table could not be opened.'))
       }
     }
 
@@ -165,7 +179,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   const friend = view?.rival?.name.trim() || 'Your friend'
 
   if (problem) {
-    return <FriendCard eyebrow="Play a friend" title="No seat for you." action={leaveButton}><p className="results-copy" role="alert">{problem}</p></FriendCard>
+    return <FriendCard eyebrow="Play a friend" title={problem.title} action={leaveButton}><p className="results-copy" role="alert">{problem.message}</p></FriendCard>
   }
 
   if (view?.lostSecret) {
@@ -184,7 +198,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   if (over && view?.fault) {
     return (
       <FriendCard eyebrow="Friend match" title="The match stopped." action={leaveButton}>
-        <p className="results-copy" role="alert">{faultText(view.fault.code)} Nobody wins or loses.</p>
+        <p className="results-copy" role="alert">{faultText(view.fault.code, online)} Nobody wins or loses.</p>
       </FriendCard>
     )
   }
@@ -212,16 +226,17 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     const waiting = seat === 'host'
     return (
       <FriendCard
-        eyebrow="Play a friend · Two tabs"
+        eyebrow={`Play a friend · ${online ? `Room ${link.room}` : 'Two tabs'}`}
         title={waiting ? 'One seat is free.' : 'Taking a seat…'}
         action={(
           <>
-            {waiting && <a className="primary-button" href={`${window.location.pathname}?friend=local`} target="_blank" rel="noopener">Open the second tab <span aria-hidden="true">↗</span></a>}
+            {waiting && !online && <a className="primary-button" href={`${window.location.pathname}?friend=local`} target="_blank" rel="noopener">Open the second tab <span aria-hidden="true">↗</span></a>}
             <button className="secondary-button" type="button" onClick={onExit}>Leave</button>
           </>
         )}
       >
-        <p className="results-copy" role="status">{waiting ? 'The match starts when the other seat is taken, in a second tab of this browser.' : 'Waiting for the other tab to deal.'}</p>
+        <p className="results-copy" role="status">{lobbyText(seat, online)}</p>
+        {waiting && online && <p className="friend-address">{`${window.location.origin}${window.location.pathname}?room=${link.room}`}</p>}
         {waiting && <p className="results-rival">{rulesLine(link.rules)}</p>}
       </FriendCard>
     )

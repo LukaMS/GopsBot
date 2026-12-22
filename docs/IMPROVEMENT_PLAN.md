@@ -215,7 +215,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 - **Verification:** the web checks and the e2e suite pass, every existing e2e test included. A new e2e test with two pages plays a full 7-card match to the same result on both screens, at 1366×860 and 390×844, with axe clean and reduced motion respected.
 - ✅ Done (2026-12-22). The table is `components/GameTable.tsx`, with one reveal in `components/useReveal.ts`; `App.tsx` drives it for bots and `components/FriendMatch.tsx` for friends. `net/localRoom.ts` hands out the two seats with Web Locks and reads the rules and name from the link. `FriendSession.finish()` plays the remaining cards. The result card is minimal until P7.6, and a closed or reloaded tab isn't announced until P7.5.
 
-#### [ ] P7.3 [M] Online rooms: the relay and its client
+#### [x] P7.3 [M] Online rooms: the relay and its client
 - **Goal:** a Cloudflare Worker with one Durable Object per room that relays and stores a room's messages over WebSocket (`relay/`), and the browser transport that talks to it (`web/src/net/relayTransport.ts`).
 - **Deps:** P7.2
 - **Files:** `relay/`, `web/src/net/`, `web/src/App.tsx`, `web/src/vite-env.d.ts`, `web/src/test/`, `web/e2e/`, `web/playwright.config.ts`, `web/package.json`, `web/package-lock.json`, `.github/workflows/quality-and-pages.yml`, `.gitignore`, `README.md`, `docs/PROGRESS.md`
@@ -231,6 +231,7 @@ Two players, each in their own browser, play a match in a private room. This is 
   - **README:** the user's one-time deploy steps, listed in P7.8.
 - **Out:** the deploy and the check on the live site (P7.8, the user's)
 - **Verification:** the web checks, the relay's tests and the e2e suite pass. Two separate browser contexts play a full match through a local relay in an e2e test that CI runs too. With `VITE_RELAY_URL` unset the app says online play isn't set up and everything else works.
+- ✅ Done (2026-12-22). The free plan still covers it. `relay/src/room.ts` is the room, `relay/src/frames.ts` what travels between it and the browser, `web/src/net/relayTransport.ts` the client, and `web/src/net/onlineRoom.ts` reads `?room=CODE` and words every refusal. The first to open a room is the host. The relay already tells creating a room from joining one (`open=create|join`), for P7.4, and drops connections that went silent, for P7.5, so neither should need a new deploy. The seat token isn't kept through a reload until P7.5.
 
 #### [ ] P7.4 [M] Lobby, invite links and rematch
 - **Goal:** creating and joining a room, choosing the rules together, and playing again.
@@ -342,15 +343,14 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.3–P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step, after P7.3.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1, P7.2 and P7.3. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.4–P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step and is ready now.
 
 | # | Task | Size | Model | Memory | Why this model |
 |---|---|---|---|---|---|
-| 1 | **P7.3** Online rooms: the relay and its client | M | `opus` | **High**, 3.4 GB plus the relay | A new deployable, reconnect logic and CI wiring |
-| 2 | **P7.4** Lobby, invite links and rematch | M | `opus` | **High**, 3.4 GB plus the relay | UI flow across two browsers |
-| 3 | **P7.5** Drop-outs, reloads and resume | M | `opus` | **High**, 3.4 GB plus the relay | Races between a reload, a commit and a reveal |
-| 4 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
-| 5 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
+| 1 | **P7.4** Lobby, invite links and rematch | M | `opus` | **High**, 3.4 GB plus the relay | UI flow across two browsers |
+| 2 | **P7.5** Drop-outs, reloads and resume | M | `opus` | **High**, 3.4 GB plus the relay | Races between a reload, a commit and a reveal |
+| 3 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
+| 4 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 

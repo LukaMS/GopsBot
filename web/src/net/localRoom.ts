@@ -12,12 +12,18 @@ export interface FriendLink {
   readonly name: string | null
   /** The host tab's rules, from the same `cards`, `ties` and `order` a challenge link uses. */
   readonly rules: MatchRules
+  /** The online room (`?room=`, plan P7.3); without one, the table is between two tabs. */
+  readonly room?: string
 }
 
 /** Reads `?friend=local`. A name or rule it can't use falls back to the default. */
 export function parseFriendLink(search: string): FriendLink | null {
   const params = new URLSearchParams(search)
-  if (params.get('friend') !== 'local') return null
+  return params.get('friend') === 'local' ? readPlayer(params) : null
+}
+
+/** The name and rules in a friend link. */
+export function readPlayer(params: URLSearchParams): Pick<FriendLink, 'name' | 'rules'> {
   const name = params.get('name')?.trim() ?? ''
   const deckSize = Number(params.get('cards'))
   const tieRule = params.get('ties')
@@ -38,6 +44,13 @@ export interface FriendSeat {
   readonly seat: Seat
   readonly transport: RoomTransport
   readonly release: () => void
+}
+
+/** Why there is no seat, in words for the player: a title and a sentence or two. */
+export class SeatProblem extends Error {
+  constructor(readonly title: string, message: string) {
+    super(message)
+  }
 }
 
 /** Takes a seat, or `null` when both are taken. */

@@ -61,6 +61,7 @@ import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
 import { playerPosition, rivalRounds, suggestedBids } from './game/review'
 import type { SearchPosition } from './bot/search'
 import { parseFriendLink, takeLocalSeat } from './net/localRoom'
+import { parseRoomLink, takeOnlineSeat } from './net/onlineRoom'
 
 type Screen = 'home' | 'game' | 'results' | 'watch' | 'friend'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
@@ -153,8 +154,9 @@ function difficultyLabel(difficulty: Difficulty): string {
 
 export function App() {
   const initialData = useMemo(() => loadPlayerData(), [])
-  /** `?friend=local` opens a table shared with a second tab of this browser (plan 7.2). */
-  const [friendLink] = useState(() => parseFriendLink(window.location.search))
+  /** `?friend=local` opens a table shared with a second tab of this browser (plan 7.2), and `?room=CODE` an online one (P7.3). */
+  const [friendLink] = useState(() => parseFriendLink(window.location.search) ?? parseRoomLink(window.location.search))
+  const [takeSeat] = useState(() => (friendLink?.room ? takeOnlineSeat(friendLink.room) : takeLocalSeat))
   const [screen, setScreen] = useState<Screen>(friendLink ? 'friend' : 'home')
   /** A challenge link (`?seed=…&tier=…`) is offered on the home screen until it is played or dismissed. */
   const [challenge, setChallenge] = useState<Challenge | null>(() => parseChallenge(window.location.search))
@@ -544,7 +546,7 @@ export function App() {
     rulesSeen()
   }
 
-  /** Leave the friend's table for the home screen, and take `?friend=` out of the address bar. */
+  /** Leave the friend's table for the home screen, and take `?friend=` or `?room=` out of the address bar. */
   function leaveFriend() {
     window.history.replaceState(null, '', window.location.pathname)
     setScreen('home')
@@ -578,7 +580,7 @@ export function App() {
 
   if (screen === 'friend' && friendLink) {
     return withLabels(
-      <FriendMatch link={friendLink} takeSeat={takeLocalSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} />,
+      <FriendMatch link={friendLink} takeSeat={takeSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} />,
     )
   }
 

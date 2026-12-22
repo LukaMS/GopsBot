@@ -844,6 +844,7 @@ button.playing-card.compact.locked { opacity: .4; transform: translateY(-7px); }
 .ledger-bids .seat-name { display: inline-block; max-width: 48px; vertical-align: bottom; }
 .score-ribbon > div { min-width: 0; }
 .results-card h1.friend-title { font-size: clamp(2.4rem, 7vw, 4.4rem); overflow-wrap: anywhere; }
+.friend-address { margin: 12px 0 0; padding: 10px 14px; border: 1px solid rgba(247,243,233,.22); border-radius: 10px; font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; user-select: all; }
 .results-actions a.primary-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 @keyframes seal-from-human { from { transform: translateY(46px); opacity: 0; } }
 @keyframes seal-from-rival { from { transform: translateY(-46px); opacity: 0; } }

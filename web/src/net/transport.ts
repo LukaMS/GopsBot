@@ -18,8 +18,13 @@ export interface RoomTransport {
   onMessage(handler: (entry: LogEntry) => void): () => void
   /** Whether the other seat is connected. Not logged. */
   onPresence(handler: (presence: Presence) => void): () => void
+  /** Settles if the room ends for this seat by anything but `close`. Only the relay's rooms do. */
+  readonly ended?: Promise<RoomEnd>
   close(): void
 }
+
+/** Why an online room refused or ended a seat (plan P7.3). `endedProblem` puts each into words. */
+export type RoomEnd = 'full' | 'noRoom' | 'taken' | 'replaced' | 'expired' | 'spent' | 'broken'
 
 export interface Presence {
   readonly seat: Seat
@@ -29,7 +34,7 @@ export interface Presence {
 export type ConnectRoom = (room: string, seat: Seat, since?: number) => RoomTransport
 
 /** Delivers each entry exactly once and in order, holding any that arrive ahead of a gap. */
-class OrderedInbox {
+export class OrderedInbox {
   private last: number
   private readonly early = new Map<number, LogEntry>()
   private readonly handlers = new Set<(entry: LogEntry) => void>()
@@ -58,7 +63,7 @@ class OrderedInbox {
   }
 }
 
-class Listeners<T> {
+export class Listeners<T> {
   private readonly handlers = new Set<(value: T) => void>()
 
   add(handler: (value: T) => void): () => void {

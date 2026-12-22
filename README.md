@@ -2,7 +2,7 @@
 
 **Play it:** https://lukams.github.io/GopsBot/
 
-A responsive, privacy-first web game for GOPS against bots built with self-play reinforcement learning. Everything runs in the browser: the bots live in a Web Worker as a pure-TypeScript network (small `.gmlp` weight files, no inference runtime), and there's no backend or account. The app installs as a PWA and plays offline.
+A responsive, privacy-first web game for GOPS against bots built with self-play reinforcement learning. Everything runs in the browser: the bots live in a Web Worker as a pure-TypeScript network (small `.gmlp` weight files, no inference runtime), and there's no account and no backend (only the optional online matches against a friend use a small relay). The app installs as a PWA and plays offline.
 
 - **Five rivals.** Pip (Beginner), Juno (Casual), Mara (Skilled) and Sable (Expert) are calibrated about 150 Elo apart. Sable plays a depth-1 matrix-game search with an exact endgame solver, plus safe exploitation of weak play. Echo (Adaptive) learns your bidding habits across matches on this device.
 - **Variants.** A quick game with 7 or 9 cards, a "ties discard" rule, and open hand (the prize order dealt face up), each with its own calibrated bots.
@@ -21,6 +21,7 @@ The development server prints the local URL.
 
 - `web/` — React, TypeScript, Vite, browser inference, and UI tests.
 - `training/` — Python/PyTorch environment, PPO self-play, value iteration and search, league evaluation, release gates, and weight-file export.
+- `relay/` — the online relay for friend matches: a Cloudflare Worker with one Durable Object per room.
 - `contracts/` — versioned model manifest and cross-runtime fixtures.
 - `docs/` — the improvement plan and progress log.
 
@@ -34,8 +35,34 @@ npm run lint       # ESLint, zero warnings allowed
 npm test           # Vitest unit and component tests
 npm run build      # type-check and production build into web/dist
 npm run preview    # serve the production build
-npm run test:e2e   # Playwright browser tests (builds and serves on :4173)
+npm run test:e2e   # Playwright browser tests (builds and serves on :4173, with the relay on :8788)
 ```
+
+The browser tests also need the relay's packages once: `npm ci --prefix relay`.
+
+## Online play and the relay
+
+Two people can play each other from two browsers at `?room=CODE` (any 4–12 letters and digits). Their messages go through the relay in `relay/`, which numbers them, keeps them for a day and passes them on. It holds no game rules; the browsers check each other's moves. Without a relay address the site says online play isn't set up, and everything else works.
+
+```powershell
+npm ci --prefix relay
+npm run dev --prefix relay                    # a local relay on http://127.0.0.1:8788
+npm test --prefix relay                       # its tests, inside Cloudflare's local runtime
+$env:VITE_RELAY_URL = 'http://127.0.0.1:8788' # then `npm run dev` as usual
+```
+
+### Putting the relay online (once)
+
+It fits Cloudflare's free plan (checked in December 2026): 100,000 requests a day, and going over a limit makes requests fail until the next day instead of costing money.
+
+1. Make a free account at https://dash.cloudflare.com/sign-up.
+2. In `relay/`, run `npm ci`, then `npx wrangler login` and allow access in the browser window that opens.
+3. Run `npm run deploy`. The first time it asks you to pick a `workers.dev` name. It prints the relay's address, like `https://gops-relay.<your-name>.workers.dev`; opening it should say "The GOPS relay is running."
+4. On GitHub, under Settings → Secrets and variables → Actions → Variables, add the repository variable `VITE_RELAY_URL` with that address.
+5. Redeploy the site: re-run the latest "Quality and GitHub Pages" run on `main`, or push anything.
+6. Open `https://lukams.github.io/GopsBot/?room=TEST22` on two devices and play a match.
+
+Deploy again only when `relay/` changes. If the site ever moves to another address, change `ALLOWED_ORIGINS` in `relay/wrangler.jsonc` first.
 
 ## Training commands
 
@@ -54,7 +81,7 @@ Training saves reproducible configuration, seeds, optimizer state, checkpoints, 
 
 ## GitHub Pages
 
-Every push to `main` runs the full quality workflow (lint, unit tests, build, training tests and the desktop and phone browser tests) and then deploys the static app to https://lukams.github.io/GopsBot/. Pages is set to deploy from **GitHub Actions**.
+Every push to `main` runs the full quality workflow (lint, unit tests, build, relay tests, training tests and the desktop and phone browser tests) and then deploys the static app to https://lukams.github.io/GopsBot/. Pages is set to deploy from **GitHub Actions**.
 
 ## Rules
 

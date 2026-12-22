@@ -1,4 +1,5 @@
 node_modules/
+relay/.wrangler/
 web/dist/
 web/coverage/
 web/test-results/

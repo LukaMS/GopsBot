@@ -4,6 +4,7 @@ A browser game for GOPS (Game of Pure Strategy, 13 cards) against bots trained w
 
 - `web/`: React 19 + TypeScript + Vite app. The bot runs in a Web Worker (a pure-TS MLP reading `.gmlp` weight files, no inference runtime).
 - `training/`: Python/PyTorch PPO self-play, league evaluation, and `.gmlp` export.
+- `relay/`: the online relay for friend matches (Cloudflare Worker + Durable Object). It knows no game rules. The user deploys it (P7.8), so a change here isn't live until they run `npm run deploy` again.
 - `contracts/`: cross-runtime fixtures shared by the Python and TS tests.
 
 ## Where the work stands
@@ -22,6 +23,7 @@ Run web commands from `web/`, and Python commands from the repo root with the ve
 npm run lint && npm test && npm run build        # web checks
 npx playwright test --project=chromium --project=mobile-chromium   # e2e, desktop + phone (builds, serves on :4173)
 .venv/Scripts/python -m pytest training/tests -q # training tests
+npm test --prefix relay                          # relay tests (the e2e suite also starts a local relay; both need `npm ci --prefix relay` once)
 .venv/Scripts/python -m training.gops_rl league --games 3000 --output training/reports/<name>
 ```
 
