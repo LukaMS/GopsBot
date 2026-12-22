@@ -1,5 +1,7 @@
 import { FULL_DECK, STANDARD_ORDER, STANDARD_TIES, isDeckSize, isPrizeOrder, isTieRule } from '../game/engine'
+import type { FriendSession } from './friendSession'
 import { isValidName, type MatchRules, type Seat } from './protocol'
+import type { Secrets } from './session'
 import { connectBroadcast, type RoomTransport } from './transport'
 
 /**
@@ -43,11 +45,16 @@ export interface FriendSeat {
   readonly seat: Seat
   readonly transport: RoomTransport
   readonly release: () => void
+  /** What this player kept to itself before a reload (plan P7.5). */
+  readonly secrets?: Secrets
+  /** Saves the seat and its secrets. The session must call it at every change, before it sends what depends on it. */
+  readonly keep?: (session: FriendSession) => void
 }
 
 /** Why there is no seat, in words for the player: a title and a sentence or two. */
 export class SeatProblem extends Error {
-  constructor(readonly title: string, message: string) {
+  /** `retry`: asking again may work, as the network could be back. */
+  constructor(readonly title: string, message: string, readonly retry = false) {
     super(message)
   }
 }

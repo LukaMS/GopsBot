@@ -9,9 +9,9 @@ import { sha256Hex, toHex } from './sha256'
  *
  * Bump `PROTOCOL_VERSION` for any change a client of the previous version would misread. Both
  * players' `hello` must carry the same version or the session ends in a `version` fault.
- * Version 2 (plan P7.4) added `ready`.
+ * Version 2 (plan P7.4) added `ready`, and version 3 (plan P7.5) `claim`.
  */
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 /** The room's creator is the host; the friend who joins is the guest. */
 export type Seat = 'host' | 'guest'
@@ -53,6 +53,8 @@ export type Message =
   /** The bid and nonce behind a commit, sent only once the rival's commit is in the log. */
   | { readonly type: 'reveal'; readonly round: number; readonly bid: number; readonly nonce: string }
   | { readonly type: 'resign' }
+  /** The other player has been gone too long, so this seat takes the win. Void if they sent anything after log entry `after`. */
+  | { readonly type: 'claim'; readonly after: number }
   /** After a match: this seat wants another. Both must send it. */
   | { readonly type: 'rematch' }
 
@@ -123,6 +125,8 @@ export function parseMessage(body: unknown): Message | null {
         : null
     case 'resign':
       return { type: 'resign' }
+    case 'claim':
+      return Number.isInteger(raw.after) && (raw.after as number) >= 0 ? { type: 'claim', after: raw.after as number } : null
     case 'rematch':
       return { type: 'rematch' }
     default:

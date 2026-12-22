@@ -16,6 +16,8 @@ interface FriendLobbyProps {
   readonly friend: string
   /** The friend took the seat but isn't connected now. */
   readonly away: boolean
+  /** This browser has lost the room and is trying to get back. */
+  readonly offline: boolean
   readonly onRules: (rules: MatchRules) => void
   readonly onReady: () => void
   readonly onLeave: () => void
@@ -32,7 +34,7 @@ function SeatCard({ name, role, state, ready }: { readonly name: string; readonl
 }
 
 /** A friend's room before the deal (plan P7.4): who is here, the rules, and both players' "Ready". */
-export function FriendLobby({ view, rules, room, friend, away, onRules, onReady, onLeave }: FriendLobbyProps) {
+export function FriendLobby({ view, rules, room, friend, away, offline, onRules, onReady, onLeave }: FriendLobbyProps) {
   /** The rules this player last said "Ready" to, to explain why that no longer counts. */
   const [agreedTo, setAgreedTo] = useState<MatchRules | null>(null)
   const { ready, rival } = view
@@ -40,7 +42,8 @@ export function FriendLobby({ view, rules, room, friend, away, onRules, onReady,
   const changed = agreedTo !== null && agreedTo !== view.rules && !ready.me
 
   let status: string
-  if (!rival) status = room ? 'Send your friend the link, or read them the code. You can pick the rules while you wait.' : 'Open the second tab to take the other seat. You can pick the rules while you wait.'
+  if (offline) status = 'You’re offline. Reconnecting automatically.'
+  else if (!rival) status = room ? 'Send your friend the link, or read them the code. You can pick the rules while you wait.' : 'Open the second tab to take the other seat. You can pick the rules while you wait.'
   else if (away) status = `${friend} isn’t connected right now.`
   else if (ready.me) status = `You’re ready. Waiting for ${friend}.`
   else if (changed && !(hosting && ready.rival)) status = hosting ? 'You changed the rules, so you both need to press Ready again.' : `${friend} changed the rules. Press Ready again if they suit you.`

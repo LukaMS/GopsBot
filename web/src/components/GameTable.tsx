@@ -35,6 +35,8 @@ interface GameTableProps {
   readonly onSkipReveal: () => void
   /** The player can't bid now, because the bid is in (or the remaining cards are playing themselves). */
   readonly busy: boolean
+  /** What the bid button says meanwhile. */
+  readonly busyLabel?: string
   /** The line under the prize between reveals; by default it asks for a card. */
   readonly status?: ReactNode
   /** Against a friend: the bids lying face down. `mine` is the player's own sealed card. */
@@ -49,7 +51,7 @@ interface GameTableProps {
   readonly onSettingsChange: (changes: Partial<Settings>) => void
   readonly onRulesClosed: () => void
   readonly error?: string | null
-  /** The coach's notes above the hand, its button beside the hand's heading, and the cards it marks. */
+  /** What is said above the hand (the coach's notes, or a lost connection), its button beside the hand's heading, and the cards it marks. */
   readonly notes?: ReactNode
   readonly handAction?: ReactNode
   readonly hinted?: ReadonlySet<Rank>
@@ -86,7 +88,7 @@ function SealedBid({ side, name, down }: { readonly side: 'human' | 'bot'; reado
  * player's bids. The match flow lives with its owner, `App` for a bot and `FriendMatch` for a friend.
  */
 export function GameTable({
-  match, rival, reveal, onSkipReveal, busy, status, sealed, onBid, onFinish, onLeave, onResign, settings, onSettingsChange, onRulesClosed,
+  match, rival, reveal, onSkipReveal, busy, busyLabel = 'Bid locked…', status, sealed, onBid, onFinish, onLeave, onResign, settings, onSettingsChange, onRulesClosed,
   error = null, notes, handAction, hinted, engineReadout,
 }: GameTableProps) {
   const [chosen, setChosen] = useState<Rank | null>(null)
@@ -355,7 +357,7 @@ export function GameTable({
               ))}
             </div>
             <button className="bid-button" type="button" disabled={selectedBid === null || !idle} onClick={bid}>
-              {busy ? 'Bid locked…' : selectedBid ? `Play ${label(selectedBid)}` : 'Choose a card'}
+              {busy ? busyLabel : selectedBid ? `Play ${label(selectedBid)}` : 'Choose a card'}
               <span aria-hidden="true">↗</span>
             </button>
             {(canFinish || onResign) && (

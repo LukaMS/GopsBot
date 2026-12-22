@@ -15,7 +15,7 @@ import {
   type RandomBytes,
   type Seat,
 } from './protocol'
-import { NO_SECRETS, initialSession, isAgreed, sealedBid, step, viewSession, type LocalView, type Secrets, type SessionState } from './session'
+import { NO_SECRETS, handOf, initialSession, isAgreed, sealedBid, step, viewSession, type LocalView, type Secrets, type SessionState } from './session'
 import type { RoomTransport } from './transport'
 
 export interface FriendSessionOptions {
@@ -31,8 +31,8 @@ export interface FriendSessionOptions {
 /**
  * One player's side of a friend match (plan 7.1). It reduces the room's log with `step`, and does
  * the protocol's chores itself: the hello, the seed exchange once both players are ready, and the
- * reveal once both bids are sealed. The player's own moves are `ready`, `bid`, `finish`, `resign`
- * and `rematch`. It acts only after the transport's backlog has arrived, so a reconnect never resends.
+ * reveal once both bids are sealed. The player's own moves are `ready`, `bid`, `finish`, `resign`,
+ * `claim` and `rematch`. It acts only after the transport's backlog has arrived, so a reconnect never resends.
  *
  * Listeners run whenever the view or the secrets change, and before a message that depends on a
  * new secret is sent, so a listener that saves the secrets can't lose a sealed bid.
@@ -90,8 +90,11 @@ export class FriendSession {
 
   /** The card this player has chosen for the current round. It is final, even before its commit is in the log. */
   get lockedBid(): Rank | null {
-    const bid = this.secretsNow.bid
-    return bid && this.state.status === 'playing' && bid.game === this.state.game && bid.round === this.state.match?.round ? bid.bid : null
+    const { bid } = this.secretsNow
+    const { status, game, match } = this.state
+    if (!bid || !match || status !== 'playing' || bid.game !== game || bid.round !== match.round) return null
+    // A saved bid is only as good as the browser's storage, and a card that isn't held would end the match.
+    return handOf(match, this.seat).includes(bid.bid) ? bid.bid : null
   }
 
   /** Whether this player's remaining cards play themselves in this match (see `finish`); it stays on once the match is over. */
@@ -137,16 +140,10 @@ export class FriendSession {
     const match = view.match
     if (view.phase !== 'bidding' || !match) throw new Error('No bid is wanted now.')
     if (!match.remainingHumanBids.includes(rank)) throw new Error(`You don't hold a ${rank}.`)
-    const key = `commit:${this.state.game}:${match.round}`
-    if (this.sent.has(key)) throw new Error('This round\u2019s bid is already sealed.')
-    const nonce = newSecret(this.random)
-    this.secretsNow = { ...this.secretsNow, bid: { game: this.state.game, round: match.round, bid: rank, nonce } }
+    if (this.lockedBid !== null) throw new Error('This round\u2019s bid is already sealed.')
+    this.secretsNow = { ...this.secretsNow, bid: { game: this.state.game, round: match.round, bid: rank, nonce: newSecret(this.random) } }
     this.emit()
-    this.sendOnce(key, () => ({
-      type: 'commit',
-      round: match.round,
-      hash: bidCommitHash(matchId(this.room, this.state.game), match.round, this.seat, rank, nonce),
-    }))
+    this.act()
   }
 
   /**
@@ -165,6 +162,13 @@ export class FriendSession {
   resign(): void {
     if (this.state.status !== 'playing') throw new Error('There is no match to resign.')
     this.sendOnce(`resign:${this.state.game}`, () => ({ type: 'resign' }))
+  }
+
+  /** Takes the win from a player who has gone. It comes to nothing if they sent anything the log hasn't shown yet. */
+  claim(): void {
+    if (this.state.status !== 'playing') throw new Error('There is no match to claim.')
+    const after = this.state.seq
+    this.sendOnce(`claim:${after}`, () => ({ type: 'claim', after }))
   }
 
   rematch(): void {
@@ -237,6 +241,16 @@ export class FriendSession {
       if (state.committer === me && state.seedCommit && state.seedHalves[rival] && !state.seedHalves[me] && own?.game === game) {
         if (seedCommitHash(id, own.half) === state.seedCommit) this.sendOnce(`seed:${game}`, () => ({ type: 'seed', half: own.half }))
       }
+    }
+
+    // Also a bid saved before a reload whose commit never reached the log.
+    const chosen = this.secretsNow.bid
+    if (chosen && this.lockedBid !== null && !state.commits[me]) {
+      this.sendOnce(`commit:${game}:${chosen.round}`, () => ({
+        type: 'commit',
+        round: chosen.round,
+        hash: bidCommitHash(matchId(this.room, game), chosen.round, me, chosen.bid, chosen.nonce),
+      }))
     }
 
     if (state.status === 'playing' && state.match && state.commits[rival] && state.reveals[me] === null) {

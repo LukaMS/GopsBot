@@ -594,6 +594,9 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 .hint-button:hover:not(:disabled) { background: rgba(240,213,138,.22); }
 .hint-button:disabled { opacity: .5; cursor: default; }
 .coach-hint { border-color: rgba(240,213,138,.7); }
+.drop-out { border-color: #e59b58; }
+.drop-out p:last-child { margin-bottom: 0; }
+.drop-out button:last-child { color: var(--paper); }
 button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px rgba(5,22,18,.22); }
 .coach-review { margin-top: 34px; text-align: left; }
 .coach-review h2 { margin: 0 0 12px; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--deep-soft); font-weight: 700; }

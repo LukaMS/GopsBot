@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from '../game/storage'
 import type { Rank } from '../game/engine'
 import { FriendSession } from '../net/friendSession'
 import { STANDARD_RULES, type MatchRules, type Seat } from '../net/protocol'
+import { SeatProblem } from '../net/localRoom'
 import { MemoryRoom, type RoomEnd } from '../net/transport'
 
 const ROOM = 'TESTRM'
@@ -276,6 +277,130 @@ describe('a room that ends under the players', () => {
   })
 })
 
+describe('a player who drops out', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }))
+  afterEach(() => void vi.useRealTimers())
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  const notice = () => screen.queryByRole('complementary', { name: 'Connection' })
+  const card = (name: string) => screen.getByRole('button', { name: `Bid ${name} of spades` })
+
+  it('says nothing about a friend who is back in a second', async () => {
+    const { room, friend } = await sitDown()
+    act(() => friend.close())
+    await pass(1_000)
+    expect(notice()).toBeNull()
+    act(() => void room.connect('guest'))
+    await pass(5_000)
+    expect(notice()).toBeNull()
+  })
+
+  it('offers the win after two minutes, again two minutes after waiting on, and takes it', async () => {
+    const { room, friend } = await sitDown()
+    act(() => friend.close())
+    await pass(1_500)
+    expect(notice()).toHaveTextContent('Ben disconnected. The match is paused until they’re back.')
+    expect(status()).toHaveTextContent('Paused.')
+    expect(card('5')).toBeDisabled()
+    await pass(117_000)
+    expect(screen.queryByRole('button', { name: 'Claim the win' })).toBeNull()
+    await pass(1_500)
+    await press(room, 'Keep waiting')
+    expect(screen.queryByRole('button', { name: 'Claim the win' })).toBeNull()
+    expect(notice()).toHaveTextContent('Ben disconnected.')
+    await pass(120_000)
+    await press(room, 'Claim the win')
+    expect(screen.getByRole('heading', { name: 'You take it.' })).toBeInTheDocument()
+    expect(screen.getByText('Ben was gone for two minutes, and you claimed the win in round 1.')).toBeInTheDocument()
+  })
+
+  it('goes on when the friend is back', async () => {
+    const { room, friend } = await sitDown()
+    act(() => friend.close())
+    await pass(130_000)
+    expect(screen.getByRole('button', { name: 'Claim the win' })).toBeInTheDocument()
+    const back = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest'), secrets: friend.secrets })
+    await settle(room)
+    expect(notice()).toBeNull()
+    await bid(room, '5')
+    act(() => back.bid(3))
+    await settle(room)
+    expect(status()).toHaveTextContent('You 5 · Ben 3')
+  })
+
+  it('tells a player who comes back that the friend has gone', async () => {
+    const { room, friend } = await sitDown()
+    cleanup()
+    act(() => friend.close())
+    openLobby('host', room)
+    await settle(room)
+    await pass(1_500)
+    expect(notice()).toHaveTextContent('Ben disconnected.')
+  })
+
+  it('tells the player who was gone that the win was claimed', async () => {
+    const { room, friend } = await sitDown()
+    cleanup()
+    act(() => friend.claim())
+    await settle(room)
+    openLobby('host', room)
+    await settle(room)
+    expect(screen.getByText('You were gone for two minutes, and Ben claimed the win in round 1.')).toBeInTheDocument()
+  })
+
+  it('says when this browser is offline, counts the friend’s time afresh afterwards, and can leave for the bots', async () => {
+    const room = new MemoryRoom()
+    const friend = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest') })
+    let connected: (now: boolean) => void = () => {}
+    const onExit = vi.fn()
+    const takeSeat = async () => ({
+      room: ROOM, seat: 'host' as const, release: () => {},
+      transport: Object.assign(room.connect('host'), { onConnection: (handler: (now: boolean) => void) => { connected = handler; return () => {} } }),
+    })
+    render(<FriendMatch link={{ name: 'Ana', rules: SPRINT, room: ROOM }} takeSeat={takeSeat} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={onExit} />)
+    await settle(room)
+    friend.ready()
+    await press(room, 'Ready')
+    act(() => friend.close())
+    await pass(100_000)
+    act(() => connected(false))
+    await pass(60_000)
+    expect(notice()).toHaveTextContent('You’re offline. Reconnecting automatically.')
+    expect(card('5')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Claim the win' })).toBeNull()
+    act(() => connected(true))
+    await pass(100_000)
+    expect(notice()).toHaveTextContent('Ben disconnected.')
+    expect(screen.queryByRole('button', { name: 'Claim the win' })).toBeNull()
+    await pass(20_000)
+    expect(screen.getByRole('button', { name: 'Claim the win' })).toBeInTheDocument()
+
+    act(() => connected(false))
+    await pass(1_500)
+    await press(room, 'Back to home')
+    expect(onExit).toHaveBeenCalledOnce()
+  })
+
+  it('keeps trying to reach the room, and says so', async () => {
+    const room = new MemoryRoom()
+    let attempts = 0
+    const takeSeat = async () => {
+      attempts += 1
+      await new Promise((resolve) => setTimeout(resolve, 15_000))
+      if (attempts < 3) throw new SeatProblem('No connection.', 'Unreachable.', true)
+      return { room: ROOM, seat: 'host' as const, transport: room.connect('host'), release: () => {} }
+    }
+    render(<FriendMatch link={{ name: 'Ana', rules: SPRINT, room: ROOM }} takeSeat={takeSeat} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={() => {}} />)
+    await pass(1_000)
+    expect(screen.getByRole('heading', { name: 'Taking a seat…' })).toBeInTheDocument()
+    await pass(5_000)
+    expect(screen.getByRole('heading', { name: 'No connection.' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('keeps trying by itself')
+    await pass(40_000)
+    await settle(room)
+    expect(screen.getByRole('heading', { name: 'One seat is free.' })).toBeInTheDocument()
+  })
+})
+
 describe('after a match', () => {
   it('plays a rematch under the same rules once both ask, with the seed roles swapped', async () => {
     const { room, friend } = await sitDown()
@@ -304,6 +429,22 @@ describe('after a match', () => {
     act(() => friend.resign())
     await settle(room)
     expect(screen.getByText('Ben resigned in round 2.')).toBeInTheDocument()
+  })
+
+  it('deals the rematch to a player who comes back after both asked for it', async () => {
+    const { room, friend } = await sitDown()
+    act(() => friend.resign())
+    await settle(room)
+    await press(room, /^Rematch/)
+    cleanup()
+    friend.rematch()
+    await settle(room)
+    friend.ready() // the friend's own screen would do this
+    await settle(room)
+    openLobby('host', room)
+    await settle(room)
+    expect(friend.view).toMatchObject({ game: 1, phase: 'bidding' })
+    expect(table()).toBeInTheDocument()
   })
 
   it('says when the friend wants a rematch, or has gone', async () => {

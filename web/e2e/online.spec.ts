@@ -177,6 +177,139 @@ test('a code typed in small letters joins, and the host can come back to their o
   await expect(ben.getByRole('region', { name: 'Rules' })).toContainText('Open hand')
 })
 
+/** Two players in a 7-card match, both just dealt. */
+async function startSprint(browser: Browser, isMobile: boolean) {
+  const ana = await visitor(browser, isMobile)
+  const { link, code } = await createRoom(ana, 'Ana')
+  await option(ana, /^Sprint/).click()
+  const ben = await visitor(browser, isMobile, link)
+  await acceptInvitation(ben, 'Ben')
+  await expect(ben.getByRole('region', { name: 'Rules' })).toContainText('7 cards')
+  await ready(ben)
+  await ready(ana)
+  for (const page of [ana, ben]) await expect(page.locator('main.game-shell')).toBeVisible()
+  return { ana, ben, link, code }
+}
+
+const notice = (page: Page) => page.getByRole('complementary', { name: 'Connection' })
+const roundShown = async (pages: Page[], round: number) => {
+  for (const page of pages) {
+    await expect(page.locator('.history-list li')).toHaveCount(round)
+    await expect(page.locator('section.table')).not.toHaveClass(/is-revealing/)
+  }
+}
+
+test('a reload with a bid on the table keeps the bid, and both finish with the same result', async ({ browser, isMobile }) => {
+  const { ana, ben } = await startSprint(browser, isMobile)
+  await bid(ana, 'highest')
+  await bid(ben, 'lowest')
+  await roundShown([ana, ben], 1)
+
+  for (let round = 2; round <= 7; round += 1) {
+    // The one who bids first reloads before the other's bid, so before the reveal.
+    const [first, second] = round % 2 === 0 ? [ana, ben] : [ben, ana]
+    await bid(first, 'highest')
+    await expect(second.locator('.rival-has-bid')).toBeVisible()
+    if (round <= 3) {
+      const before = await first.locator('.hand-status').textContent()
+      expect(before).toContain('is locked in')
+      await first.reload()
+      await expect(first.locator('.hand-status')).toHaveText(before ?? '')
+      await expect(first.locator('.history-list li')).toHaveCount(round - 1)
+    }
+    if (round === 4) {
+      // And once with nothing on the table from the one who reloads.
+      await second.reload()
+      await expect(second.locator('.rival-has-bid')).toBeVisible()
+    }
+    await bid(second, 'lowest')
+    if (round < 7) await roundShown([ana, ben], round)
+  }
+  const score = async (page: Page) => {
+    await expect(page.locator('.final-score')).toBeVisible()
+    return page.locator('.final-score strong').allTextContents()
+  }
+  const result = await score(ana)
+  expect([...result].reverse()).toEqual(await score(ben))
+  // The result outlives a reload too.
+  await ana.reload()
+  expect(await score(ana)).toEqual(result)
+})
+
+test('a closed page shows the friend a banner, and the match waits for its player', async ({ browser, isMobile }) => {
+  const { ana, ben, code } = await startSprint(browser, isMobile)
+  await bid(ana, 'highest')
+  await bid(ben, 'lowest')
+  await roundShown([ana, ben], 1)
+  await bid(ben, 'highest')
+  await expect(ana.locator('.rival-has-bid')).toBeVisible()
+
+  const context = ben.context()
+  await ben.close()
+  await expect(notice(ana)).toContainText('Ben disconnected. The match is paused until they’re back.')
+  await expect(ana.getByRole('button', { name: /^Bid .* of spades/ }).first()).toBeDisabled()
+  await expect(ana.getByRole('button', { name: 'Claim the win' })).toHaveCount(0)
+  await expectNoViolations(ana)
+
+  // Ben opens the game again, without the link.
+  const back = await context.newPage()
+  await back.goto('/')
+  await expect(back.getByRole('heading', { name: /^Round 2 of 7 · You \d+ — \d+ Ana$/ })).toBeVisible()
+  await expect(back.getByText(`Room ${code}`)).toBeVisible()
+  await expectNoViolations(back)
+  await back.getByRole('button', { name: /^Rejoin match/ }).click()
+  await expect(back.locator('.hand-status')).toContainText('is locked in')
+  await expect(notice(ana)).toHaveCount(0)
+  await bid(ana, 'lowest')
+  await roundShown([ana, back], 2)
+})
+
+test('two minutes after the friend has gone, the win can be claimed', async ({ browser, isMobile }) => {
+  const { ana, ben, link } = await startSprint(browser, isMobile)
+  await bid(ana, 'highest')
+  await bid(ben, 'lowest')
+  await roundShown([ana, ben], 1)
+  const context = ben.context()
+  await ana.clock.install()
+  await ben.close()
+  await expect(async () => {
+    await ana.clock.runFor(2_000)
+    await expect(notice(ana)).toBeVisible({ timeout: 500 })
+  }).toPass()
+  await ana.clock.runFor(122_000)
+  await expect(notice(ana)).toContainText('You can claim the win, or keep waiting.')
+  await expectNoViolations(ana)
+  await ana.getByRole('button', { name: 'Claim the win' }).click()
+  await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
+
+  const back = await context.newPage()
+  await back.goto(link)
+  await expect(back.getByText('You were gone for two minutes, and Ana claimed the win in round 2.')).toBeVisible()
+  await back.getByRole('button', { name: 'Leave' }).click()
+  await expect(back.getByRole('button', { name: /^Rejoin match/ })).toHaveCount(0)
+})
+
+test('without a network the match says so, waits, and goes on by itself', async ({ browser, isMobile }) => {
+  const { ana, ben } = await startSprint(browser, isMobile)
+  await ana.context().setOffline(true)
+  await cutConnection(ana)
+  await expect(notice(ana)).toContainText('You’re offline. Reconnecting automatically.')
+  await expect(notice(ben)).toContainText('Ana disconnected.')
+  await expectNoViolations(ana)
+
+  // The home screen, and the bots with it, is still there; the match is too.
+  await notice(ana).getByRole('button', { name: 'Back to home' }).click()
+  await expect(ana.getByRole('heading', { name: /^Round 1 of 7/ })).toBeVisible()
+  await ana.getByRole('button', { name: /^Rejoin match/ }).click()
+  await expect(ana.getByRole('heading', { name: 'No connection.' })).toBeVisible({ timeout: 10_000 })
+  await ana.context().setOffline(false)
+  await expect(ana.locator('main.game-shell')).toBeVisible({ timeout: 20_000 })
+  await expect(notice(ben)).toHaveCount(0)
+  await bid(ana, 'highest')
+  await bid(ben, 'lowest')
+  await roundShown([ana, ben], 1)
+})
+
 test('a wrong code says what is wrong with it', async ({ browser, isMobile }) => {
   const page = await visitor(browser, isMobile, '/?room=A-1')
   await expect(page.getByRole('heading', { name: 'That isn’t a room code.' })).toBeVisible()

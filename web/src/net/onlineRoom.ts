@@ -1,6 +1,9 @@
+import { clearFriendMatch, loadFriendMatch, saveFriendMatch } from '../game/storage'
+import type { FriendSession } from './friendSession'
 import { SeatProblem, type TakeSeat } from './localRoom'
 import { cryptoRandom, newSecret, type RandomBytes } from './protocol'
 import { RoomRefused, connectRelay, type Open } from './relayTransport'
+import { NO_SECRETS } from './session'
 import type { RoomEnd } from './transport'
 
 /**
@@ -63,7 +66,7 @@ export function endedProblem(reason: RoomEnd | 'unreachable'): SeatProblem {
     case 'broken':
       return new SeatProblem('The match stopped.', 'The relay couldn’t read what this browser sent. Reload the page on both devices and start again.')
     case 'unreachable':
-      return new SeatProblem('No connection.', 'The room can’t be reached right now. Check your internet connection and try again. The bots play offline.')
+      return new SeatProblem('No connection.', 'The room can’t be reached right now. Check your internet connection. This page keeps trying by itself, and the bots play offline.', true)
   }
 }
 
@@ -74,22 +77,62 @@ export function roomProblem(room: string): SeatProblem | null {
   return null
 }
 
-/** The seats taken since the page was loaded, so that leaving a room and coming back gives the same one. Keeping them through a reload is plan P7.5. */
+/** The seats taken since the page was loaded, so that leaving a room and coming back gives the same one. The last room's is also saved, for a reload. */
 const seatTokens = new Map<string, string>()
 
-/** Takes a seat in an online room: the host's in a new one, or a free one in a room that exists. */
+/** What a reload needs to go on where this session is, and what the home screen says about it. */
+function savedFrom(session: FriendSession, token: string): Parameters<typeof saveFriendMatch>[0] {
+  const { view } = session
+  const { match } = view
+  return {
+    room: session.room,
+    token,
+    secrets: session.secrets,
+    status: view.phase === 'lobby' ? 'lobby' : view.phase === 'finished' || view.phase === 'fault' ? 'finished' : 'playing',
+    friend: view.rival?.name.trim() ?? '',
+    ...(match ? { table: { round: match.round, deckSize: match.deckSize, mine: match.humanScore, theirs: match.botScore } } : {}),
+  }
+}
+
+/**
+ * Takes a seat in an online room: the host's in a new one, or a free one in a room that exists.
+ * A player who had a seat there gets it back with the secrets saved for it (plan P7.5).
+ */
 export function takeOnlineSeat(room: string, open: Open): TakeSeat {
   return async () => {
     const problem = roomProblem(room)
     const url = relayUrl()
     if (problem || !url) throw problem
+    const before = loadFriendMatch()
+    // Kept before it is used: an attempt that seemed to fail may have taken the seat.
+    const token = before?.room === room ? before.token : seatTokens.get(room) ?? newSecret()
+    seatTokens.set(room, token)
     try {
-      const token = seatTokens.get(room) ?? newSecret()
       const transport = await connectRelay({ url, room, token, open })
-      seatTokens.set(room, token)
-      return { room, seat: transport.seat, transport, release: () => {} }
+      // Read only now: another tab in this seat has just been cut off, and may have saved a bid until then.
+      const saved = loadFriendMatch()
+      const mine = saved?.room === room && saved.token === token ? saved : null
+      if (!mine) saveFriendMatch({ room, token, secrets: NO_SECRETS, status: 'lobby', friend: '' })
+      let ours = true
+      void transport.ended.then((reason) => {
+        ours = false
+        // The seat is still good where it was opened again; otherwise there is nothing to go back to.
+        if (reason !== 'replaced') clearFriendMatch(room)
+      })
+      return {
+        room,
+        seat: transport.seat,
+        transport,
+        release: () => {},
+        secrets: mine?.secrets,
+        keep: (session) => {
+          if (ours) saveFriendMatch(savedFrom(session, token))
+        },
+      }
     } catch (caught) {
-      throw caught instanceof RoomRefused ? endedProblem(caught.reason) : caught
+      if (!(caught instanceof RoomRefused)) throw caught
+      if (caught.reason !== 'unreachable') clearFriendMatch(room)
+      throw endedProblem(caught.reason)
     }
   }
 }

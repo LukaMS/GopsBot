@@ -202,7 +202,24 @@ describe('an online room’s transport', () => {
     first.drop()
     await nextAttempt()
     FakeSocket.last.give(welcome(false), synced)
-    expect(seen).toEqual([true, false])
+    // Each listener hears first how it is now: nobody was there yet.
+    expect(seen).toEqual([false, true, false])
+  })
+
+  it('says when its own connection is lost and back, and doesn’t wait for a ping when the network goes', async () => {
+    const { transport } = await sitDown()
+    const seen: boolean[] = []
+    transport.onConnection?.((connected) => seen.push(connected))
+    window.dispatchEvent(new Event('offline'))
+    expect(seen).toEqual([false])
+    // Attempts that fail say nothing new.
+    await nextAttempt()
+    FakeSocket.last.drop()
+    await nextAttempt()
+    FakeSocket.last.give(welcome())
+    expect(seen).toEqual([false])
+    FakeSocket.last.give(synced)
+    expect(seen).toEqual([false, true])
   })
 
   it.each([['full', 4001], ['noRoom', 4002], ['taken', 4003]] as const)('is refused when the relay says %s, and doesn’t try again', async (reason, code) => {

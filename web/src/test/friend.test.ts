@@ -706,6 +706,239 @@ describe('replaying a friend match', () => {
   })
 })
 
+type Sent = { readonly type: string }
+const typesOf = (room: MemoryRoom, from: Seat) => room.log.filter((entry) => entry.from === from).map((entry) => (entry.body as Sent).type)
+
+/** Loses every message `lose` picks, as a page does that closes before they are out. */
+function losing(transport: RoomTransport, lose: (message: Sent) => boolean): RoomTransport {
+  return {
+    seat: transport.seat,
+    ready: transport.ready,
+    send: (body) => { if (!lose(body as Sent)) transport.send(body) },
+    onMessage: (handler) => transport.onMessage(handler),
+    onPresence: (handler) => transport.onPresence(handler),
+    close: () => transport.close(),
+  }
+}
+
+describe('a reload in the middle of a round', () => {
+  for (const seat of ['host', 'guest'] as const) {
+    const other = seat === 'host' ? 'guest' : 'host'
+
+    /** Two players in round 2 of a 7-card match. `reload` replaces the first with a page that knows only what it saved. */
+    async function table() {
+      const { room, host, guest } = await startPair(SPRINT)
+      await eachRound(room, host, guest, 1)
+      const [first, rival] = seat === 'host' ? [host, guest] : [guest, host]
+      const seats = {
+        room,
+        rival,
+        me: first,
+        saved: first.secrets,
+        /** `lose`: what this page never gets out before it closes in turn. */
+        async reload(lose: (message: Sent) => boolean = () => false) {
+          seats.me.close()
+          const secrets = JSON.parse(JSON.stringify(seats.saved)) as FriendSession['secrets']
+          seats.me = new FriendSession({ room: ROOM, seat, name: 'Me', transport: losing(room.connect(seat), lose), secrets, random: seededBytes(77) })
+          seats.me.subscribe(() => { seats.saved = seats.me.secrets })
+          await room.settle()
+        },
+      }
+      await seats.reload()
+      return seats
+    }
+
+    /** Both play on to the end, and nobody notices that anything happened. */
+    async function playOn({ room, me, rival }: Awaited<ReturnType<typeof table>>) {
+      for (let turn = 0; turn < 7 && me.view.phase !== 'finished'; turn += 1) {
+        for (const player of [me, rival]) if (player.view.phase === 'bidding' && player.lockedBid === null) player.bid(player.view.match?.remainingHumanBids[0] as Rank)
+        await room.settle()
+      }
+      expect(me.view.phase).toBe('finished')
+      expect(me.shared).toEqual(rival.shared)
+      expect(me.shared.fault).toBeNull()
+      expectMirrored(...(seat === 'host' ? [me, rival] as const : [rival, me] as const))
+      for (const each of ['host', 'guest'] as const) {
+        const types = typesOf(room, each)
+        expect(types.filter((type) => type === 'hello')).toHaveLength(1)
+        expect(types.filter((type) => type === 'commit')).toHaveLength(7)
+        expect(types.filter((type) => type === 'reveal')).toHaveLength(7)
+      }
+    }
+
+    describe(`by the ${seat}`, () => {
+      it('before the bid', async () => {
+        const seats = await table()
+        await seats.reload()
+        expect(seats.me.view).toMatchObject({ phase: 'bidding', myBid: null, rivalSealed: false })
+        expect(seats.me.view.match?.round).toBe(2)
+        await playOn(seats)
+      })
+
+      it('after the bid was saved, but before it was sent', async () => {
+        const seats = await table()
+        await seats.reload(({ type }) => type === 'commit')
+        seats.me.bid(5)
+        await seats.room.settle()
+        expect(seats.rival.view.rivalSealed).toBe(false)
+        await seats.reload()
+        // It is still the same bid, and it goes out now.
+        expect(seats.me.lockedBid).toBe(5)
+        expect(seats.me.view).toMatchObject({ phase: 'waiting', myBid: 5 })
+        expect(() => seats.me.bid(6)).toThrow()
+        expect(seats.rival.view.rivalSealed).toBe(true)
+        await playOn(seats)
+        expect(seats.me.view.match?.history[1].humanBid).toBe(5)
+      })
+
+      it('after the bid', async () => {
+        const seats = await table()
+        seats.me.bid(5)
+        await seats.room.settle()
+        await seats.reload()
+        expect(seats.me.view).toMatchObject({ phase: 'waiting', myBid: 5, lostSecret: false })
+        expect(seats.me.lockedBid).toBe(5)
+        await playOn(seats)
+        expect(seats.me.view.match?.history[1].humanBid).toBe(5)
+      })
+
+      it('after both bids, before its own reveal', async () => {
+        const seats = await table()
+        await seats.reload(({ type }) => type === 'reveal')
+        seats.me.bid(5)
+        seats.rival.bid(7)
+        await seats.room.settle()
+        expect(seats.me.view.phase).toBe('revealing')
+        await seats.reload()
+        expect(seats.me.view.match?.history[1]).toMatchObject({ humanBid: 5, botBid: 7 })
+        await playOn(seats)
+      })
+
+      it('while the friend, who bid second, is gone too', async () => {
+        const seats = await table()
+        seats.me.bid(5)
+        await seats.room.settle()
+        const { secrets } = seats.rival
+        seats.rival.close()
+        await seats.reload()
+        seats.rival = new FriendSession({ room: ROOM, seat: other, name: 'Rival', transport: seats.room.connect(other), secrets, random: seededBytes(78) })
+        await seats.room.settle()
+        expect(seats.rival.view).toMatchObject({ phase: 'bidding', rivalSealed: true })
+        await playOn(seats)
+      })
+
+      it('after its reveal, before the friend’s', async () => {
+        const seats = await table()
+        // The friend's page closes with its reveal still unsent.
+        seats.rival.close()
+        const rival = new FriendSession({ room: ROOM, seat: other, name: 'Rival', transport: losing(seats.room.connect(other), ({ type }) => type === 'reveal'), secrets: seats.rival.secrets, random: seededBytes(78) })
+        await seats.room.settle()
+        seats.me.bid(5)
+        rival.bid(7)
+        await seats.room.settle()
+        await seats.reload()
+        expect(seats.me.view).toMatchObject({ phase: 'revealing', myBid: 5, lostSecret: false })
+        rival.close()
+        seats.rival = new FriendSession({ room: ROOM, seat: other, name: 'Rival', transport: seats.room.connect(other), secrets: rival.secrets, random: seededBytes(79) })
+        await seats.room.settle()
+        expect(seats.me.view.match?.history[1]).toMatchObject({ humanBid: 5, botBid: 7 })
+        await playOn(seats)
+      })
+
+      it('after the round', async () => {
+        const seats = await table()
+        seats.me.bid(5)
+        seats.rival.bid(7)
+        await seats.room.settle()
+        await seats.reload()
+        // The old bid is still saved, and must not count for this round.
+        expect(seats.me.view).toMatchObject({ phase: 'bidding', myBid: null })
+        expect(seats.me.lockedBid).toBeNull()
+        await playOn(seats)
+      })
+    })
+  }
+
+  it('ignores a saved bid for a card the player doesn’t hold', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    await eachRound(room, host, guest, 1)
+    guest.close()
+    const back = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest'), secrets: { seed: null, bid: { game: 0, round: 2, bid: 1, nonce: NONCE } } })
+    await room.settle()
+    expect(back.lockedBid).toBeNull()
+    back.bid(4)
+    host.bid(4)
+    await room.settle()
+    expect(host.view.match?.history).toHaveLength(2)
+  })
+
+  it('goes on with a deal that was under way', async () => {
+    const room = new MemoryRoom()
+    const host = new FriendSession({ room: ROOM, seat: 'host', name: 'Ana', transport: losing(room.connect('host'), ({ type }) => type === 'seed'), random: seededBytes(11) })
+    const guest = friend(room, 'guest', 22)
+    await room.settle()
+    host.ready()
+    guest.ready()
+    await room.settle()
+    expect(guest.view.phase).toBe('lobby')
+    host.close()
+    const back = new FriendSession({ room: ROOM, seat: 'host', name: 'Ana', transport: room.connect('host'), secrets: host.secrets, random: seededBytes(12) })
+    await room.settle()
+    expect(back.view.phase).toBe('bidding')
+    expect(guest.shared).toEqual(back.shared)
+  })
+})
+
+describe('claiming the win from a player who has gone', () => {
+  it('ends the match, and whatever the player sends when they are back changes nothing', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    await eachRound(room, host, guest, 2)
+    host.claim()
+    guest.bid(guest.view.match?.remainingHumanBids[0] as Rank) // crosses the claim
+    await room.settle()
+    room.post('guest', { type: 'claim', after: 3 })
+    await room.settle()
+    expect(host.view.outcome).toEqual({ result: 'win', by: 'claim' })
+    expect(guest.view.outcome).toEqual({ result: 'loss', by: 'claim' })
+    expect(guest.shared).toEqual(host.shared)
+    expect(host.shared.results).toEqual([expect.objectContaining({ outcome: { winner: 'host', by: 'claim' } })])
+    expect(() => host.claim()).toThrow()
+    host.rematch()
+    guest.rematch()
+    await room.settle()
+    expect(host.view.phase).toBe('lobby')
+  })
+
+  it('comes to nothing if the player moved first, and can be made again', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    guest.bid(3) // gets there before the claim
+    host.claim()
+    await room.settle()
+    expect(host.view).toMatchObject({ phase: 'bidding', rivalSealed: true, outcome: null })
+    expect(guest.shared).toEqual(host.shared)
+    host.claim()
+    await room.settle()
+    expect(guest.view.outcome).toEqual({ result: 'loss', by: 'claim' })
+  })
+
+  it('is a fault outside a match, or when it names what isn’t in the log', async () => {
+    const early = new MemoryRoom()
+    const host = friend(early, 'host', 11)
+    const guest = friend(early, 'guest', 22)
+    await early.settle()
+    early.post('guest', { type: 'claim', after: 2 })
+    await early.settle()
+    expect(host.view.fault).toMatchObject({ code: 'out-of-turn', seat: 'guest' })
+    guest.close()
+
+    const setup = await startPair(SPRINT)
+    setup.room.post('guest', { type: 'claim', after: 999 })
+    await setup.room.settle()
+    expect(setup.host.view.fault).toMatchObject({ code: 'out-of-turn', seat: 'guest' })
+    expect(setup.host.view.outcome).toBeNull()
+  })
+})
+
 describe('finishing a decided match', () => {
   /** The host bids one above the guest's lowest card until the result is decided. */
   async function decide(room: MemoryRoom, host: FriendSession, guest: FriendSession) {

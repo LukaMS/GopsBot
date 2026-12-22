@@ -3,8 +3,11 @@ import { rankFromKey } from '../game/keys'
 import { dailyKey } from '../game/daily'
 import {
   achievementsEarnedSince,
+  clearFriendMatch,
   clearMatchInProgress,
   clearPlayerData,
+  leaveFriendRoom,
+  loadFriendMatch,
   loadMatchInProgress,
   loadPlayerData,
   markCoachSeen,
@@ -12,6 +15,7 @@ import {
   recordDaily,
   recordForfeit,
   recordMatch,
+  saveFriendMatch,
   saveMatchInProgress,
   savePreference,
   saveSettings,
@@ -195,5 +199,62 @@ describe('keyboard ranks', () => {
     expect(['a', 'A', '1', '7', '0', 't', 'T', 'j', 'Q', 'k'].map(rankFromKey)).toEqual([1, 1, 1, 7, 10, 10, 10, 11, 12, 13])
     expect(rankFromKey('x')).toBeNull()
     expect(rankFromKey('Enter')).toBeNull()
+  })
+})
+
+describe('the saved friend match', () => {
+  const KEY = 'gops.friend-match.v1'
+  const token = 'a'.repeat(32)
+  const secrets = { seed: { game: 0, half: 'b'.repeat(32) }, bid: { game: 0, round: 3, bid: 7 as Rank, nonce: 'c'.repeat(32) } }
+  const playing = { room: 'K7MW3P', token, secrets, status: 'playing' as const, friend: 'Ben', table: { round: 3, deckSize: 7, mine: 5, theirs: 2 } }
+  const change = (fields: object) => localStorage.setItem(KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(KEY) ?? '{}'), ...fields }))
+  beforeEach(() => localStorage.clear())
+
+  it('comes back whole', () => {
+    expect(loadFriendMatch()).toBeNull()
+    saveFriendMatch(playing)
+    expect(loadFriendMatch()).toEqual({ ...playing, savedAt: expect.any(String) })
+  })
+
+  it('is forgotten once the relay has deleted the room', () => {
+    saveFriendMatch(playing)
+    expect(loadFriendMatch(Date.now() + 23 * 3_600_000)).not.toBeNull()
+    expect(loadFriendMatch(Date.now() + 25 * 3_600_000)).toBeNull()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it.each([{ schemaVersion: 2 }, { token: 'short' }, { room: 7 }, { status: 'lost' }, { savedAt: 'never' }])('is dropped when it can’t be used: %o', (fields) => {
+    saveFriendMatch(playing)
+    change(fields)
+    expect(loadFriendMatch()).toBeNull()
+    expect(localStorage.getItem(KEY)).toBeNull()
+  })
+
+  it('keeps the seat when only a detail is damaged', () => {
+    saveFriendMatch(playing)
+    change({ secrets: { seed: 'x', bid: { ...secrets.bid, nonce: 'x' } }, table: { round: 'x' }, friend: 7 })
+    expect(loadFriendMatch()).toEqual({ savedAt: expect.any(String), room: 'K7MW3P', token, status: 'playing', secrets: { seed: null, bid: null }, friend: '' })
+  })
+
+  it('remembers leaving a lobby on purpose, but never gives up a match that way', () => {
+    saveFriendMatch(playing)
+    leaveFriendRoom('K7MW3P')
+    expect(loadFriendMatch()?.left).toBeUndefined()
+    saveFriendMatch({ ...playing, status: 'lobby' })
+    leaveFriendRoom('ABC234')
+    expect(loadFriendMatch()?.left).toBeUndefined()
+    leaveFriendRoom('K7MW3P')
+    expect(loadFriendMatch()).toMatchObject({ left: true, token })
+  })
+
+  it('goes when its own room is gone, and with the local data', () => {
+    saveFriendMatch(playing)
+    clearFriendMatch('ABC234')
+    expect(loadFriendMatch()).not.toBeNull()
+    clearFriendMatch('K7MW3P')
+    expect(loadFriendMatch()).toBeNull()
+    saveFriendMatch(playing)
+    clearPlayerData()
+    expect(localStorage.getItem(KEY)).toBeNull()
   })
 })

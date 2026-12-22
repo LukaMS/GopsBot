@@ -64,7 +64,7 @@ export interface PlayerInfo {
   readonly version: number
 }
 
-export type Outcome = { readonly winner: Seat | 'draw'; readonly by: 'score' } | { readonly winner: Seat; readonly by: 'resign' }
+export type Outcome = { readonly winner: Seat | 'draw'; readonly by: 'score' } | { readonly winner: Seat; readonly by: 'resign' | 'claim' }
 
 export interface BidPair {
   readonly host: Rank
@@ -91,6 +91,8 @@ export interface SessionState {
   readonly status: SessionStatus
   /** The last log entry applied. */
   readonly seq: number
+  /** The last entry each seat sent. */
+  readonly heard: BySeat<number>
   readonly players: BySeat<PlayerInfo | null>
   readonly rules: MatchRules
   /** The log entry that set the rules; 0 while they are the standard ones nobody chose. */
@@ -124,6 +126,7 @@ export function initialSession(room: string): SessionState {
     room,
     status: 'lobby',
     seq: 0,
+    heard: { host: 0, guest: 0 },
     players: NOBODY,
     rules: STANDARD_RULES,
     rulesSeq: 0,
@@ -182,7 +185,7 @@ export function step(state: SessionState, entry: LogEntry): SessionState {
     if (!isSeat(entry.from)) fail('gap', null, 'A log entry named no seat.')
     const message = parseMessage(entry.body)
     if (!message) fail('malformed', entry.from, 'A message this version does not understand.')
-    return { ...apply(state, entry.from, message, entry.seq), seq: entry.seq }
+    return { ...apply(state, entry.from, message, entry.seq), seq: entry.seq, heard: withSeat(state.heard, entry.from, entry.seq) }
   } catch (error) {
     if (!(error instanceof ProtocolFault)) throw error
     return { ...state, status: 'fault', seq: entry.seq, fault: { code: error.code, seat: error.seat, seq: entry.seq, detail: error.detail } }
@@ -210,8 +213,9 @@ function apply(state: SessionState, from: Seat, message: Message, seq: number): 
     return { ...state, players: withSeat(state.players, from, { name: message.name, version: message.version }) }
   }
   if (!state.players[from]) fail('out-of-turn', from, `A ${message.type} message before the sender's hello.`)
-  // A bid or resignation that crossed a resignation on the wire changes nothing.
-  if (state.outcome?.by === 'resign' && (message.type === 'commit' || message.type === 'reveal' || message.type === 'resign')) return state
+  // A move that crossed a resignation or a claim on the wire changes nothing.
+  const cutShort = state.outcome !== null && state.outcome.by !== 'score'
+  if (cutShort && (message.type === 'commit' || message.type === 'reveal' || message.type === 'resign' || message.type === 'claim')) return state
 
   switch (message.type) {
     case 'rules':
@@ -253,6 +257,13 @@ function apply(state: SessionState, from: Seat, message: Message, seq: number): 
       if (state.status !== 'playing' || !state.match) fail('out-of-turn', from, 'A resignation outside a match.')
       return finish(state, { winner: otherSeat(from), by: 'resign' })
     }
+
+    case 'claim':
+      if (message.after > state.seq) fail('out-of-turn', from, 'A claim that names an entry the log does not have.')
+      // The other player was back before the claim arrived, or the last round was already over.
+      if (state.heard[otherSeat(from)] > message.after || state.status === 'finished') return state
+      if (state.status !== 'playing') fail('out-of-turn', from, 'A claim outside a match.')
+      return finish(state, { winner: from, by: 'claim' })
 
     case 'rematch':
       if (state.status !== 'finished') fail('out-of-turn', from, 'A rematch request before the match ended.')
@@ -329,7 +340,7 @@ function finish(state: SessionState, outcome: Outcome): SessionState {
 // ---------------------------------------------------------------------------
 // One seat's view
 
-/** What one player keeps to itself: its seed half and its sealed bid. 7.5 saves these across reloads. */
+/** What one player keeps to itself: its seed half and its sealed bid. An online room's are saved across reloads (plan P7.5). */
 export interface Secrets {
   readonly seed: { readonly game: number; readonly half: string } | null
   readonly bid: { readonly game: number; readonly round: number; readonly bid: Rank; readonly nonce: string } | null

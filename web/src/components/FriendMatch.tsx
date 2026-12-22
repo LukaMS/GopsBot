@@ -9,9 +9,11 @@ import type { MatchRules, Seat } from '../net/protocol'
 import type { FaultCode, LocalView } from '../net/session'
 import type { RoomEnd } from '../net/transport'
 import { FriendCrest } from './Crest'
+import { FriendAway, SelfOffline } from './DropOut'
 import { FriendCard } from './FriendCard'
 import { FriendLobby } from './FriendLobby'
 import { GameTable } from './GameTable'
+import { useElapsed } from './useElapsed'
 import { useReveal } from './useReveal'
 
 /** What the session last reported. */
@@ -21,6 +23,13 @@ interface Table {
   readonly locked: Rank | null
   readonly finishing: boolean
 }
+
+/** A drop-out is shown once it has lasted this long: a reload or a change of network is usually over sooner. */
+const SHOW_DROP_MS = 1_500
+/** How long a friend must be gone before the player may claim the win (plan P7.5). */
+const CLAIM_AFTER_MS = 2 * 60_000
+/** How long to wait for a room before saying that there may be no connection. */
+const SLOW_ROOM_MS = 5_000
 
 interface FriendMatchProps {
   readonly link: FriendLink
@@ -47,8 +56,8 @@ function faultText(code: FaultCode, online: boolean): string {
 /**
  * A room with a friend: the lobby, the match and its rematches (plans 7.2 and P7.4). The session
  * holds the truth and may run ahead of the screen: `shown` follows it one round at a time, each
- * through the same reveal as a bot's match. Nothing here is saved, so the bot's saved match and
- * record are never touched.
+ * through the same reveal as a bot's match. Only the seat and its secrets are saved, by the seat
+ * itself (plan P7.5), so the bot's saved match and record are never touched.
  */
 export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRulesClosed, onExit }: FriendMatchProps) {
   const { reveal, play, skip, cancel, sound } = useReveal(settings)
@@ -59,11 +68,22 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   const [over, setOver] = useState(false)
   /** Both asked for a rematch, and its deal is on the way. */
   const [redealing, setRedealing] = useState(false)
-  const [away, setAway] = useState(false)
+  /** Since when the friend, or this browser, has been cut off from the room. */
+  const [friendGone, setFriendGone] = useState<number | null>(null)
+  const [selfGone, setSelfGone] = useState<number | null>(null)
+  /** When the player last chose to go on waiting for the friend. */
+  const [waitedAt, setWaitedAt] = useState(0)
+  const [resigning, setResigning] = useState(false)
+  const [openedAt] = useState(() => Date.now())
   /** Why the room closed after the match, if it did; there can be no rematch then. */
   const [roomEnd, setRoomEnd] = useState<RoomEnd | null>(null)
   const [problem, setProblem] = useState<SeatProblem | null>(null)
   const online = link.room !== undefined
+  const away = friendGone !== null
+  const awayShown = useElapsed(friendGone, SHOW_DROP_MS)
+  const claimable = useElapsed(friendGone === null ? null : Math.max(friendGone, waitedAt), CLAIM_AFTER_MS)
+  const offline = useElapsed(selfGone, SHOW_DROP_MS)
+  const slow = useElapsed(openedAt, SLOW_ROOM_MS)
 
   const playRound = useEffectEvent(play)
   const cancelReveal = useEffectEvent(cancel)
@@ -97,6 +117,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         onScreen = null
         setShown(null)
         setOver(false)
+        setResigning(false)
         setRedealing(true)
         current.ready()
       }
@@ -131,12 +152,23 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
       if (current.shared.status === 'finished' || current.shared.status === 'fault') setOver(true)
     }
 
+    /** Takes the seat, however long the network needs. */
+    async function sit() {
+      for (;;) {
+        try {
+          return await takeSeat()
+        } catch (caught) {
+          if (left || !(caught instanceof SeatProblem && caught.retry)) throw caught
+        }
+      }
+    }
+
     async function join() {
       // Strict mode mounts twice; the first mount has left by now and must not take a seat.
       await Promise.resolve()
       if (left) return
       try {
-        const taken = await takeSeat()
+        const taken = await sit()
         if (!taken) {
           if (!left) setProblem(new SeatProblem('No seat for you.', 'Two tabs are already sitting at this table. Close one of them first.'))
           return
@@ -147,7 +179,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
           return
         }
         release = taken.release
-        const current = new FriendSession({ room: taken.room, seat: taken.seat, name: joinAs(taken.seat), transport: taken.transport })
+        const current = new FriendSession({ room: taken.room, seat: taken.seat, name: joinAs(taken.seat), transport: taken.transport, secrets: taken.secrets })
         live = current
         void taken.transport.ended?.then((reason) => {
           if (left) return
@@ -159,8 +191,16 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
           cancelReveal()
           setProblem(endedProblem(reason))
         })
+        const { keep } = taken
+        // First of all, so that a sealed bid is saved before anything can go wrong on the screen.
+        if (keep) current.subscribe(() => keep(current))
         current.subscribe(() => update(current))
-        taken.transport.onPresence(({ online: connected }) => setAway(!connected))
+        taken.transport.onPresence(({ online: connected }) => setFriendGone(connected ? null : Date.now()))
+        taken.transport.onConnection?.((connected) => {
+          setSelfGone(connected ? null : Date.now())
+          // While this browser was cut off the friend may have come and gone, so their time starts again.
+          if (connected) setFriendGone((since) => (since === null ? null : Date.now()))
+        })
         setSession(current)
         // A player who comes back to a room gets its log first, and goes straight to where it is now.
         await taken.transport.ready
@@ -168,6 +208,11 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         game = current.view.game
         // The host's hello has gone out, and the rules must follow it. A host who came back keeps the room's.
         if (taken.seat === 'host' && !current.rulesChosen) current.setRules(hostRules())
+        if (current.view.phase === 'lobby' && game > 0) {
+          // Back between the two rematch requests and the deal, which needs nobody's word again.
+          setRedealing(true)
+          current.ready()
+        }
         update(current)
       } catch (caught) {
         if (!left) setProblem(caught instanceof SeatProblem ? caught : new SeatProblem('No seat for you.', caught instanceof Error ? caught.message : 'The table could not be opened.'))
@@ -191,15 +236,20 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     return <FriendCard eyebrow="Play a friend" title={problem.title} action={leaveButton}><p className="results-copy" role="alert">{problem.message}</p></FriendCard>
   }
 
+  if (!table && online && slow) {
+    const { title, message } = endedProblem('unreachable')
+    return <FriendCard eyebrow={`Play a friend · Room ${link.room}`} title={title} action={leaveButton}><p className="results-copy" role="alert">{message}</p></FriendCard>
+  }
+
   if (view?.lostSecret) {
-    // Only a reload in mid-round gets here; plan 7.5 saves the sealed bid so it can't.
+    // Only a reload in mid-round gets here, between two tabs or where the browser couldn't save the bid.
     const giveUp = () => {
       if (session?.shared.status === 'playing') session.resign()
       onExit()
     }
     return (
       <FriendCard eyebrow="Play a friend" title="Your bid is lost." action={<button className="primary-button" type="button" onClick={giveUp}>Resign and leave</button>}>
-        <p className="results-copy" role="alert">This tab was reloaded after you bid, and it no longer knows which card you sealed. The match can’t go on from here.</p>
+        <p className="results-copy" role="alert">This page was reloaded after you bid, and the browser no longer knows which card you sealed. The match can’t go on from here.</p>
       </FriendCard>
     )
   }
@@ -228,6 +278,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         )}
       >
         {by === 'resign' && <p className="results-copy">{result === 'win' ? friend : 'You'} resigned in round {match.round}.</p>}
+        {by === 'claim' && <p className="results-copy">{result === 'win' ? `${friend} was gone for two minutes, and you claimed the win in round ${match.round}.` : `You were gone for two minutes, and ${friend} claimed the win in round ${match.round}.`}</p>}
         <div className="final-score">
           <div><span>You</span><strong>{match.humanScore}</strong></div>
           <span>—</span>
@@ -237,7 +288,8 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         {discarded > 0 && <p className="unclaimed-note">Ties discarded {discarded} {discarded === 1 ? 'point' : 'points'}.</p>}
         <p className="rematch-status" role="status">
           {roomEnd ? `No rematch in this room. ${endedProblem(roomEnd).message}`
-            : away ? `${friend} isn’t connected right now.`
+            : offline ? 'You’re offline. Reconnecting automatically.'
+              : away ? `${friend} isn’t connected right now.`
               : rematch.me ? `Waiting for ${friend} to accept the rematch.`
                 : rematch.rival ? `${friend} wants a rematch.`
                   : 'A rematch keeps the same rules.'}
@@ -252,7 +304,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     if (!table || !session || !view || redealing || (view.ready.me && view.ready.rival)) {
       return (
         <FriendCard eyebrow={eyebrow} title={view ? 'Dealing the cards…' : 'Taking a seat…'} action={<button className="secondary-button" type="button" onClick={onExit}>Leave</button>}>
-          <p className="results-copy" role="status">{view ? `${friend} is ready, and so are you.` : online ? 'Connecting to the room.' : 'Looking for the other tab.'}</p>
+          <p className="results-copy" role="status">{view ? (offline ? 'You’re offline. Reconnecting automatically.' : away ? `${friend} isn’t connected right now. The cards are dealt when they’re back.` : `${friend} is ready, and so are you.`) : online ? 'Connecting to the room.' : 'Looking for the other tab.'}</p>
         </FriendCard>
       )
     }
@@ -263,6 +315,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         room={link.room}
         friend={friend}
         away={away}
+        offline={offline}
         onRules={(rules) => session.setRules(rules)}
         onReady={() => session.ready()}
         onLeave={onExit}
@@ -272,7 +325,10 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
 
   const { locked, finishing } = table
   const waitingLine = (text: string) => <span className="thinking"><i /><i /><i /> {text}</span>
-  const status = finishing
+  const playing = session.shared.status === 'playing'
+  /** Nobody bids while either player is cut off. */
+  const paused = playing && (offline || awayShown)
+  const status = paused && locked === null && !finishing ? <span>Paused.</span> : finishing
     ? waitingLine(`Playing your lowest cards. Waiting for ${friend}`)
     : locked !== null
       ? view.rivalSealed ? <span>Both bids are in.</span> : waitingLine(`Waiting for ${friend}`)
@@ -285,8 +341,12 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
       rival={{ name: friend, seat: friend, tag: 'Friend', pillClass: 'friend', clinched: `${friend} has clinched it`, crest: (size, className) => <FriendCrest size={size} className={className} /> }}
       reveal={reveal}
       onSkipReveal={skip}
-      busy={locked !== null || finishing || view.phase !== 'bidding'}
+      busy={paused || locked !== null || finishing || view.phase !== 'bidding'}
+      busyLabel={paused && locked === null && !finishing ? 'Paused' : undefined}
       status={status}
+      notes={paused && (offline
+        ? <SelfOffline friend={friend} resigning={resigning} onExit={onExit} />
+        : <FriendAway friend={friend} claimable={claimable} onClaim={() => session.claim()} onWait={() => setWaitedAt(Date.now())} />)}
       sealed={{ mine: locked, rival: view.rivalSealed }}
       onBid={(rank) => session.bid(rank)}
       onFinish={() => session.finish()}
@@ -295,6 +355,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         // The match may have ended while the question was open.
         if (session.shared.status !== 'playing') return
         session.resign()
+        setResigning(true)
         cancel()
       }}
       settings={settings}

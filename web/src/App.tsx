@@ -41,6 +41,8 @@ import {
   clearPlayerData,
   fullGames,
   isFullGame,
+  leaveFriendRoom,
+  loadFriendMatch,
   loadMatchInProgress,
   loadPlayerData,
   markCoachSeen,
@@ -55,6 +57,7 @@ import {
   savePrizeOrderPreference,
   saveTieRulePreference,
   type PlayerData,
+  type SavedFriendMatch,
   type SavedMatch,
   type Settings,
 } from './game/storage'
@@ -112,8 +115,8 @@ interface Hint {
   readonly options: readonly { readonly rank: Rank; readonly share: number }[]
 }
 
-/** Which confirmation is open on the home screen. */
-type Confirm = 'forfeit' | 'replace' | 'reset' | null
+/** Which confirmation is open on the home screen; `friend` also opens over an invitation. */
+type Confirm = 'forfeit' | 'replace' | 'reset' | 'friend' | null
 
 /**
  * Inference takes a few milliseconds, which makes the bot feel mechanical. It "thinks" for a
@@ -138,13 +141,24 @@ function difficultyLabel(difficulty: Difficulty): string {
   return personaFor(difficulty).tier
 }
 
+function roomLink(room: string, name: string | undefined, rules: MatchRules): FriendLink {
+  return { name: name || null, rules, room }
+}
+
 export function App() {
   const initialData = useMemo(() => loadPlayerData(), [])
   /** The table shared with a friend: one opened from the home screen or an invitation, or with a second tab (`?friend=local`, plan 7.2). */
   const [friendTable, setFriendTable] = useState<{ readonly link: FriendLink; readonly takeSeat: TakeSeat } | null>(() => {
     const link = parseFriendLink(window.location.search)
-    return link && { link, takeSeat: takeLocalSeat }
+    if (link) return { link, takeSeat: takeLocalSeat }
+    // A reload in a room goes straight back to the same seat (plan P7.5).
+    const room = parseRoomLink(window.location.search)
+    const saved = loadFriendMatch()
+    if (!room || saved?.room !== room || saved.left || !relayUrl()) return null
+    return { link: roomLink(room, initialData.settings.playerName, { deckSize: initialData.preferredDeckSize, tieRule: initialData.preferredTieRule, prizeOrder: initialData.preferredPrizeOrder }), takeSeat: takeOnlineSeat(room, 'join') }
   })
+  /** The online room to go back to, while it lives (plan P7.5). */
+  const [friendSaved, setFriendSaved] = useState<SavedFriendMatch | null>(() => loadFriendMatch())
   /** The code in a `?room=CODE` link (plan P7.4), which is an invitation until the player accepts it. */
   const [invitation] = useState(() => (friendTable ? null : parseRoomLink(window.location.search)))
   const [screen, setScreen] = useState<Screen>(friendTable ? 'friend' : invitation ? 'invite' : 'home')
@@ -545,18 +559,29 @@ export function App() {
 
   /** Go to an online room (plan P7.4). A host's lobby starts with the rules picked on the home screen. */
   function openRoom(room: string, open: Open, typedName: string) {
+    const saved = loadFriendMatch()
+    if (saved?.status === 'playing' && saved.room !== room) {
+      // One friend's match at a time: another room would leave this one's friend waiting.
+      setFriendSaved(saved)
+      setConfirm('friend')
+      return
+    }
     const name = cleanName(typedName)
     if (name !== (settings.playerName ?? '')) updateSettings({ playerName: name || undefined })
     window.history.replaceState(null, '', roomUrl(window.location.href, room))
     window.scrollTo(0, 0)
-    setFriendTable({ link: { name: name || null, rules: { deckSize, tieRule, prizeOrder }, room }, takeSeat: takeOnlineSeat(room, open) })
+    setFriendTable({ link: roomLink(room, name, { deckSize, tieRule, prizeOrder }), takeSeat: takeOnlineSeat(room, open) })
     setScreen('friend')
   }
 
   /** Leave the friend's table (or turn down the invitation) for the home screen, and take `?friend=` or `?room=` out of the address bar. */
   function leaveFriend() {
     window.history.replaceState(null, '', window.location.pathname)
-    scrollTargetRef.current = friendTable?.link.room ? 'friend' : null
+    if (friendTable?.link.room) leaveFriendRoom(friendTable.link.room)
+    const saved = loadFriendMatch()
+    setFriendSaved(saved)
+    // The way back to a match that is still going is at the top.
+    scrollTargetRef.current = friendTable?.link.room && saved?.status !== 'playing' ? 'friend' : null
     setFriendTable(null)
     setScreen('home')
   }
@@ -579,7 +604,19 @@ export function App() {
     setPlayerData(data)
     setDifficulty(data.preferredDifficulty)
     setResumable(null)
+    setFriendSaved(null)
   }
+
+  function rejoin(saved: SavedFriendMatch) {
+    setConfirm(null)
+    openRoom(saved.room, 'join', settings.playerName ?? '')
+  }
+
+  const rejoinDialog = confirm === 'friend' && friendSaved && (
+    <ConfirmDialog title="You’re still in a match." confirmLabel="Rejoin match" cancelLabel="Not now" onConfirm={() => rejoin(friendSaved)} onCancel={() => setConfirm(null)}>
+      <p>Your match with {friendSaved.friend || 'your friend'} in room {friendSaved.room} isn’t over. Finish it or resign before you open another room.</p>
+    </ConfirmDialog>
+  )
 
   if (screen === 'watch') {
     return withLabels(
@@ -588,7 +625,12 @@ export function App() {
   }
 
   if (screen === 'invite' && invitation) {
-    return <FriendInvite room={invitation} playerName={settings.playerName ?? ''} onJoin={(name) => openRoom(invitation, 'join', name)} onDismiss={leaveFriend} />
+    return (
+      <>
+        <FriendInvite room={invitation} playerName={settings.playerName ?? ''} onJoin={(name) => openRoom(invitation, 'join', name)} onDismiss={leaveFriend} />
+        {rejoinDialog}
+      </>
+    )
   }
 
   if (screen === 'friend' && friendTable) {
@@ -753,6 +795,23 @@ export function App() {
         </section>
       )}
 
+      {relayUrl() && friendSaved && (friendSaved.status === 'playing' || (friendSaved.status === 'lobby' && !friendSaved.left)) && (
+        <section className="resume-banner" aria-labelledby="rejoin-title">
+          <div className="resume-copy">
+            <p className="eyebrow">Friend {friendSaved.status === 'playing' ? 'match in progress' : 'room open'} · Room {friendSaved.room}</p>
+            <h2 id="rejoin-title">
+              {friendSaved.status === 'playing' && friendSaved.table
+                ? `Round ${friendSaved.table.round} of ${friendSaved.table.deckSize} · You ${friendSaved.table.mine} — ${friendSaved.table.theirs} ${friendSaved.friend || 'Your friend'}`
+                : friendSaved.friend ? `${friendSaved.friend} is in your room` : 'Your room is waiting for a friend'}
+            </h2>
+            <span>Your seat is saved on this device.</span>
+          </div>
+          <div className="resume-actions">
+            <button className="primary-button" type="button" onClick={() => rejoin(friendSaved)}>{friendSaved.status === 'playing' ? 'Rejoin match' : 'Back to the room'} <span>→</span></button>
+          </div>
+        </section>
+      )}
+
       <section className="hero" id="top">
         <div className="hero-copy">
           <p className="eyebrow"><span /> Game of Pure Strategy</p>
@@ -898,6 +957,7 @@ export function App() {
           <p>{resumable.state.history.length > 0 ? 'The match is recorded as a loss in your local record.' : 'No rounds have been played, so nothing is recorded.'}</p>
         </ConfirmDialog>
       )}
+      {rejoinDialog}
       {confirm === 'reset' && (
         <ConfirmDialog
           title="Reset local data?"

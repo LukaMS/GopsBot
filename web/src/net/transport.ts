@@ -1,4 +1,4 @@
-import { isSeat, type LogEntry, type Seat } from './protocol'
+import { isSeat, otherSeat, type LogEntry, type Seat } from './protocol'
 
 /**
  * A room's transport (plan 7.1): one ordered, replayable log per room, shared by its two seats.
@@ -16,8 +16,10 @@ export interface RoomTransport {
   send(body: unknown): void
   /** Each entry once, in order. Returns an unsubscribe function. */
   onMessage(handler: (entry: LogEntry) => void): () => void
-  /** Whether the other seat is connected. Not logged. */
+  /** Whether the other seat is connected: how it is now, if that is known, and then each change. Not logged. */
   onPresence(handler: (presence: Presence) => void): () => void
+  /** Each time this seat's own connection is lost or back. Only the relay's rooms can lose it. */
+  onConnection?(handler: (connected: boolean) => void): () => void
   /** Settles if the room ends for this seat by anything but `close`. Only the relay's rooms do. */
   readonly ended?: Promise<RoomEnd>
   close(): void
@@ -113,6 +115,10 @@ export class MemoryRoom {
     return entry
   }
 
+  isOnline(seat: Seat): boolean {
+    return [...this.members].some((member) => member.seat === seat)
+  }
+
   leave(transport: MemoryTransport): void {
     if (!this.members.delete(transport)) return
     for (const member of this.members) {
@@ -169,6 +175,8 @@ class MemoryTransport implements RoomTransport {
   }
 
   onPresence(handler: (presence: Presence) => void): () => void {
+    const seat = otherSeat(this.seat)
+    handler({ seat, online: this.room.isOnline(seat) })
     return this.presence.add(handler)
   }
 

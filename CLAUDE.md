@@ -32,7 +32,7 @@ npm test --prefix relay                          # relay tests (the e2e suite al
 - **Fixed rules:** the rules engine (`web/src/game/engine.ts`) and the Python environment must agree. Any rules or observation change needs a fixture in `contracts/` and tests on both sides.
 - **Observation contract:** the observation is versioned (`OBSERVATION_VERSION`). Never change features without bumping the version in TS, in Python and in the manifest.
 - **Judging bot strength:** measure bots with the league harness (head-to-head, Bradley–Terry Elo), not the old `arenaElo`. The v1 baseline is `training/reports/league-release-v1/`.
-- **Local storage:** player data lives under `gops.player-data.v1` and saved matches under `gops.match-in-progress.v1`. Adding fields is fine if missing values fall back to defaults; renaming or removing fields needs a schema bump.
+- **Local storage:** player data lives under `gops.player-data.v1` and saved matches under `gops.match-in-progress.v1`, and the last online room (its seat token and sealed bid) under `gops.friend-match.v1`. Adding fields is fine if missing values fall back to defaults; renaming or removing fields needs a schema bump.
 - **UI changes:** check both 1366×860 and 390×844 with screenshots, respect `prefers-reduced-motion`, and keep phone text ≥ 0.7 rem.
 - **Committing:** one commit per plan task. Tick its checkbox in the plan and add an entry to `docs/PROGRESS.md` in the same commit.
 - **Shipping (the user's standing instruction, 2026-12-21):** commit, push and merge finished work without asking. This replaces "the owner reviews and merges it" in `CONTROL_CENTER.md`.

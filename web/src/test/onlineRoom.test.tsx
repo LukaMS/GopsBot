@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { App } from '../App'
 import { CopyLink } from '../components/CopyLink'
+import { loadFriendMatch, saveFriendMatch } from '../game/storage'
 import { newRoomCode, parseRoomLink, readRoomCode, relayUrl, roomUrl } from '../net/onlineRoom'
+import { NO_SECRETS } from '../net/session'
 
 describe('a ?room= link', () => {
   it('names the room in capitals, mistyped or not', () => {
@@ -134,5 +136,85 @@ describe('sharing a link', () => {
     render(<CopyLink url="https://gops.test/?room=ABC234" label="Room link" shareText="Play me:" />)
     fireEvent.click(screen.getByRole('button', { name: 'Share' }))
     expect(share).toHaveBeenCalledWith({ text: 'Play me:', url: 'https://gops.test/?room=ABC234' })
+  })
+})
+
+describe('coming back to a room', () => {
+  const token = 'a'.repeat(32)
+  const saved = { room: 'K7MW3P', token, secrets: NO_SECRETS, status: 'playing' as const, friend: 'Ben', table: { round: 3, deckSize: 7, mine: 5, theirs: 2 } }
+  let sockets: { url: string; protocols: string[]; onmessage?: (event: { data: string }) => void; onclose?: (event: { code: number }) => void }[] = []
+  beforeEach(() => {
+    localStorage.clear()
+    sockets = []
+    vi.stubEnv('VITE_RELAY_URL', 'wss://relay.test')
+    vi.stubGlobal('scrollTo', () => {})
+    Element.prototype.scrollIntoView = () => {}
+    vi.stubGlobal('WebSocket', class {
+      static readonly OPEN = 1
+      constructor(readonly url: string, readonly protocols: string[]) { sockets.push(this) }
+      send() {}
+      close() {}
+    })
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    window.history.replaceState(null, '', '/')
+  })
+  const relay = (...frames: object[]) => act(async () => { for (const frame of frames) sockets.at(-1)?.onmessage?.({ data: JSON.stringify(frame) }) })
+
+  it('takes the saved seat again after a reload, without an invitation', async () => {
+    saveFriendMatch(saved)
+    window.history.replaceState(null, '', '/?room=K7MW3P')
+    render(<App />)
+    await act(async () => {})
+    expect(sockets).toHaveLength(1)
+    expect(sockets[0].url).toBe('wss://relay.test/room/K7MW3P?since=0&open=join')
+    expect(sockets[0].protocols[1]).toBe(token)
+  })
+
+  it('still shows the invitation to another room, or to one that was left', async () => {
+    saveFriendMatch({ ...saved, status: 'lobby', left: true })
+    window.history.replaceState(null, '', '/?room=K7MW3P')
+    const { unmount } = render(<App />)
+    expect(screen.getByRole('heading', { name: 'A seat is waiting for you.' })).toBeInTheDocument()
+    unmount()
+    saveFriendMatch(saved)
+    window.history.replaceState(null, '', '/?room=ABC234')
+    render(<App />)
+    // Accepting it would leave Ben waiting, so the match with him comes first.
+    fireEvent.click(screen.getByRole('button', { name: /^Join the room/ }))
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Your match with Ben in room K7MW3P isn’t over.')
+    expect(sockets).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Rejoin match' }))
+    await act(async () => {})
+    expect(window.location.search).toBe('?room=K7MW3P')
+    expect(sockets[0].protocols[1]).toBe(token)
+  })
+
+  it('offers the match on the home screen, and forgets it once the room is gone', async () => {
+    saveFriendMatch(saved)
+    render(<App />)
+    expect(screen.getByRole('heading', { name: 'Round 3 of 7 · You 5 — 2 Ben' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Rejoin match/ }))
+    await act(async () => {})
+    await act(async () => sockets[0].onclose?.({ code: 4002 }))
+    expect(screen.getByRole('heading', { name: 'There’s no such room.' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to home' }))
+    expect(screen.queryByRole('button', { name: /^Rejoin match/ })).toBeNull()
+    expect(loadFriendMatch()).toBeNull()
+  })
+
+  it('saves a new seat as soon as it has one, and leaves it to the tab that took it over', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /^Create a room/ }))
+    await act(async () => {})
+    expect(loadFriendMatch()).toBeNull()
+    await relay({ kind: 'welcome', seat: 'host', rivalOnline: false }, { kind: 'synced' })
+    const mine = loadFriendMatch()
+    expect(mine).toMatchObject({ status: 'lobby', token: sockets[0].protocols[1], room: window.location.search.slice(-6) })
+    await act(async () => sockets[0].onclose?.({ code: 4004 }))
+    expect(screen.getByRole('heading', { name: 'You’re playing somewhere else.' })).toBeInTheDocument()
+    expect(loadFriendMatch()).toMatchObject({ token: mine?.token })
   })
 })

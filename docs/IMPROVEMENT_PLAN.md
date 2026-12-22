@@ -249,7 +249,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 - **Verification:** the web checks and the e2e suite pass. In e2e the host creates a room, the guest joins by its link, they play and rematch, and a third page is refused; a mistyped code and a full room each show a clear message. Screenshots are checked at 1366×860 and 390×844.
 - ✅ Done (2026-12-22). The home screen's section is `components/FriendSection.tsx`, a link opens `components/FriendInvite.tsx`, and the lobby is `components/FriendLobby.tsx`; codes and links are in `net/onlineRoom.ts`. The section shows only in a build with a relay address, so the live site gets it with P7.8. Protocol version 2 adds a `ready` message that names the rules it agrees to, and a change of the rules asks both players again. A rematch keeps the rules and starts as soon as both ask. Leaving a room and coming back gives the same seat until the page is reloaded (P7.5).
 
-#### [ ] P7.5 [M] Drop-outs, reloads and resume
+#### [x] P7.5 [M] Drop-outs, reloads and resume
 - **Goal:** a friend match survives a reload, a lost connection and a closed tab.
 - **Deps:** P7.4
 - **Files:** `web/src/App.tsx`, `web/src/styles.css`, `web/src/components/`, `web/src/net/`, `web/src/game/storage.ts`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
@@ -262,6 +262,7 @@ Two players, each in their own browser, play a match in a private room. This is 
   - **Friend away:** a "<name> disconnected" banner and the match pauses. After 2 minutes, offer "Claim the win" or keep waiting. Leaving on purpose is a resignation.
   - **Offline:** a clear message and automatic retries; the bots stay playable.
 - **Verification:** the web checks and the e2e suite pass. An e2e test reloads one page after its commit and before the reveal, and both sides finish with the same result; closing a page shows the other player a disconnected banner. Unit tests cover a reload at every point of a round (before the commit, after it, after the rival's commit, after the reveal).
+- ✅ Done (2026-12-22). `takeOnlineSeat` (`net/onlineRoom.ts`) saves the seat and its secrets and reads them back; the storage functions are in `game/storage.ts`, and the banners in `components/DropOut.tsx`. Protocol version 3 adds `claim`, and a match's `outcome.by` can now be `claim`. A claim rests on the claiming player's own clock; nothing in the log proves the friend was away. `?friend=local` still loses a match when its tab reloads.
 
 #### [ ] P7.6 [M] Friend results, record and coach
 - **Goal:** the results page, the saved record and the coach's review for friend matches.
@@ -344,13 +345,12 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1, P7.2, P7.3 and P7.4. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.5–P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step and is ready now.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.5. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.6 and P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step and is ready now.
 
 | # | Task | Size | Model | Memory | Why this model |
 |---|---|---|---|---|---|
-| 1 | **P7.5** Drop-outs, reloads and resume | M | `opus` | **High**, 3.4 GB plus the relay | Races between a reload, a commit and a reveal |
-| 2 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
-| 3 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
+| 1 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
+| 2 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
@@ -397,3 +397,4 @@ The models the finished tasks were planned for, kept as a record:
 ## Added via Control Center
 
 - [ ] Decide the relay's message limit before rematches use it up
+- [ ] Let the relay vouch for a claimed win

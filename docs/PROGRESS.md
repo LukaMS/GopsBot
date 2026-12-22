@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-22)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches), P7.5 (a friend match survives reloads and drop-outs).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** P7.5 (drop-outs, reloads and resume), then P7.6 and P7.7. P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- **Next:** P7.6 (friend results, record and coach), then P7.7. P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
 - **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,27 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P7.5 Drop-outs, reloads and resume (2026-12-22)
+
+- **What it is:** a friend match survives a reload, a lost connection and a closed tab, with a sealed bid intact. When a friend disconnects, the match pauses, and after two minutes the win can be claimed.
+- **What is saved:** `gops.friend-match.v1` holds one room: the last one this browser took a seat in, with its seat token, the player's seed half, the sealed bid and its nonce, and a summary for the home screen. It is written at every change of the session, before the message that depends on it is sent, and dropped after a day or once the relay says the room is gone.
+- **Coming back:**
+  - A reload at `?room=CODE` goes straight to the seat, with no invitation. The home screen has a "Rejoin match" banner, or "Back to the room" for a lobby that wasn't left on purpose.
+  - A bid that was saved but never reached the log is sent after the reload with the same card and nonce. It can't be changed.
+  - A player who comes back after both asked for a rematch is dealt in without another "Ready".
+  - While a friend match is going, opening another room asks the player to finish or resign it first.
+- **Friend away:** a drop-out shows after 1.5 s, so a reload normally passes unnoticed. Then nobody can bid until they are back. "Keep waiting" brings the offer again after two more minutes. The time starts over after this browser's own connection was down.
+- **Offline:** the table says so, reconnects automatically, and offers "Back to home", which isn't a resignation. A room that can't be reached says so after 5 s and is tried until it answers.
+- **Protocol version 3, a new `claim` message:** it names the last log entry the player had seen, and is void if the friend sent anything after that. `outcome.by` is then `claim`, which P7.6 has to handle in the record. The relay didn't change.
+- **Transport changes:** `onPresence` now tells a new listener at once whether the friend is there, so a player who arrives while they are away knows. `onConnection` reports this browser's own connection, and the browser's `offline` event counts as a lost connection without waiting for a ping.
+- **Known limits:**
+  - **A claim isn't proven.** Presence isn't in the log, so a modified client could claim a win while the friend is there. The relay would have to vouch for the absence; that is a separate task in Control Center.
+  - Opening the room's link in a second tab of the same browser takes the seat over from the first tab, because both share the saved seat. To play against yourself, use a private window or `?friend=local`.
+  - `?friend=local` isn't saved: its log lives in the host's tab.
+  - "Finish now" has to be pressed again after a reload.
+- **Tests:** 426 unit tests (42 new) and 116 e2e runs on the two projects (8 new). A reload is tested at seven points of a round from both seats, each played on to the end. Four new tests in `e2e/online.spec.ts` go through the real local relay: reloads with a bid on the table, a closed page and "Rejoin match", a claim, and no network.
+- **Screenshots checked** at 1366×860 and 390×844 with 16-character names: both banners, the claim and its result, the home banner and the dialog.
 
 ### P7.4 Lobby, invite links and rematch (2026-12-22)
 

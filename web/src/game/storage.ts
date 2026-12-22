@@ -1,10 +1,12 @@
 import { justUnlocked, unlockAchievements, isAchievementUnlock, type AchievementInput, type AchievementStatus, type AchievementUnlock } from './achievements'
 import { dailyKey, isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
 import { applyBidPair, FULL_DECK, isDeckSize, isPrizeOrder, isTieRule, startMatch, STANDARD_ORDER, STANDARD_TIES, type CardLabelStyle, type DeckSize, type Difficulty, type MatchState, type MatchWinner, type PrizeOrder, type Rank, type TieRule } from './engine'
-import { isValidName } from '../net/protocol'
+import { isSecret, isValidName } from '../net/protocol'
+import type { Secrets } from '../net/session'
 
 const STORAGE_KEY = 'gops.player-data.v1'
 const MATCH_KEY = 'gops.match-in-progress.v1'
+const FRIEND_KEY = 'gops.friend-match.v1'
 const SCHEMA_VERSION = 1
 const MAX_MATCHES = 100
 
@@ -295,6 +297,7 @@ export function recordForfeit(state: MatchState, difficulty: Difficulty, modelVe
 export function clearPlayerData(): PlayerData {
   storageWrite(() => localStorage.removeItem(STORAGE_KEY))
   storageWrite(() => localStorage.removeItem(MATCH_KEY))
+  storageWrite(() => localStorage.removeItem(FRIEND_KEY))
   return defaults
 }
 
@@ -375,4 +378,78 @@ export function loadMatchInProgress(): SavedMatch | null {
 
 export function clearMatchInProgress(): void {
   storageWrite(() => localStorage.removeItem(MATCH_KEY))
+}
+
+// --------------------------------------------------------------------------- friend match
+
+/** The relay deletes a room nobody has used for this long (`IDLE_MS` in relay/src/room.ts). */
+const ROOM_LIFE_MS = 24 * 60 * 60_000
+
+/** The last online room this browser took a seat in, with what it takes to go on there after a reload (plan P7.5). */
+export interface SavedFriendMatch {
+  readonly savedAt: string
+  readonly room: string
+  /** The seat's secret: whoever has it has the seat. */
+  readonly token: string
+  readonly secrets: Secrets
+  readonly status: 'lobby' | 'playing' | 'finished'
+  /** The friend's name; empty while nobody has joined, or if they gave none. */
+  readonly friend: string
+  readonly table?: { readonly round: number; readonly deckSize: number; readonly mine: number; readonly theirs: number }
+  /** The player left the lobby on purpose, so it isn't offered on the home screen. The code still gives the seat back. */
+  readonly left?: boolean
+}
+
+function isCount(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0
+}
+
+/** A damaged secret is dropped, as if it had never been saved. */
+function readSecrets(value: Partial<Secrets> | undefined): Secrets {
+  const { seed, bid } = value ?? {}
+  return {
+    seed: seed && isCount(seed.game) && isSecret(seed.half) ? { game: seed.game, half: seed.half } : null,
+    bid: bid && isCount(bid.game) && isCount(bid.round) && isCount(bid.bid) && isSecret(bid.nonce) ? { game: bid.game, round: bid.round, bid: bid.bid, nonce: bid.nonce } : null,
+  }
+}
+
+export function saveFriendMatch(saved: Omit<SavedFriendMatch, 'savedAt'>): void {
+  storageWrite(() => localStorage.setItem(FRIEND_KEY, JSON.stringify({ schemaVersion: SCHEMA_VERSION, savedAt: new Date().toISOString(), ...saved })))
+}
+
+export function loadFriendMatch(now = Date.now()): SavedFriendMatch | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(FRIEND_KEY) || 'null') as (Partial<SavedFriendMatch> & { readonly schemaVersion?: number }) | null
+    if (!stored) return null
+    const { savedAt, room, token, status, friend, table } = stored
+    const age = now - Date.parse(String(savedAt))
+    if (stored.schemaVersion !== SCHEMA_VERSION || !savedAt || !(age < ROOM_LIFE_MS) || typeof room !== 'string' || !isSecret(token)
+      || (status !== 'lobby' && status !== 'playing' && status !== 'finished')) {
+      clearFriendMatch()
+      return null
+    }
+    const tableValid = table && [table.round, table.deckSize, table.mine, table.theirs].every(isCount)
+    return {
+      savedAt, room, token, status,
+      secrets: readSecrets(stored.secrets),
+      friend: isValidName(friend) ? friend : '',
+      ...(tableValid ? { table } : {}),
+      ...(stored.left === true ? { left: true } : {}),
+    }
+  } catch {
+    clearFriendMatch()
+    return null
+  }
+}
+
+/** The player left this room on purpose. A match that is still going can be rejoined all the same. */
+export function leaveFriendRoom(room: string): void {
+  const saved = loadFriendMatch()
+  if (saved?.room === room && saved.status === 'lobby') saveFriendMatch({ ...saved, left: true })
+}
+
+/** Forgets the saved room, or only if it is `room`. */
+export function clearFriendMatch(room?: string): void {
+  if (room !== undefined && loadFriendMatch()?.room !== room) return
+  storageWrite(() => localStorage.removeItem(FRIEND_KEY))
 }

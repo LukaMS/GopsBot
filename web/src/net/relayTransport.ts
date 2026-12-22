@@ -63,12 +63,14 @@ export interface RelayTransport extends RoomTransport {
 export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions): Promise<RelayTransport> {
   const inbox = new OrderedInbox(since)
   const presence = new Listeners<Presence>()
+  const connection = new Listeners<boolean>()
   const outbox = new Map<string, unknown>()
   const idPrefix = newSecret()
   let ids = 0
   let socket: WebSocket | null = null
   let seat: Seat | null = null
   let rivalOnline = false
+  let connected = true
   let synced = false
   let done = false
   let attempt = 0
@@ -95,6 +97,12 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
 
   const transmit = (id: string, body: unknown) => socket?.send(JSON.stringify({ kind: 'send', id, body } satisfies ClientFrame))
 
+  function setConnected(now: boolean): void {
+    if (now === connected) return
+    connected = now
+    connection.emit(now)
+  }
+
   function handle(frame: ServerFrame): void {
     switch (frame.kind) {
       case 'entry':
@@ -105,6 +113,7 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
         synced = true
         for (const [id, body] of outbox) transmit(id, body)
         markReady()
+        setConnected(true)
         return
       case 'presence':
         if (frame.seat === seat || frame.online === rivalOnline) return
@@ -170,6 +179,7 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
   function lost(): void {
     detach()
     if (done) return
+    if (seat) setConnected(false)
     const wait = Math.min(FIRST_RETRY_MS * 2 ** attempt, LONGEST_RETRY_MS)
     attempt += 1
     // Somewhere between half and all of it, so two players cut off together don't return in step.
@@ -207,6 +217,11 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
     } else check()
   }
 
+  /** The device has no network, so don't wait for a ping to find out. */
+  function cutOff(): void {
+    if (seat && retryTimer === undefined) lost()
+  }
+
   function stop(): void {
     done = true
     detach()
@@ -214,6 +229,7 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
     clearTimeout(giveUpTimer)
     clearInterval(pingTimer)
     window.removeEventListener('online', wake)
+    window.removeEventListener('offline', cutOff)
     document.removeEventListener('visibilitychange', wake)
   }
 
@@ -240,9 +256,10 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
       },
       onPresence(handler) {
         const unsubscribe = presence.add(handler)
-        if (rivalOnline) handler({ seat: otherSeat(mySeat), online: true })
+        handler({ seat: otherSeat(mySeat), online: rivalOnline })
         return unsubscribe
       },
+      onConnection: (handler) => connection.add(handler),
       close() {
         closed = true
         if (!done) stop()
@@ -256,6 +273,7 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
   }, GIVE_UP_MS)
   const pingTimer = setInterval(check, PING_EVERY_MS)
   window.addEventListener('online', wake)
+  window.addEventListener('offline', cutOff)
   document.addEventListener('visibilitychange', wake)
   connect()
   return result
