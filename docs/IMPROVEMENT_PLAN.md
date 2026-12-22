@@ -198,7 +198,7 @@ Two players, each in their own browser, play a match in a private room. This is 
   - **Transport** (`net/transport.ts`): an interface for an ordered, replayable room log (`connect(room, seat, since)`, `send`, `onMessage(seq, message)`, `onPresence`). Two implementations here: in memory for tests, and `BroadcastChannel` for two tabs of one browser.
   - ✅ Done (2026-12-17). `web/src/net/`: `protocol.ts` (messages, hashes), `session.ts` (the reducer `step`/`replay` and `viewSession`), `friendSession.ts` (one player's side, which sends the hello, the seed exchange and the reveals itself), `transport.ts` (`MemoryRoom` and `connectBroadcast`), `sha256.ts`. Two changes from the plan. The hashes use a small synchronous SHA-256 instead of `crypto.subtle`, so the reducer stays pure and synchronous; it matches `crypto.subtle` on every length from 0 to 300 bytes. `onMessage` hands over one log entry `{ seq, from, body }`, where the transport sets `from`, not the sender. Faults: `malformed`, `version`, `wrong-seat`, `out-of-turn`, `repeated`, `wrong-round`, `early-reveal`, `bad-reveal`, `illegal-card`, `bad-seed` and `gap`. Each is final and leaves the score as it was. 47 new unit tests.
 
-#### [ ] P7.2 [L] The table against a human rival
+#### [x] P7.2 [L] The table against a human rival
 - **Goal:** split the match flow in `App.tsx` so the rival is either the bot worker or a friend session, and play a whole friend match between two tabs of one browser (`?friend=local`, the `BroadcastChannel` transport from 7.1).
 - **Deps:** none
 - **Files:** `web/src/App.tsx`, `web/src/styles.css`, `web/src/components/`, `web/src/net/`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
@@ -213,6 +213,7 @@ Two players, each in their own browser, play a match in a private room. This is 
   - **Separate from bot play:** a friend match never touches the saved bot match (`gops.match-in-progress.v1`) or the bot record.
 - **Out:** online rooms (P7.3), the lobby (P7.4), reloads (P7.5), the saved record (P7.6)
 - **Verification:** the web checks and the e2e suite pass, every existing e2e test included. A new e2e test with two pages plays a full 7-card match to the same result on both screens, at 1366×860 and 390×844, with axe clean and reduced motion respected.
+- ✅ Done (2026-12-22). The table is `components/GameTable.tsx`, with one reveal in `components/useReveal.ts`; `App.tsx` drives it for bots and `components/FriendMatch.tsx` for friends. `net/localRoom.ts` hands out the two seats with Web Locks and reads the rules and name from the link. `FriendSession.finish()` plays the remaining cards. The result card is minimal until P7.6, and a closed or reloaded tab isn't announced until P7.5.
 
 #### [ ] P7.3 [M] Online rooms: the relay and its client
 - **Goal:** a Cloudflare Worker with one Durable Object per room that relays and stores a room's messages over WebSocket (`relay/`), and the browser transport that talks to it (`web/src/net/relayTransport.ts`).
@@ -341,16 +342,15 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15 and 7.1. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.2–P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step, after P7.3.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.3–P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step, after P7.3.
 
 | # | Task | Size | Model | Memory | Why this model |
 |---|---|---|---|---|---|
-| 1 | **P7.2** The table against a human rival | L | `opus` | **High**, 3.4 GB (e2e) | Restructures the core match flow in `App.tsx`; every existing e2e must survive |
-| 2 | **P7.3** Online rooms: the relay and its client | M | `opus` | **High**, 3.4 GB plus the relay | A new deployable, reconnect logic and CI wiring |
-| 3 | **P7.4** Lobby, invite links and rematch | M | `opus` | **High**, 3.4 GB plus the relay | UI flow across two browsers |
-| 4 | **P7.5** Drop-outs, reloads and resume | M | `opus` | **High**, 3.4 GB plus the relay | Races between a reload, a commit and a reveal |
-| 5 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
-| 6 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
+| 1 | **P7.3** Online rooms: the relay and its client | M | `opus` | **High**, 3.4 GB plus the relay | A new deployable, reconnect logic and CI wiring |
+| 2 | **P7.4** Lobby, invite links and rematch | M | `opus` | **High**, 3.4 GB plus the relay | UI flow across two browsers |
+| 3 | **P7.5** Drop-outs, reloads and resume | M | `opus` | **High**, 3.4 GB plus the relay | Races between a reload, a commit and a reveal |
+| 4 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
+| 5 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
@@ -391,3 +391,4 @@ The models the finished tasks were planned for, kept as a record:
 | 20 | **6.14** Coach: grade against the rival you faced | L | `opus` | A new measure, replaying stateful engines, and grade limits tuned on a calibration run |
 | 21 | **6.15** Coach: flat rounds and readability | M | `opus` | Reads the Expert's opponent model; the wording has to stay honest about what it shows |
 | 22 | **7.1** Friend-match protocol and session | M | `opus` | Fairness rules and a state machine where a subtle hole lets a player cheat or a match diverge |
+| 23 | **P7.2** The table against a human rival | L | `opus` | Restructured the core match flow in `App.tsx`; every existing e2e had to survive |

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Difficulty } from '../game/engine'
 import { personaFor } from '../game/personas'
 
@@ -40,9 +41,7 @@ function Glyph({ id }: { id: Difficulty }) {
   }
 }
 
-/** A round badge in the rival's accent colour. Decorative: the name always sits next to it in text. */
-export function Crest({ difficulty, size = 40, className = '' }: { difficulty: Difficulty; size?: number; className?: string }) {
-  const persona = personaFor(difficulty)
+function Badge({ fill, size, className, children }: { fill: string; size: number; className: string; children: ReactNode }) {
   return (
     <svg
       className={`crest ${className}`.trim()}
@@ -52,10 +51,25 @@ export function Crest({ difficulty, size = 40, className = '' }: { difficulty: D
       aria-hidden="true"
       focusable="false"
     >
-      <circle cx="16" cy="16" r="15" fill={persona.accent} stroke="#0e2d27" strokeWidth="1.5" />
+      <circle cx="16" cy="16" r="15" fill={fill} stroke="#0e2d27" strokeWidth="1.5" />
       <g fill="#0e2d27" stroke="#0e2d27" strokeLinecap="round" strokeLinejoin="round">
-        <Glyph id={difficulty} />
+        {children}
       </g>
     </svg>
+  )
+}
+
+/** A round badge in the rival's accent colour. Decorative: the name always sits next to it in text. */
+export function Crest({ difficulty, size = 40, className = '' }: { difficulty: Difficulty; size?: number; className?: string }) {
+  return <Badge fill={personaFor(difficulty).accent} size={size} className={className}><Glyph id={difficulty} /></Badge>
+}
+
+/** A friend's badge (plan 7.2): a plain figure on card stock, since a person has no persona or colour. */
+export function FriendCrest({ size = 40, className = '' }: { size?: number; className?: string }) {
+  return (
+    <Badge fill="#ece5d5" size={size} className={className}>
+      <circle cx="16" cy="12.4" r="3.9" stroke="none" />
+      <path d="M8.8 23.4a7.2 6.2 0 0 1 14.4 0Z" stroke="none" />
+    </Badge>
   )
 }

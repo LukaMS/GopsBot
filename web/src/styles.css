@@ -380,7 +380,8 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 .bid-button { min-width: 180px; min-height: 44px; margin-top: 4px; padding: 0 8px 0 19px; display: flex; justify-content: space-between; align-items: center; border: 0; background: var(--red); color: #fff; font-size: .7rem; font-weight: 800; cursor: pointer; }
 .bid-button span { width: 34px; height: 32px; display: grid; place-items: center; background: rgba(255,255,255,.12); }
 .bid-button:disabled { background: rgba(247,243,233,.12); color: rgba(247,243,233,.4); cursor: not-allowed; }
-.finish-button { margin-top: 8px; min-height: 36px; padding: 6px 4px; border: 0; border-bottom: 1px solid currentColor; background: none; color: var(--felt-soft); font-size: .7rem; font-weight: 750; letter-spacing: .04em; cursor: pointer; }
+.table-actions { margin-top: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; }
+.finish-button { min-height: 36px; padding: 6px 4px; border: 0; border-bottom: 1px solid currentColor; background: none; color: var(--felt-soft); font-size: .7rem; font-weight: 750; letter-spacing: .04em; cursor: pointer; }
 .finish-button:hover:not(:disabled) { color: var(--paper); }
 .finish-button:disabled { opacity: .5; cursor: not-allowed; }
 .key-hint { display: none; margin: 10px 0 0; color: var(--felt-soft); font-size: .62rem; }
@@ -822,4 +823,35 @@ button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px r
   .prize-queue ol { gap: 3px; }
   .queue-title, .queue-points { font-size: .7rem; letter-spacing: .02em; text-transform: none; }
   .queue-card { min-width: 19px; height: 25px; font-size: .72rem; }
+}
+
+/* A friend's match (plan 7.2): bids lie face down until both are in, then turn over where they lie. */
+.sealed-card { width: 78px; height: 112px; border-radius: 8px; }
+.sealed-card.down { border: 3px solid #e7dfcc; background: repeating-linear-gradient(45deg, #b65448 0 2px, #a4453b 2px 5px); box-shadow: 0 10px 24px rgba(7,27,22,.17); }
+.sealed-card.empty { border: 2px dashed rgba(247,243,233,.3); }
+.bid-slot.human .sealed-card.down { animation: seal-from-human calc(.3s * var(--motion-scale, 1)) ease-out both; }
+.bid-slot.bot .sealed-card.down { animation: seal-from-rival calc(.3s * var(--motion-scale, 1)) ease-out both; }
+.duel.from-sealed .bid-slot .bid-flip { animation-name: bid-turn; }
+.table.has-sealed .prize-deck, .table.has-sealed .carry-badge { opacity: 0; }
+button.playing-card.compact.locked { opacity: .4; transform: translateY(-7px); }
+.rival-has-bid { color: #f0c795; }
+/* A friend's name is shown as typed, and a long one is cut rather than pushing the table about. */
+.seat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.score-ribbon span.seat-name, .bid-slot .seat-name, .final-score div .seat-name { letter-spacing: .02em; text-transform: none; }
+.bid-slot .seat-name { max-width: 110px; margin-inline: -16px; }
+.final-score div .seat-name { max-width: 180px; }
+.history-list li:has(.seat-name) { padding-block: 6px; }
+.ledger-bids .seat-name { display: inline-block; max-width: 48px; vertical-align: bottom; }
+.score-ribbon > div { min-width: 0; }
+.results-card h1.friend-title { font-size: clamp(2.4rem, 7vw, 4.4rem); overflow-wrap: anywhere; }
+.results-actions a.primary-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+@keyframes seal-from-human { from { transform: translateY(46px); opacity: 0; } }
+@keyframes seal-from-rival { from { transform: translateY(-46px); opacity: 0; } }
+@keyframes bid-turn { 0%, 40% { transform: perspective(500px); opacity: 1; } 70% { transform: perspective(500px) rotateY(90deg); } 70.01% { transform: perspective(500px) rotateY(-90deg); } 100% { transform: perspective(500px); opacity: 1; } }
+@media (max-width: 620px) {
+  .sealed-card { width: 56px; height: 80px; }
+  .bid-slot .seat-name { max-width: 76px; margin-inline: -10px; }
+  .score-ribbon span.seat-name { max-width: 62px; }
+  .ledger-bids .seat-name { max-width: 130px; }
+  .final-score div .seat-name { max-width: 120px; font-size: .7rem; }
 }

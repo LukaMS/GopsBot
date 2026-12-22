@@ -2,12 +2,12 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-12-21)
+## Status (2026-12-22)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session, not yet wired into the app).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** P7.2 (the table against a human rival, two tabs over `BroadcastChannel`), then P7.3–P7.7. P7.8 (the relay's deploy) is the user's. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- **Next:** P7.3 (online rooms: the relay and its client), then P7.4–P7.7. P7.8 (the relay's deploy) is the user's. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
 - **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,25 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P7.2 The table against a human rival (2026-12-22)
+
+- **What it is:** `?friend=local` opens a table shared by two tabs of one browser. The first tab is the host, the second the guest, and the match starts when both are there. A third tab is told both seats are taken. Nothing on the home screen links to it yet (P7.4).
+- **Trying it by hand:** open `/?friend=local&cards=7&name=Ana`, then press "Open the second tab". The host's address sets the rules with a challenge link's `cards`, `ties` and `order`; `name` sets that tab's name (default "Player 1" and "Player 2").
+- **The split:**
+  - `components/GameTable.tsx` is the table for either rival: it shows the match it is given and reports bids. It owns the selected card, the keyboard, the ledger sheet and its dialogs. All its markup came out of `App.tsx`.
+  - `components/useReveal.ts` is the one reveal sequence (flip, settle, skip, sounds), used by both flows.
+  - `App.tsx` keeps the bot flow. `components/FriendMatch.tsx` is the friend flow and has its own state, so the code that saves bot matches never sees a friend match.
+  - `net/localRoom.ts` reads the link and hands out the seats with Web Locks, which the browser frees when a tab closes. `FriendMatch` takes its seat through a `takeSeat` function that returns a room, seat, transport and release; P7.3 can pass one for the relay.
+- **How the screen follows the session:** the session can be a round ahead of the screen (the friend may bid again during my reveal). `FriendMatch` shows one round at a time and holds "has bid" back until the reveal is over.
+- **Finish now:** `FriendSession.finish()` bids the lowest card in this round and each later one, and refuses while the result is open. The finishing player gets no reveals; the friend keeps theirs, or finishes too.
+- **Resigning:** the Resign button and the GOPS button ask the same question. P7.2 has a small result card with the winner, score and reason; the chart, key moments and round table are P7.6.
+- **Bug fixed on the way:** under "ties discard", "Finish now" against a bot could be offered and do nothing, because the button counted the discarded points and the action didn't.
+- **Tests:** 343 unit tests (15 new: the table over an in-memory room, `finish`, the link and the seats). `e2e/friend.spec.ts` has three tests in both projects, at 1366×860 and 390×844: a full 7-card match with the same result in both tabs, axe clean, reduced motion on one side, no model requested and the bot's saved match and record byte for byte unchanged; finishing early; and resigning with a third tab turned away. All 102 e2e tests pass; none of the 96 earlier ones was changed.
+- **Screenshots checked** at both sizes with a 16-character name: the lobby, waiting, has bid, a tie, a carried pot, finishing and the result.
+- **Known limits, for P7.5:**
+  - A closed or reloaded tab isn't announced; the other player waits and can resign. If the host's tab reloads, its log is gone and both tabs must reopen the link.
+  - A guest who reloads after bidding has lost the sealed card. The tab says so and offers to resign.
 
 ### Finished work ships by itself (2026-12-21, not a plan task)
 

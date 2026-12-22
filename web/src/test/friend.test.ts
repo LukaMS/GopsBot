@@ -635,6 +635,68 @@ describe('replaying a friend match', () => {
   })
 })
 
+describe('finishing a decided match', () => {
+  const SPRINT: MatchRules = { deckSize: 7, tieRule: 'carry', prizeOrder: 'hidden' }
+
+  /** The host bids one above the guest's lowest card until the result is decided. */
+  async function decide(room: MemoryRoom, host: FriendSession, guest: FriendSession) {
+    for (;;) {
+      try {
+        host.finish()
+        return
+      } catch (error) {
+        expect(String(error)).toMatch(/still open/)
+      }
+      const low = guest.view.match?.remainingHumanBids[0] as Rank
+      host.bid(host.view.match?.remainingHumanBids.find((card) => card > low) as Rank)
+      guest.bid(low)
+      await room.settle()
+    }
+  }
+
+  it('plays one side lowest first while the other keeps choosing', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    expect(() => host.finish()).toThrow(/still open/)
+    await decide(room, host, guest)
+    const from = host.view.match?.history.length ?? 0
+    const hand = [...(host.view.match?.remainingHumanBids ?? [])]
+    expect(host.finishing).toBe(true)
+    expect(host.lockedBid).toBe(hand[0])
+    await room.settle()
+    while (guest.view.phase === 'bidding') {
+      expect(guest.view.rivalSealed).toBe(true)
+      guest.bid(guest.view.match?.remainingHumanBids.at(-1) as Rank)
+      await room.settle()
+    }
+    expect(host.view.phase).toBe('finished')
+    expect(host.view.outcome?.result).toBe('win')
+    expect(host.view.match?.history.slice(from).map((round) => round.humanBid)).toEqual(hand)
+    expectMirrored(host, guest)
+    expect(host.shared.fault).toBeNull()
+  })
+
+  it('runs to the end by itself when both sides finish', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    await decide(room, host, guest)
+    guest.finish()
+    for (let pass = 0; pass < 10; pass += 1) await room.settle()
+    expect(host.view.phase).toBe('finished')
+    expect(host.view.match?.history).toHaveLength(7)
+    expectMirrored(host, guest)
+  })
+
+  it('leaves a bid that is already sealed alone', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    expect(host.lockedBid).toBeNull()
+    host.bid(4)
+    expect(host.lockedBid).toBe(4)
+    await room.settle()
+    guest.bid(2)
+    await room.settle()
+    expect(host.lockedBid).toBeNull()
+  })
+})
+
 // ---------------------------------------------------------------------------
 // Two tabs: the BroadcastChannel transport
 

@@ -1,4 +1,5 @@
 import type { Rank } from '../game/engine'
+import { discardedPoints, matchOutlook } from '../game/table'
 import {
   PROTOCOL_VERSION,
   bidCommitHash,
@@ -29,8 +30,8 @@ export interface FriendSessionOptions {
 /**
  * One player's side of a friend match (plan 7.1). It reduces the room's log with `step`, and does
  * the protocol's chores itself: the hello, the seed exchange once the player is ready, and the
- * reveal once both bids are sealed. The player's own moves are `ready`, `bid`, `resign` and
- * `rematch`. It acts only after the transport's backlog has arrived, so a reconnect never resends.
+ * reveal once both bids are sealed. The player's own moves are `ready`, `bid`, `finish`, `resign`
+ * and `rematch`. It acts only after the transport's backlog has arrived, so a reconnect never resends.
  *
  * Listeners run whenever the view or the secrets change, and before a message that depends on a
  * new secret is sent, so a listener that saves the secrets can't lose a sealed bid.
@@ -48,6 +49,7 @@ export class FriendSession {
   private readonly listeners = new Set<(view: LocalView) => void>()
   private readyFor: number | null = null
   private rematchFor: number | null = null
+  private finishingGame: number | null = null
   private synced = false
   private closed = false
   private readonly unsubscribe: () => void
@@ -79,6 +81,17 @@ export class FriendSession {
 
   get secrets(): Secrets {
     return this.secretsNow
+  }
+
+  /** The card this player has chosen for the current round. It is final, even before its commit is in the log. */
+  get lockedBid(): Rank | null {
+    const bid = this.secretsNow.bid
+    return bid && this.state.status === 'playing' && bid.game === this.state.game && bid.round === this.state.match?.round ? bid.bid : null
+  }
+
+  /** Whether this player's remaining cards play themselves in this match (see `finish`); it stays on once the match is over. */
+  get finishing(): boolean {
+    return this.finishingGame === this.state.game
   }
 
   subscribe(listener: (view: LocalView) => void): () => void {
@@ -115,6 +128,19 @@ export class FriendSession {
       round: match.round,
       hash: bidCommitHash(matchId(this.room, this.state.game), match.round, this.seat, rank, nonce),
     }))
+  }
+
+  /**
+   * Once the result is decided: bids this player's lowest card in this round and every later one.
+   * The friend's side doesn't change; they may do the same or keep choosing.
+   */
+  finish(): void {
+    const match = this.view.match
+    if (this.state.status !== 'playing' || !match) throw new Error('There is no match to finish.')
+    if (matchOutlook(match.humanScore, match.botScore, match.deckSize, discardedPoints(match.history)) === 'open') throw new Error('The result is still open.')
+    this.finishingGame = this.state.game
+    this.act()
+    this.emit()
   }
 
   resign(): void {
@@ -192,6 +218,10 @@ export class FriendSession {
       if (sealed) {
         this.sendOnce(`reveal:${game}:${sealed.round}`, () => ({ type: 'reveal', round: sealed.round, bid: sealed.bid, nonce: sealed.nonce }))
       }
+    }
+
+    if (state.status === 'playing' && this.finishing && this.lockedBid === null && !state.commits[me]) {
+      this.bid(Math.min(...(this.view.match?.remainingHumanBids ?? [])) as Rank)
     }
 
     if (state.status === 'finished' && this.rematchFor === game && !state.rematch[me]) {

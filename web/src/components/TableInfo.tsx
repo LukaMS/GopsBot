@@ -8,15 +8,17 @@ interface BotHandProps {
   readonly justPlayed?: Rank | null
   /** Cards in the deal: 13, or a quick game's 9 or 7. */
   readonly deckSize?: number
+  /** Whose cards they are: "Bot", or a friend's name. */
+  readonly owner?: string
 }
 
 /** The bot's bids in fixed rank order: played cards are public, so they fade to outlines. */
-export function BotHand({ remaining, justPlayed = null, deckSize = FULL_DECK }: BotHandProps) {
+export function BotHand({ remaining, justPlayed = null, deckSize = FULL_DECK, owner = 'Bot' }: BotHandProps) {
   const rankLabel = useRankLabel()
   const held = new Set(remaining)
   const summary = remaining.length ? remaining.map(rankLabel).join(', ') : 'none'
   return (
-    <div className="bot-hand" role="img" aria-label={`Bot's remaining cards: ${summary}`}>
+    <div className="bot-hand" role="img" aria-label={`${owner}'s remaining cards: ${summary}`}>
       {deckRanks(deckSize).map((rank) => (
         <span
           key={rank}
@@ -40,17 +42,23 @@ const PRIZE_STATUS_LABEL: Record<PrizeStatus, string> = {
   discarded: 'discarded after a tie',
 }
 
-function prizeStatusLabel(status: PrizeStatus, names?: { readonly human: string; readonly bot: string }): string {
+/** Who the two sides are. Without `human`, that side is you. */
+interface SideNames {
+  readonly human?: string
+  readonly bot: string
+}
+
+function prizeStatusLabel(status: PrizeStatus, names?: SideNames): string {
   if (!names) return PRIZE_STATUS_LABEL[status]
-  if (status === 'human') return `won by ${names.human}`
+  if (status === 'human') return `won by ${names.human ?? 'you'}`
   if (status === 'bot') return `won by ${names.bot}`
   return PRIZE_STATUS_LABEL[status]
 }
 
 interface PrizeStripProps {
   readonly statuses: ReadonlyMap<Rank, PrizeStatus>
-  /** Who the two sides are; the game says You and Bot, watch mode names both players. */
-  readonly names?: { readonly human: string; readonly bot: string }
+  /** The game says You and Bot, a friend match names the friend, and watch mode names both players. */
+  readonly names?: SideNames
   /** The deal's tie rule: the legend names the dashed slots "Carried" or "Discarded". */
   readonly ties?: TieRule
 }
