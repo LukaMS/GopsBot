@@ -16,7 +16,7 @@ async function enterBeginnerTable(page: Page) {
 
 async function waitForNextRound(page: Page, round: number) {
   await expect(page.locator('section.table')).not.toHaveClass(/is-revealing/, { timeout: 8000 })
-  await expect(page.locator('.round-marker strong')).toHaveText(String(round).padStart(2, '0'))
+  await expect(page.locator('.round-marker strong')).toHaveText(String(round))
 }
 
 test('the first screen links to the rival picker', async ({ page }) => {
@@ -66,7 +66,7 @@ test('plays from the keyboard and by tapping the selected card again', async ({ 
   await page.keyboard.press('k')
   await expect(page.getByRole('button', { name: 'Bid K of spades, selected' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByText('Select a bid')).toBeVisible()
+  await expect(page.locator('.bid-button')).toHaveText('Choose a card')
   await page.keyboard.press('q')
   await page.keyboard.press('Enter')
   await expect(page.locator('.bid-slot.human .card-corner')).toHaveText('Q')
@@ -75,7 +75,7 @@ test('plays from the keyboard and by tapping the selected card again', async ({ 
 
   // Keys for cards already played do nothing.
   await page.keyboard.press('q')
-  await expect(page.getByText('Select a bid')).toBeVisible()
+  await expect(page.locator('.bid-button')).toHaveText('Choose a card')
 
   const ace = page.getByRole('button', { name: /^Bid A of spades/ })
   await ace.click()
@@ -87,29 +87,29 @@ test('plays from the keyboard and by tapping the selected card again', async ({ 
 
 test('settings change the table immediately and persist', async ({ page }) => {
   await enterBeginnerTable(page)
-  await page.getByRole('button', { name: 'Open settings' }).click()
+  await page.getByRole('button', { name: 'Settings' }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings' })
   await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('switch', { name: /Table helpers/ })).not.toBeChecked()
   // Click the visible labels, as a player would; the inputs underneath carry the state.
   await dialog.getByText('1 · 11 · 12 · 13').click()
   await dialog.getByText('Fast', { exact: true }).click()
-  await dialog.getByText('Counting aids').click()
+  await dialog.getByText('Table helpers').click()
   // Sounds are off until the player opts in.
   await expect(dialog.getByRole('switch', { name: /Sound effects/ })).not.toBeChecked()
   await dialog.getByText('Sound effects').click()
   await expect(dialog.getByRole('switch', { name: /Sound effects/ })).toBeChecked()
   await expect(dialog.getByRole('radio', { name: '1 · 11 · 12 · 13' })).toBeChecked()
   await expect(dialog.getByRole('radio', { name: 'Fast' })).toBeChecked()
-  await expect(dialog.getByRole('switch', { name: /Counting aids/ })).not.toBeChecked()
+  await expect(dialog.getByRole('switch', { name: /Table helpers/ })).toBeChecked()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Open settings' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused()
 
-  // Numbers instead of faces, and no counting aids on the table.
+  // Numbers instead of faces, and the helpers on the table.
   await expect(page.getByRole('button', { name: /^Bid 13 of spades/ })).toBeVisible()
-  await expect(page.getByRole('img', { name: /^Bot's remaining cards:/ })).toHaveCount(0)
-  await expect(page.getByRole('list', { name: 'Prize cards' })).toHaveCount(0)
-  await expect(page.getByText('The table is clear')).toBeVisible()
+  await expect(page.getByRole('img', { name: /^Pip's remaining cards: 1, 2/ })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Prize cards' })).toBeVisible()
 
   // Fast mode halves both the reveal beats and the card animations.
   await expect(page.locator('main.game-shell')).toHaveAttribute('style', /--motion-scale: 0\.5/)
@@ -122,9 +122,9 @@ test('settings change the table immediately and persist', async ({ page }) => {
   await page.reload()
   await page.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.getByRole('button', { name: /^Bid 12 of spades/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Open settings' }).click()
+  await page.getByRole('button', { name: 'Settings' }).click()
   await expect(page.getByRole('radio', { name: 'Fast' })).toBeChecked()
-  await expect(page.getByRole('switch', { name: /Counting aids/ })).not.toBeChecked()
+  await expect(page.getByRole('switch', { name: /Table helpers/ })).toBeChecked()
   await expect(page.getByRole('switch', { name: /Sound effects/ })).toBeChecked()
 })
 
@@ -135,14 +135,14 @@ test('resumes after a reload and confirms before forfeiting', async ({ page }) =
     await page.keyboard.press('Enter')
     await waitForNextRound(page, index + 2)
   }
-  const scores = await page.locator('.score-ribbon strong').allTextContents()
+  const scores = await page.locator('.score-ribbon .score strong').allTextContents()
 
   await page.reload()
   const banner = page.getByRole('region', { name: /Round 3 of 13/ })
   await expect(banner).toContainText(`You ${scores[0]} — ${scores[1]} Bot`)
   await banner.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('03')
-  await expect(page.getByRole('img', { name: /^Bot's remaining cards:/ })).not.toHaveAccessibleName(/A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K/)
+  await expect(page.locator('.round-marker strong')).toHaveText('3')
+  await expect(page.locator('main.game-shell')).toHaveAttribute('data-rounds-played', '2')
   await expect(page.getByRole('button', { name: /^Bid 3 of spades/ })).toHaveCount(0)
 
   // Leaving keeps the match; starting a new one asks first.
@@ -198,11 +198,10 @@ test('"Finish now" plays out a decided match and records the same winner', async
   const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
-  await expect(page.getByText('You have clinched it')).toBeVisible()
+  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
+  await expect(page.getByText('You’ve won: Pip can’t catch up.')).toBeVisible()
 
   const finish = page.getByRole('button', { name: /Finish now/ })
-  await expect(finish).toContainText('6 rounds left')
   await finish.click()
 
   await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
@@ -233,7 +232,7 @@ test('the record breaks results down by rival, with the streak and the last ten'
     ]
     localStorage.setItem('gops.player-data.v1', JSON.stringify({
       schemaVersion: 1, preferredDifficulty: 'casual', tutorialSeen: true, coachSeen: true,
-      settings: { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false }, matches,
+      settings: { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', helpers: true, soundEffects: false }, matches,
     }))
   })
   await page.reload()
@@ -268,7 +267,7 @@ test('the results page recaps the match and offers a rematch, the next tier and 
   const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   await page.getByRole('button', { name: /Finish now/ }).click()
   await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
 
@@ -287,7 +286,7 @@ test('the results page recaps the match and offers a rematch, the next tier and 
   await expect(page.getByRole('button', { name: /Try Casual/ })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Challenge link' })).toHaveValue(/\?seed=42&tier=beginner$/)
   await page.getByRole('button', { name: 'Rematch same deal' }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('01', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('1', { timeout: 50000 })
   await expect(page.locator('.bot-zone .rival-name')).toHaveText('Pip')
   // The match is saved after the first bid; its seed shows it is the same deal.
   await page.keyboard.press('5')
@@ -305,7 +304,7 @@ test('the results page leaves out badges the record had already earned before th
   await page.evaluate(() => {
     localStorage.setItem('gops.player-data.v1', JSON.stringify({
       schemaVersion: 1, preferredDifficulty: 'beginner', tutorialSeen: true, coachSeen: true,
-      settings: { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false },
+      settings: { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', helpers: true, soundEffects: false },
       matches: [{ id: 'old', playedAt: '2026-12-01T00:00:00.000Z', difficulty: 'beginner', modelVersion: 'test', humanScore: 46, botScore: 20, result: 'human' }],
     }))
     const bids = [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot])
@@ -313,7 +312,7 @@ test('the results page leaves out badges the record had already earned before th
   })
   await page.reload()
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   await page.getByRole('button', { name: /Finish now/ }).click()
   await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
 
@@ -327,7 +326,7 @@ test('a challenge link offers the friend\'s deal and plays it with the same seed
   await page.goto('/?seed=42&tier=casual')
   await expect(page.getByRole('heading', { name: /Juno is waiting/ })).toBeVisible()
   await page.getByRole('button', { name: 'Play this deal' }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('01', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('1', { timeout: 50000 })
   await expect(page.locator('.bot-zone .rival-name')).toHaveText('Juno')
   // The match is saved after the first bid, and the challenge leaves the address bar once it is played.
   await page.keyboard.press('5')
@@ -357,7 +356,7 @@ test('"Not now" dismisses a challenge and asks before forfeiting a saved match',
   await expect(page.getByRole('alertdialog', { name: 'Start a new match?' })).toBeVisible()
   await page.getByRole('button', { name: 'Resume instead' }).click()
   // The saved match has one bid, so it resumes at round 2.
-  await expect(page.locator('.round-marker strong')).toHaveText('02', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('2', { timeout: 50000 })
 })
 
 test('the daily deal is the same seed for everyone, played once, shared as an emoji grid', async ({ page }) => {
@@ -385,7 +384,7 @@ test('the daily deal is the same seed for everyone, played once, shared as an em
   }, today)
   await page.reload()
   await page.getByRole('button', { name: 'Resume today’s deal' }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   const finish = page.getByRole('button', { name: /Finish now/ })
   if (await finish.isVisible()) {
     await finish.click()

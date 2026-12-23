@@ -24,7 +24,7 @@ test('a hint on Beginner names best play\'s bids and marks them in the hand', as
 
   const hint = page.getByRole('complementary', { name: 'Coach hint' })
   await page.getByRole('button', { name: 'Hint', exact: true }).click()
-  await expect(hint).toContainText(/Hint\. Best play (bids|mixes)/, { timeout: 30000 })
+  await expect(hint).toContainText(/Best (bid|mix):/, { timeout: 30000 })
   const hinted = page.locator('.human-hand .hinted')
   expect(await hinted.count()).toBeGreaterThan(0)
   expect(await hinted.count()).toBeLessThanOrEqual(3)
@@ -34,7 +34,7 @@ test('a hint on Beginner names best play\'s bids and marks them in the hand', as
   // Playing a suggested card moves on; the next round starts without a hint.
   await hinted.first().click()
   await page.getByRole('button', { name: /^Play / }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('02', { timeout: 10000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('2', { timeout: 10000 })
   await expect(hint).toBeHidden()
   await expect(page.locator('.human-hand .hinted')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Hint', exact: true })).toBeEnabled()
@@ -52,7 +52,7 @@ test('the results page reviews the player\'s bids on demand', async ({ page }) =
   const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   await page.getByRole('button', { name: /Finish now/ }).click()
   await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
 
@@ -98,7 +98,7 @@ test('a resumed match against the Expert is reviewed against the bids it was mak
   const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   await expect(page.locator('.bot-zone .rival-name')).toHaveText('Sable')
   await page.getByRole('button', { name: /Finish now/ }).click()
   await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 30000 })

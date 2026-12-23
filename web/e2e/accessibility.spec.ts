@@ -48,12 +48,22 @@ test('meets WCAG AA on the home page, in dialogs and at the table', async ({ pag
   await page.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 50000 })
   await expectNoViolations(page)
+  // And with everything on the table.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByText('Table helpers').click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('list', { name: 'Prize cards' })).toBeVisible()
+  await expectNoViolations(page)
 })
 
 test('outcomes never rely on colour alone', async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('/')
-  await page.evaluate((match) => localStorage.setItem('gops.match-in-progress.v1', JSON.stringify(match)), SAVED_MATCH)
+  await page.evaluate((match) => {
+    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify(match))
+    // The prize strip is one of the helpers, which are off until the player turns them on.
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, settings: { helpers: true }, matches: [] }))
+  }, SAVED_MATCH)
   await page.reload()
   await page.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 50000 })
@@ -69,7 +79,7 @@ test('outcomes never rely on colour alone', async ({ page }) => {
 
   // The ledger says so in words.
   const ledger = page.locator('.history-list b')
-  await expect(ledger).toHaveText(['Carry', 'Lost', 'Won'])
+  await expect(ledger).toHaveText(['Tie', 'Lost', 'Won'])
 })
 
 test('the coach\'s hint and post-game review meet WCAG AA', async ({ page }) => {
@@ -82,9 +92,9 @@ test('the coach\'s hint and post-game review meet WCAG AA', async ({ page }) => 
   })
   await page.reload()
   await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('08', { timeout: 50000 })
+  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   await page.getByRole('button', { name: 'Hint', exact: true }).click()
-  await expect(page.getByRole('complementary', { name: 'Coach hint' })).toContainText('Hint.', { timeout: 30000 })
+  await expect(page.getByRole('complementary', { name: 'Coach hint' })).toContainText(/Best (bid|mix)/, { timeout: 30000 })
   await expectNoViolations(page)
 
   await page.getByRole('button', { name: /Finish now/ }).click()

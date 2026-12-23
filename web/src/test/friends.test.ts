@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { startMatch, type Rank } from '../game/engine'
 import { friendRows, friendSummary, replayFriendMatch, type FriendMatchSummary } from '../game/friends'
 import { clearPlayerData, loadPlayerData, recordFriendMatch } from '../game/storage'
@@ -65,7 +66,7 @@ describe('the friends in the player data', () => {
   it('leaves a save from before friend matches as it was', () => {
     const old = {
       schemaVersion: 1, preferredDifficulty: 'skilled', preferredDeckSize: 9, preferredTieRule: 'discard', preferredPrizeOrder: 'open', tutorialSeen: true, coachSeen: true,
-      settings: { tapToPlay: false, revealSpeed: 'fast', cardLabels: 'numbers', countingAids: false, soundEffects: true, playerName: 'Ana' },
+      settings: { tapToPlay: false, revealSpeed: 'fast', cardLabels: 'numbers', helpers: false, soundEffects: true, playerName: 'Ana' },
       matches: [{ id: 'a', playedAt: '2026-12-14T10:00:00Z', difficulty: 'casual', modelVersion: 'v', humanScore: 50, botScore: 41, result: 'human', seed: 42, bids: [[13, 1]] }],
       daily: [], achievements: [{ id: 'first-win', earnedAt: '2026-12-14T10:00:00Z' }],
     }

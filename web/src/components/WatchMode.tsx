@@ -147,8 +147,8 @@ export function WatchMode({ left, right, onNewDeal, onExit }: WatchModeProps) {
   return (
     <main className="game-shell watch-shell" data-watch-status={status} data-watch-round={match.history.length}>
       <header className="game-topbar">
-        <button className="brand-button" type="button" onClick={onExit} aria-label="Return to home"><span className="app-mark" aria-hidden="true"><span>G</span></span><span>GOPS</span></button>
-        <div className="round-marker"><span className="round-word">Played</span><strong>{match.history.length.toString().padStart(2, '0')}</strong><span>/ 13</span></div>
+        <button className="brand-button" type="button" onClick={onExit} aria-label="Return to home"><span className="app-mark" aria-hidden="true"><span>G</span></span><span className="brand-name">GOPS</span></button>
+        <div className="round-marker"><span className="round-count"><strong>{match.history.length}</strong> of 13 played</span></div>
         <div className="game-actions">
           <span className="watch-tag">Bots only</span>
         </div>

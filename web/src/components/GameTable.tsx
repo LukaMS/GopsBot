@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type R
 import { rankLabel, STANDARD_ORDER, STANDARD_TIES, type MatchState, type Rank } from '../game/engine'
 import { rankFromKey } from '../game/keys'
 import type { Settings } from '../game/storage'
-import { carriedPrizes, discardedPoints, matchOutlook, OUTLOOK_COPY, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from '../game/table'
+import { carriedPrizes, discardedPoints, matchOutlook, prizeStatuses, scoresBeforeLastRound } from '../game/table'
 import { AppMark } from './AppMark'
 import { ConfirmDialog } from './ConfirmDialog'
 import { usePrefersReducedMotion, useTicker } from './motion'
@@ -15,15 +15,8 @@ import { REVEAL_SCALE, type Reveal } from './useReveal'
 /** Who sits across the table: a bot's persona or a friend (plan 7.2). */
 export interface TableRival {
   readonly name: string
-  /** What the table calls them beside their score, their bids and their cards: "Bot", or a friend's name. */
-  readonly seat: string
-  /** After their name in the top bar: the bot's tier, or "Friend". */
+  /** After their name above the prize: the bot's tier, or "Friend". */
   readonly tag: string
-  /** The bot's style of play, beside its hand. */
-  readonly style?: string
-  /** The top bar pill's modifier class. */
-  readonly pillClass: string
-  readonly clinched: string
   readonly crest: (size: number, className?: string) => ReactNode
 }
 
@@ -39,7 +32,11 @@ interface GameTableProps {
   readonly busyLabel?: string
   /** The line under the prize between reveals; by default it asks for a card. */
   readonly status?: ReactNode
-  /** Against a friend: the bids lying face down. `mine` is the player's own sealed card. */
+  /**
+   * Against a friend: the bids lying face down. `mine` is the player's own sealed card. A friend's
+   * table is also a fair one: whatever the settings say, it shows no helpers and no list of the cards
+   * played, so neither player sees more than the other.
+   */
   readonly sealed?: { readonly mine: Rank | null; readonly rival: boolean }
   readonly onBid: (rank: Rank) => void
   /** Plays the remaining cards lowest first; offered once the result is decided. */
@@ -68,6 +65,14 @@ function SettingsIcon() {
   )
 }
 
+function FlagIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M3.5 14.5v-13M3.5 2.5h8.5l-2 3 2 3H3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 /** A score that ticks up to its new value while the pot is swept to the winner. */
 function ScoreFigure({ value, animate, scale }: { readonly value: number; readonly animate: boolean; readonly scale: number }) {
   return <strong>{useTicker(value, animate, 550 * scale, 400 * scale)}</strong>
@@ -78,7 +83,7 @@ function SealedBid({ side, name, down }: { readonly side: 'human' | 'bot'; reado
   return (
     <div className={`bid-slot ${side}`}>
       <div className={`sealed-card ${down ? 'down' : 'empty'}`}><span className="sr-only">{down ? 'Face-down bid:' : 'No bid yet:'}</span></div>
-      <span className={side === 'bot' ? 'seat-name' : undefined}>{name}</span>
+      <span className="seat-name">{name}</span>
     </div>
   )
 }
@@ -88,7 +93,7 @@ function SealedBid({ side, name, down }: { readonly side: 'human' | 'bot'; reado
  * player's bids. The match flow lives with its owner, `App` for a bot and `FriendMatch` for a friend.
  */
 export function GameTable({
-  match, rival, reveal, onSkipReveal, busy, busyLabel = 'Bid locked…', status, sealed, onBid, onFinish, onLeave, onResign, settings, onSettingsChange, onRulesClosed,
+  match, rival, reveal, onSkipReveal, busy, busyLabel = 'Card locked in', status, sealed, onBid, onFinish, onLeave, onResign, settings, onSettingsChange, onRulesClosed,
   error = null, notes, handAction, hinted, engineReadout,
 }: GameTableProps) {
   const [chosen, setChosen] = useState<Rank | null>(null)
@@ -105,6 +110,8 @@ export function GameTable({
   const revealing = reveal !== null
   const idle = !busy && !revealing
   const locked = sealed?.mine ?? null
+  const fair = sealed !== undefined
+  const helpers = settings.helpers && !fair
   // A played card leaves the hand, which clears the choice.
   const selectedBid = chosen !== null && match.remainingHumanBids.includes(chosen) ? chosen : null
 
@@ -200,10 +207,14 @@ export function GameTable({
   const queue = result && match.currentPrize !== null ? [match.currentPrize, ...match.remainingPrizes] : match.remainingPrizes
   const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping, deck)
   const shownDiscarded = discardedPoints(shownHistory)
-  const left = pointsInPlay(shownScores.humanScore, shownScores.botScore, deck, shownDiscarded)
   const outlook = matchOutlook(shownScores.humanScore, shownScores.botScore, deck, shownDiscarded)
   const canFinish = match.phase === 'awaiting_bid' && !revealing && matchOutlook(match.humanScore, match.botScore, deck, discardedPoints(match.history)) !== 'open' && match.remainingHumanBids.length > 1
   const outcome = result?.winner ?? null
+  const lastRound = match.history.at(-1)
+  const prompt = outlook === 'human-clinched' ? `You’ve won: ${rival.name} can’t catch up.`
+    : outlook === 'bot-clinched' ? `${rival.name} has won: you can’t catch up.`
+      : lastRound ? `Last round: you ${label(lastRound.humanBid)}, ${rival.name} ${label(lastRound.botBid)}.`
+        : 'Choose a card. Both bids turn over together.'
   // The pot's earlier tied prizes; during a reveal the round being revealed isn't carried yet.
   const carryStack = carriedPrizes(result ? match.history.slice(0, -1) : match.history)
   const motionScale = REVEAL_SCALE[settings.revealSpeed]
@@ -218,131 +229,133 @@ export function GameTable({
   const showSealed = sealed !== undefined && !revealing && (sealed.mine !== null || sealed.rival)
 
   return (
-    <main className="game-shell" data-last-inference-ms={engineReadout?.latencyMs?.toFixed(3)} data-bot-engine={engineReadout?.engine ?? undefined} data-deck-size={deck} data-tie-rule={match.tieRule ?? STANDARD_TIES} data-prize-order={match.prizeOrder ?? STANDARD_ORDER} style={{ '--motion-scale': motionScale } as CSSProperties}>
+    <main className="game-shell" data-last-inference-ms={engineReadout?.latencyMs?.toFixed(3)} data-bot-engine={engineReadout?.engine ?? undefined} data-deck-size={deck} data-tie-rule={match.tieRule ?? STANDARD_TIES} data-prize-order={match.prizeOrder ?? STANDARD_ORDER} data-rounds-played={shownHistory.length} style={{ '--motion-scale': motionScale } as CSSProperties}>
       <header className="game-topbar">
-        <button className="brand-button" type="button" onClick={onResign ? () => setConfirmResign(true) : onLeave} aria-label="Return to home"><AppMark /><span>GOPS</span></button>
-        <div className="round-marker"><span className="round-word">Round</span><strong>{shownRound.toString().padStart(2, '0')}</strong><span>/ {deck}</span>{ruleChips.length > 0 && <span className="rule-chip" title={[open && 'Every prize is face up from the start', discard && 'A tied prize is lost: nobody scores it'].filter(Boolean).join('. ')}>{ruleChips.map((chip) => <span key={chip} className="rule-part">{chip}</span>)}</span>}</div>
+        <button className="brand-button" type="button" onClick={onResign ? () => setConfirmResign(true) : onLeave} aria-label="Return to home"><AppMark /><span className="brand-name">GOPS</span></button>
+        <section className="score-ribbon" aria-label="Score">
+          <div className="score"><span className="seat-name">You</span><ScoreFigure value={shownScores.humanScore} animate={tickScores} scale={motionScale} />{scoreDelta('human')}</div>
+          <div className="round-marker">
+            <span className="round-count"><span className="round-word">Round</span> <strong>{shownRound}</strong> <span>of {deck}</span></span>
+            {ruleChips.length > 0 && <span className="rule-chip" title={[open && 'Every prize is face up from the start', discard && 'A tied prize is lost: nobody scores it'].filter(Boolean).join('. ')}>{ruleChips.map((chip) => <span key={chip} className="rule-part">{chip}</span>)}</span>}
+          </div>
+          <div className="score bot-score"><span className="seat-name">{rival.name}</span><ScoreFigure value={shownScores.botScore} animate={tickScores} scale={motionScale} />{scoreDelta('bot')}</div>
+        </section>
         <div className="game-actions">
-          <span className={`difficulty-pill ${rival.pillClass}`} role="img" aria-label={`Rival: ${rival.name}, ${rival.tag}`}>{rival.crest(22)}<span className="pill-name">{rival.name}</span><span className="pill-tier">{rival.tag}</span></span>
-          <button
-            ref={ledgerToggleRef}
-            className="ledger-toggle"
-            type="button"
-            onClick={() => (ledgerOpen ? closeLedger() : setLedgerOpen(true))}
-            aria-expanded={ledgerOpen}
-            aria-controls="round-ledger"
-            aria-label={`Ledger, ${shownHistory.length} of ${deck} rounds played`}
-          >
-            <span aria-hidden="true">Ledger</span><b aria-hidden="true">{shownHistory.length}</b>
-          </button>
-          <button className="icon-button" type="button" onClick={() => setShowSettings(true)} aria-label="Open settings"><SettingsIcon /></button>
-          <button className="icon-button" type="button" onClick={() => setShowRules(true)} aria-label="Open rules">?</button>
+          {onResign && <button className="icon-button" type="button" onClick={() => setConfirmResign(true)} aria-label="Resign" title="Resign"><FlagIcon /></button>}
+          {!fair && (
+            <button
+              ref={ledgerToggleRef}
+              className="ledger-toggle"
+              type="button"
+              onClick={() => (ledgerOpen ? closeLedger() : setLedgerOpen(true))}
+              aria-expanded={ledgerOpen}
+              aria-controls="round-ledger"
+              aria-label={`Ledger, ${shownHistory.length} of ${deck} rounds played`}
+            >
+              <span aria-hidden="true">Ledger</span><b aria-hidden="true">{shownHistory.length}</b>
+            </button>
+          )}
+          <button className="icon-button" type="button" onClick={() => setShowSettings(true)} aria-label="Settings" title="Settings"><SettingsIcon /></button>
+          <button className="icon-button" type="button" onClick={() => setShowRules(true)} aria-label="How to play" title="How to play">?</button>
         </div>
       </header>
 
-      <section className="score-ribbon" aria-label="Score">
-        <div><span>You</span><ScoreFigure value={shownScores.humanScore} animate={tickScores} scale={motionScale} />{scoreDelta('human')}</div>
-        {settings.countingAids ? (
-          <p className={`table-status ${outlook}`}>{outlook === 'open' ? `${left} pts still in play` : outlook === 'human-clinched' ? OUTLOOK_COPY[outlook] : rival.clinched}</p>
-        ) : (
-          <p className="table-status">{shownCarry > 0 ? `${shownCarry} pts carried` : discard ? 'Ties discard the prize' : 'The table is clear'}</p>
-        )}
-        <div className="bot-score"><ScoreFigure value={shownScores.botScore} animate={tickScores} scale={motionScale} /><span className={sealed ? 'seat-name' : undefined}>{rival.seat}</span>{scoreDelta('bot')}</div>
-      </section>
-
-      <div className="game-layout">
+      <div className={`game-layout ${fair ? 'fair' : ''}`.trim()}>
         {ledgerOpen && <div className="ledger-backdrop" onClick={closeLedger} aria-hidden="true" />}
-        <aside id="round-ledger" className={`history-panel ${ledgerOpen ? 'open' : ''}`} aria-label="Round history">
-          <div className="panel-heading">
-            <span>Ledger</span><strong>{shownHistory.length}/{deck}</strong>
-            <button ref={ledgerCloseRef} className="ledger-close" type="button" onClick={closeLedger} aria-label="Close ledger">×</button>
-          </div>
-          {shownHistory.length === 0 ? (
-            <div className="empty-history"><span>♢</span><p>Your plays will appear here.</p></div>
-          ) : (
-            <ol className="history-list">
-              {[...shownHistory].reverse().map((round) => (
-                <li key={round.round}>
-                  <span className="ledger-round">{round.round.toString().padStart(2, '0')}</span>
-                  <span className="ledger-prize" title={round.potValue > round.prize ? `Pot worth ${round.potValue} with the carry` : undefined}>
-                    <i aria-hidden="true">♦</i>{label(round.prize)}
-                    {round.potValue > round.prize && <small>+{round.potValue - round.prize}</small>}
-                  </span>
-                  <b className={round.winner}>{round.winner === 'tie' ? (round.carriedAfter > 0 ? 'Carry' : 'Tie') : round.winner === 'human' ? 'Won' : 'Lost'}</b>
-                  <span className="ledger-bids">You {label(round.humanBid)} · <span className={sealed ? 'seat-name' : undefined}>{rival.seat}</span> {label(round.botBid)}</span>
-                  <strong>{round.winner === 'tie' ? (round.carriedAfter > 0 ? `${round.carriedAfter} carried` : `${round.potValue} discarded`) : `${round.awarded} ${round.awarded === 1 ? 'pt' : 'pts'}`}</strong>
-                </li>
-              ))}
-            </ol>
-          )}
-        </aside>
+        {!fair && (
+          <aside id="round-ledger" className={`history-panel ${ledgerOpen ? 'open' : ''}`} aria-label="Ledger">
+            <div className="panel-heading">
+              <span>Ledger</span><strong>{shownHistory.length} of {deck}</strong>
+              <button ref={ledgerCloseRef} className="ledger-close" type="button" onClick={closeLedger} aria-label="Close ledger">×</button>
+            </div>
+            {shownHistory.length === 0 ? (
+              <div className="empty-history"><span aria-hidden="true">♢</span><p>Each round is listed here once it’s played.</p></div>
+            ) : (
+              <ol className="history-list">
+                {[...shownHistory].reverse().map((round) => (
+                  <li key={round.round}>
+                    <span className="ledger-round">{round.round}</span>
+                    <span className="ledger-prize" title={round.potValue > round.prize ? `The pot was ${round.potValue} with the carried points` : undefined}>
+                      <i aria-hidden="true">♦</i>{label(round.prize)}
+                      {round.potValue > round.prize && <small>+{round.potValue - round.prize}</small>}
+                    </span>
+                    <b className={round.winner}>{round.winner === 'tie' ? 'Tie' : round.winner === 'human' ? 'Won' : 'Lost'}</b>
+                    <span className="ledger-bids">You {label(round.humanBid)} · {rival.name} {label(round.botBid)}</span>
+                    <strong>{round.winner === 'tie' ? (round.carriedAfter > 0 ? `${round.carriedAfter} carried` : `${round.potValue} lost`) : `${round.awarded} ${round.awarded === 1 ? 'pt' : 'pts'}`}</strong>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </aside>
+        )}
 
         <section
           className={`table ${revealing ? 'is-revealing' : ''} ${showSealed ? 'has-sealed' : ''}`}
           aria-label="Game table"
           onClick={revealing ? onSkipReveal : undefined}
         >
-          <div className="bot-zone">
-            <div className="player-label">{rival.crest(20, 'zone-crest')}<span className="rival-name">{rival.name}</span>{rival.style && <span className="rival-style">{rival.style}</span>}<span className="zone-count">{match.remainingBotBids.length} left</span></div>
-            {settings.countingAids && <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} deckSize={deck} owner={rival.seat} />}
-          </div>
+          <div className="table-board">
+            <div className="bot-zone">
+              <div className="player-label">{rival.crest(22, 'zone-crest')}<span className="rival-name seat-name">{rival.name}</span><span className="rival-tag">{rival.tag}</span></div>
+              {helpers && <BotHand remaining={match.remainingBotBids} justPlayed={result?.botBid ?? null} deckSize={deck} owner={rival.name} />}
+            </div>
 
-          <div className="prize-zone">
-            <div className={`duel ${sealed ? 'from-sealed' : ''}`}>
-              <div className="prize-deck" aria-hidden="true"><span>{match.remainingPrizes.length}</span></div>
-              {result && (
-                <div className={`bid-slot human ${bidClass('human')}`}>
-                  <PlayingCard key={`h-${result.round}`} rank={result.humanBid} suit="spade" className="bid-flip" />
-                  <span>You</span>
+            <div className="prize-zone">
+              <div className={`duel ${sealed ? 'from-sealed' : ''}`}>
+                <div className="prize-deck" aria-hidden="true"><span>{match.remainingPrizes.length}</span></div>
+                {result && (
+                  <div className={`bid-slot human ${bidClass('human')}`}>
+                    <PlayingCard key={`h-${result.round}`} rank={result.humanBid} suit="spade" className="bid-flip" />
+                    <span className="seat-name">You</span>
+                  </div>
+                )}
+                {showSealed && <SealedBid side="human" name="You" down={sealed.mine !== null} />}
+                <div className={`prize-card-wrap ${settling && outcome ? `sweep-${outcome}` : ''}`}>
+                  <p className="eyebrow">{shownCarry ? `Pot: ${shownCarry + shownPrize} points` : 'Prize'}</p>
+                  <div className="prize-stack">
+                    {carryStack.length > 0 && (
+                      <div className="carry-stack" aria-hidden="true">
+                        {carryStack.map((prize, index) => (
+                          <span key={prize} className="carry-card" style={{ '--stack': Math.min(carryStack.length - index, 4) } as CSSProperties}>{label(prize)}</span>
+                        ))}
+                      </div>
+                    )}
+                    <PlayingCard key={`p-${shownRound}`} rank={shownPrize} suit="diamond" className="deal-in" />
+                  </div>
+                  {shownCarry > 0 && <span className="carry-badge">+{shownCarry} carried</span>}
                 </div>
-              )}
-              {showSealed && <SealedBid side="human" name="You" down={sealed.mine !== null} />}
-              <div className={`prize-card-wrap ${settling && outcome ? `sweep-${outcome}` : ''}`}>
-                <p className="eyebrow">{shownCarry ? `Pot worth ${shownCarry + shownPrize}` : 'Current prize'}</p>
-                <div className="prize-stack">
-                  {carryStack.length > 0 && (
-                    <div className="carry-stack" aria-hidden="true">
-                      {carryStack.map((prize, index) => (
-                        <span key={prize} className="carry-card" style={{ '--stack': Math.min(carryStack.length - index, 4) } as CSSProperties}>{label(prize)}</span>
-                      ))}
-                    </div>
-                  )}
-                  <PlayingCard key={`p-${shownRound}`} rank={shownPrize} suit="diamond" className="deal-in" />
-                </div>
-                {shownCarry > 0 && <span className="carry-badge">+{shownCarry} carried</span>}
+                {result && (
+                  <div className={`bid-slot bot ${bidClass('bot')}`}>
+                    <PlayingCard key={`b-${result.round}`} rank={result.botBid} suit="club" className="bid-flip" />
+                    <span className="seat-name">{rival.name}</span>
+                  </div>
+                )}
+                {showSealed && <SealedBid side="bot" name={rival.name} down={sealed.rival} />}
               </div>
-              {result && (
-                <div className={`bid-slot bot ${bidClass('bot')}`}>
-                  <PlayingCard key={`b-${result.round}`} rank={result.botBid} suit="club" className="bid-flip" />
-                  <span className={sealed ? 'seat-name' : undefined}>{rival.seat}</span>
-                </div>
-              )}
-              {showSealed && <SealedBid side="bot" name={rival.seat} down={sealed.rival} />}
+              <div className="bid-reveal" aria-live="polite">
+                {flipping && result && <span>You {label(result.humanBid)} · {rival.name} {label(result.botBid)}</span>}
+                {settling && result && (
+                  <span className={`round-call ${result.winner}`}>
+                    {result.winner === 'tie' ? `Tied at ${label(result.humanBid)}: ${result.potValue} ${result.potValue === 1 ? 'point' : 'points'} ${result.carriedAfter > 0 ? (result.potValue === 1 ? 'carries over' : 'carry over') : (result.potValue === 1 ? 'is lost' : 'are lost')}` : `${result.winner === 'human' ? 'You take' : `${rival.name} takes`} ${result.awarded} ${result.awarded === 1 ? 'point' : 'points'}`}
+                  </span>
+                )}
+                {!revealing && (status ?? <span>{prompt}</span>)}
+              </div>
             </div>
-            <div className="bid-reveal" aria-live="polite">
-              {flipping && result && <span>You {label(result.humanBid)} · {rival.seat} {label(result.botBid)}</span>}
-              {settling && result && (
-                <span className={`round-call ${result.winner}`}>
-                  {result.winner === 'tie' ? (result.carriedAfter > 0 ? `Tied at ${label(result.humanBid)} — ${result.potValue} pts carry forward` : `Tied at ${label(result.humanBid)} — ${result.potValue} ${result.potValue === 1 ? 'pt is' : 'pts are'} discarded`) : result.winner === 'human' ? `You take ${result.awarded}` : `${rival.seat} takes ${result.awarded}`}
-                </span>
-              )}
-              {!revealing && (status ?? <span>Choose one card. Both bids reveal together.</span>)}
-              {revealing && <span className="skip-hint">Tap the table to skip</span>}
-            </div>
+
             {open && match.phase === 'awaiting_bid' && <PrizeQueue order={queue} />}
-            {settings.countingAids && <PrizeStrip statuses={statuses} ties={match.tieRule} names={sealed ? { bot: rival.seat } : undefined} />}
+            {helpers && <PrizeStrip statuses={statuses} ties={match.tieRule} names={{ bot: rival.name }} />}
           </div>
 
-          <div className="human-zone">
+          <div className="human-zone" style={{ '--hand-row': handRow, '--hand-count': handCount } as CSSProperties}>
             {notes}
             <div className="hand-heading">
-              <div><span className="status-dot human" />YOUR HAND</div>
+              <span>Your hand</span>
               <span className="hand-status">
-                {locked !== null ? `${label(locked)} is locked in` : selectedBid ? `${label(selectedBid)} selected${settings.tapToPlay ? ' · tap again to play' : ''}` : 'Select a bid'}
-                {handAction}
+                {locked !== null ? `${label(locked)} is locked in` : selectedBid ? `${label(selectedBid)} selected${settings.tapToPlay ? ' · tap again to play' : ''}` : ''}
               </span>
             </div>
-            <div className="human-hand" style={{ '--hand-row': handRow } as CSSProperties}>
+            <div className="human-hand">
               {match.remainingHumanBids.map((rank) => (
                 <PlayingCard
                   key={rank}
@@ -356,27 +369,20 @@ export function GameTable({
                 />
               ))}
             </div>
-            <button className="bid-button" type="button" disabled={selectedBid === null || !idle} onClick={bid}>
-              {busy ? busyLabel : selectedBid ? `Play ${label(selectedBid)}` : 'Choose a card'}
-              <span aria-hidden="true">↗</span>
-            </button>
-            {(canFinish || onResign) && (
-              <div className="table-actions">
-                {canFinish && (
-                  <button className="finish-button" type="button" disabled={busy} onClick={finish}>
-                    Finish now · {match.remainingHumanBids.length} rounds left
-                  </button>
-                )}
-                {onResign && <button className="finish-button" type="button" onClick={() => setConfirmResign(true)}>Resign</button>}
-              </div>
-            )}
-            <p className="key-hint" aria-hidden="true"><kbd>A</kbd>–<kbd>{rankLabel(deck as Rank)}</kbd> choose{deck >= 10 && <> · <kbd>T</kbd> ten</>} · <kbd>Enter</kbd> play · <kbd>Space</kbd> skip reveal</p>
+            <div className="bid-row">
+              {handAction}
+              <button className="bid-button" type="button" disabled={selectedBid === null || !idle} onClick={bid}>
+                {busy ? busyLabel : selectedBid ? `Play ${label(selectedBid)}` : 'Choose a card'}
+              </button>
+              {canFinish && <button className="table-button" type="button" disabled={busy} onClick={finish} title="Play the remaining rounds at once, lowest card first">Finish now</button>}
+            </div>
+            <p className="key-hint" aria-hidden="true"><kbd>A</kbd>–<kbd>{rankLabel(deck as Rank)}</kbd> choose{deck >= 10 && <> · <kbd>T</kbd> for 10</>} · <kbd>Enter</kbd> play · <kbd>Space</kbd> skip the reveal</p>
             {error && <div className="inline-error" role="alert">{error} <button type="button" onClick={selectedBid === null && canFinish ? finish : bid}>Try again</button></div>}
           </div>
         </section>
       </div>
       {showRules && <Tutorial onClose={() => { setShowRules(false); onRulesClosed() }} />}
-      {showSettings && <SettingsDialog settings={settings} onChange={onSettingsChange} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog online={fair} settings={settings} onChange={onSettingsChange} onClose={() => setShowSettings(false)} />}
       {confirmResign && onResign && (
         <ConfirmDialog
           title="Resign this match?"
@@ -386,7 +392,7 @@ export function GameTable({
           onCancel={() => setConfirmResign(false)}
           tone="danger"
         >
-          <p>{rival.name} wins, whatever the score is now.</p>
+          <p>{rival.name} wins the match, whatever the score is now.</p>
         </ConfirmDialog>
       )}
     </main>

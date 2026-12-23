@@ -92,5 +92,5 @@ test('an open-hand challenge link deals with the order face up, and the rules co
   await expect(page.locator('.queue-card')).toHaveCount(12)
   // The coach reads the position with the open-hand Expert's network, order and all.
   await page.getByRole('button', { name: 'Hint' }).click()
-  await expect(page.locator('.coach-hint')).toContainText('Hint.', { timeout: 20000 })
+  await expect(page.locator('.coach-hint')).toContainText(/Best (bid|mix)/, { timeout: 20000 })
 })

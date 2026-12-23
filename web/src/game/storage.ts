@@ -62,8 +62,12 @@ export interface Settings {
   readonly revealSpeed: RevealSpeed
   /** Print cards as A, J, Q, K or as their point values 1-13. */
   readonly cardLabels: CardLabelStyle
-  /** Show the bot-hand tracker, prize strip and points-in-play counter. Off means tracking cards yourself. */
-  readonly countingAids: boolean
+  /**
+   * Show the rival's remaining cards and the state of every prize during a bot's match. Off by default;
+   * a friend's table never shows them. Older saves have `countingAids` instead, which was on by default
+   * and isn't read any more, so everyone starts with the helpers off.
+   */
+  readonly helpers: boolean
   /** Quiet table sounds (deal, flip, win, carry). Off by default. */
   readonly soundEffects: boolean
   /** The name a friend sees (plan P7.4). Absent until the player gives one. */
@@ -92,7 +96,7 @@ export interface PlayerData {
   readonly friendMatches: readonly FriendMatchSummary[]
 }
 
-export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false }
+export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', helpers: false, soundEffects: false }
 
 const defaults: PlayerData = {
   schemaVersion: SCHEMA_VERSION,
@@ -157,7 +161,7 @@ function parseSettings(value: unknown): Settings {
     tapToPlay: typeof raw.tapToPlay === 'boolean' ? raw.tapToPlay : DEFAULT_SETTINGS.tapToPlay,
     revealSpeed: raw.revealSpeed === 'relaxed' || raw.revealSpeed === 'fast' || raw.revealSpeed === 'normal' ? raw.revealSpeed : DEFAULT_SETTINGS.revealSpeed,
     cardLabels: raw.cardLabels === 'numbers' || raw.cardLabels === 'faces' ? raw.cardLabels : DEFAULT_SETTINGS.cardLabels,
-    countingAids: typeof raw.countingAids === 'boolean' ? raw.countingAids : DEFAULT_SETTINGS.countingAids,
+    helpers: typeof raw.helpers === 'boolean' ? raw.helpers : DEFAULT_SETTINGS.helpers,
     soundEffects: typeof raw.soundEffects === 'boolean' ? raw.soundEffects : DEFAULT_SETTINGS.soundEffects,
     ...(isValidName(raw.playerName) && raw.playerName.trim() !== '' ? { playerName: raw.playerName } : {}),
   }

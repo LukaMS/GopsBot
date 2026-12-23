@@ -15,7 +15,8 @@ import { connect } from 'node:net'
 import { join, resolve } from 'node:path'
 
 const MAIN = 'main'
-const E2E_PORT = 4173
+/** Where the browser tests may serve the site: the first of these that no other program is using. */
+const E2E_PORTS = [4173, 4273, 4373, 4473]
 const options = new Set(process.argv.slice(2))
 const unknown = [...options].filter((option) => !['--all', '--dry-run', '--ci'].includes(option))
 
@@ -46,6 +47,12 @@ function portInUse(port) {
     socket.on('connect', () => { socket.destroy(); done(true) })
     socket.on('error', () => done(false))
   })
+}
+
+/** Never a port in use: the tests would reuse what is served there, which could be another build or another site. */
+async function freePort() {
+  for (const port of E2E_PORTS) if (!await portInUse(port)) return port
+  stop(`the browser tests need one of the ports ${E2E_PORTS.join(', ')}, and other programs are using them all.`)
 }
 
 if (unknown.length) stop(`unknown option ${unknown.join(', ')}`)
@@ -87,10 +94,10 @@ async function ship() {
     console.log(`${git(['log', '--oneline', `${upstream}..HEAD`])}\n\n${changed.length} changed files. Checks: ${checks.map((check) => check.name).join(', ') || 'none needed (no code changed)'}`)
     if (dryRun) return
     for (const check of checks) {
-      if (check.port && await portInUse(check.port)) stop(`something is already using port ${check.port}, so the browser tests could test the wrong build. Stop it and ship again.`)
+      const env = check.servesSite ? { ...process.env, GOPS_E2E_PORT: String(await freePort()) } : process.env
       console.log(`\n=== ${check.name}: ${check.command}`)
       const started = Date.now()
-      const result = spawnSync(check.command, { cwd: join(top, check.folder), shell: true, stdio: 'inherit' })
+      const result = spawnSync(check.command, { cwd: join(top, check.folder), env, shell: true, stdio: 'inherit' })
       if (result.status !== 0) stop(`${check.name} failed. Nothing was pushed or merged.`)
       console.log(`=== ${check.name} passed in ${Math.round((Date.now() - started) / 1000)} s`)
     }
@@ -114,7 +121,7 @@ function checksFor(changed) {
   if (touches('training/', 'contracts/')) checks.push({ name: 'training tests', folder: '.', command: `"${python}" -m pytest training/tests -q` })
   if (touches('web/', 'contracts/', 'relay/')) {
     // Playwright builds the app first, so this covers `npm run build` too.
-    checks.push({ name: 'build and browser tests', folder: 'web', command: 'npx playwright test --project=chromium --project=mobile-chromium', port: E2E_PORT })
+    checks.push({ name: 'build and browser tests', folder: 'web', command: 'npx playwright test --project=chromium --project=mobile-chromium', servesSite: true })
   }
   return checks
 }

@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { FriendMatch } from '../components/FriendMatch'
-import { DEFAULT_SETTINGS } from '../game/storage'
+import { DEFAULT_SETTINGS, type Settings } from '../game/storage'
 import type { AnalyzePosition } from '../components/FriendRecap'
 import type { Rank } from '../game/engine'
 import type { GameResult } from '../net/session'
@@ -10,7 +11,7 @@ import { SeatProblem } from '../net/localRoom'
 import { MemoryRoom, type RoomEnd } from '../net/transport'
 
 const ROOM = 'TESTRM'
-const FAST = { ...DEFAULT_SETTINGS, revealSpeed: 'fast' as const, tapToPlay: false }
+const FAST: Settings = { ...DEFAULT_SETTINGS, revealSpeed: 'fast', tapToPlay: false }
 
 const SPRINT: MatchRules = { ...STANDARD_RULES, deckSize: 7 }
 
@@ -26,18 +27,18 @@ const onFinished = vi.fn<(room: string, seat: Seat, friend: string, result: Game
 beforeEach(() => { analyze.mockClear(); onFinished.mockClear() })
 
 /** The player at the screen, in either seat of an in-memory room. `end` closes the room under them. */
-function openLobby(seat: Seat = 'host', room = new MemoryRoom(), rules = SPRINT) {
+function openLobby(seat: Seat = 'host', room = new MemoryRoom(), rules = SPRINT, settings: Settings = FAST) {
   const onExit = vi.fn()
   let end: (reason: RoomEnd) => void = () => {}
   const ended = new Promise<RoomEnd>((resolve) => { end = resolve })
   const takeSeat = async () => ({ room: ROOM, seat, transport: Object.assign(room.connect(seat), { ended }), release: () => {} })
-  const { unmount } = render(<FriendMatch link={{ name: seat === 'host' ? 'Ana' : 'Ben', rules, room: ROOM }} takeSeat={takeSeat} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={onExit} analyze={analyze} onFinished={onFinished} />)
+  const { unmount } = render(<FriendMatch link={{ name: seat === 'host' ? 'Ana' : 'Ben', rules, room: ROOM }} takeSeat={takeSeat} settings={settings} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={onExit} analyze={analyze} onFinished={onFinished} />)
   return { room, onExit, unmount, end: (reason: RoomEnd) => act(async () => { end(reason); await room.settle() }) }
 }
 
 /** The player is the host at the screen; the friend is a bare session on the same in-memory room. Both press Ready. */
-async function sitDown(limit?: number) {
-  const { room, onExit, end } = openLobby('host', new MemoryRoom(limit))
+async function sitDown(limit?: number, settings: Settings = FAST) {
+  const { room, onExit, end } = openLobby('host', new MemoryRoom(limit), SPRINT, settings)
   await settle(room)
   expect(screen.getByRole('heading', { name: 'One seat is free.' })).toBeInTheDocument()
   const friend = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest') })
@@ -73,11 +74,25 @@ async function skipReveal(room: MemoryRoom) {
 }
 
 describe('the table against a friend', () => {
+  it('shows neither player a helper or the cards played, whatever their settings say', async () => {
+    const { room, friend } = await sitDown(undefined, { ...FAST, helpers: true })
+    act(() => friend.bid(6))
+    await bid(room, '2')
+    await skipReveal(room)
+    expect(table()).not.toHaveTextContent('still to come')
+    expect(screen.queryByRole('img', { name: /remaining cards/ })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Prize cards' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Ledger/ })).toBeNull()
+    expect(screen.queryByRole('complementary', { name: 'Ledger' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveTextContent('Not available against a friend')
+  })
+
   it('locks my bid face down, waits for the friend by name, then reveals both', async () => {
     const { room, friend } = await sitDown()
     expect(document.querySelector('.rival-name')).toHaveTextContent('Ben')
     expect(screen.queryByRole('button', { name: 'Hint' })).toBeNull()
-    expect(status()).toHaveTextContent('Choose one card')
+    expect(status()).toHaveTextContent('Choose a card')
 
     await bid(room, '5')
     expect(status()).toHaveTextContent('Waiting for Ben')
@@ -91,8 +106,7 @@ describe('the table against a friend', () => {
     expect(table()).toHaveClass('is-revealing')
     expect(status()).toHaveTextContent('You 5 · Ben 3')
     await skipReveal(room)
-    expect(document.querySelector('.history-list li')).toHaveTextContent('You 5 · Ben 3')
-    expect(status()).toHaveTextContent('Choose one card')
+    expect(status()).toHaveTextContent('Last round: you 5, Ben 3.')
   })
 
   it('says when the friend has bid first, without saying what', async () => {
@@ -202,7 +216,7 @@ describe('the lobby', () => {
 
     await press(room, 'Ready')
     expect(screen.getByText('You’re ready. Waiting for Ben.')).toBeInTheDocument()
-    expect(seats()).toEqual(['AnaYouReady', 'BenGuestNot ready'])
+    expect(seats()).toEqual(['AnaYou · Ready', 'BenGuest · Not ready'])
     expect(friend.view).toMatchObject({ phase: 'lobby', ready: { me: false, rival: true } })
     friend.ready()
     await settle(room)
@@ -248,7 +262,7 @@ describe('the lobby', () => {
     host.setRules({ ...SPRINT, tieRule: 'discard' })
     await settle(room)
     expect(rules).toHaveTextContent('Ties discard')
-    expect(screen.getByText('Ana changed the rules. Press Ready again if they suit you.')).toBeInTheDocument()
+    expect(screen.getByText('Ana changed the rules. Press Ready again if you’re happy with them.')).toBeInTheDocument()
     host.ready()
     await settle(room)
     expect(host.view.phase).toBe('lobby')
@@ -312,7 +326,7 @@ describe('a player who drops out', () => {
     act(() => friend.close())
     await pass(1_500)
     expect(notice()).toHaveTextContent('Ben disconnected. The match is paused until they’re back.')
-    expect(status()).toHaveTextContent('Paused.')
+    expect(screen.getByRole('button', { name: 'Paused' })).toBeDisabled()
     expect(card('5')).toBeDisabled()
     await pass(117_000)
     expect(screen.queryByRole('button', { name: 'Claim the win' })).toBeNull()

@@ -37,7 +37,6 @@ test('a 7-card Expert match under ties discard plays to the end, and stays out o
   await expect(shell).toHaveAttribute('data-tie-rule', 'discard', { timeout: 30000 })
   await expect(shell).toHaveAttribute('data-deck-size', '7')
   await expect(page.locator('.rule-chip')).toHaveText('Ties discard')
-  await expect(page.locator('.prize-legend')).toContainText('Discarded')
   await playMatch(page, 7)
   await expect(shell).toHaveAttribute('data-bot-engine', 'exploit')
   await expect(page.getByText(/7-card game complete · ties discard/)).toBeVisible({ timeout: 10000 })
@@ -69,12 +68,15 @@ test('a resumed discard match shows its lost tie: no carry, a struck prize and f
   await page.getByRole('button', { name: 'Resume match' }).click()
   const shell = page.locator('main.game-shell')
   await expect(shell).toHaveAttribute('data-tie-rule', 'discard', { timeout: 30000 })
-  await expect(page.locator('.history-list li').first()).toContainText('6 discarded')
-  await expect(page.locator('.prize-slot.discarded')).toHaveCount(1)
+  await expect(page.locator('.history-list li').first()).toContainText('6 lost')
   await expect(page.locator('.carry-stack')).toHaveCount(0)
-  // 28 points in all, 4 to the bot and 6 discarded.
-  await expect(page.locator('.table-status')).toHaveText('18 pts still in play')
-  await expect(page.locator('.prize-card-wrap .eyebrow')).toHaveText('Current prize')
+  await expect(page.locator('.prize-card-wrap .eyebrow')).toHaveText('Prize')
+  // The helpers name the prize the tie threw away.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByText('Table helpers').click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.prize-slot.discarded')).toHaveCount(1)
+  await expect(page.locator('.prize-legend')).toContainText('Discarded')
 })
 
 test('a discard challenge link deals under the rule', async ({ page }) => {

@@ -29,6 +29,19 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Log
 
+### P8.1 The table on every screen, and fair online play (2026-12-22)
+
+- **One screen, always.** `web/src/table.css` holds everything about the table (taken out of `styles.css`). The page is `100dvh` high. The score bar, the hand and the bid button take what they need; `.prize-zone` gets the rest and is a size container, so the cards on the board are sized from the space that is really there. A hint or a "disconnected" note makes the board smaller and never moves the hand. If a screen is too small even for that, the page scrolls instead of cutting anything off.
+- **Sizes:** 320×568, 360×560, 375×553, 390×664 and 430×932 upright, 667×331 and 844×340 sideways, and four larger ones. **390×844 isn't a size any phone browser shows**; with Safari's bars an iPhone 13 has 390×664. Check that one.
+- **A phone held sideways** has the board on the left and the hand on the right.
+- **Helpers:** the setting is now `helpers`, off by default. Old saves have `countingAids: true` for everyone who ever changed any setting, so it is ignored, and everyone starts with the helpers off.
+- **Online:** a friend's table (`fair` in `GameTable`) has no rival's hand, prize strip or ledger, whatever the settings say, and the settings say why. It does say what was bid in the last round. The full list is there after the match. Because there is no ledger, `data-rounds-played` on `main.game-shell` says how far a match is; the tests use it.
+- **The ledger stays in bot matches**, helpers or not: it is the record of the match, behind a button on phones.
+- **Lobby:** "Ready" is in a bar that stays at the bottom of the screen, and names have a line to themselves. On a phone with a share sheet "Share link" is the main button.
+- **Under the notch:** `viewport-fit=cover` is on, so every full page pads itself with `env(safe-area-inset-*)`.
+- **Tests:** `e2e/layout.spec.ts` measures each screen (sideways scroll, cut-off or overlapping controls, touch targets under 44 px, small text, the table's fit). Unit tests run in plain Node unless a file starts with `@vitest-environment jsdom`: 17 s instead of 58 for all 459.
+- **The e2e port** can be moved with `GOPS_E2E_PORT`, and `ship.mjs` picks a free one itself. Another project on this computer uses 4173.
+
 ### The relay is online (P7.8, 2026-12-22)
 
 - The user deployed it to `https://gops-relay.gopsarena.workers.dev`. The repository variable `VITE_RELAY_URL` holds that address, and the site was rebuilt with it, so "Play a friend" is on the live site.

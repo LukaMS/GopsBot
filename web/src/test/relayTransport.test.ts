@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import * as frames from '../../../relay/src/frames'
 import type { ClientFrame, ServerFrame } from '../../../relay/src/frames'
 import type { LogEntry } from '../net/protocol'

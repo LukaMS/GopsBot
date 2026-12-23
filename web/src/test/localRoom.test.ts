@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { parseFriendLink, takeLocalSeat } from '../net/localRoom'
 import { STANDARD_RULES } from '../net/protocol'
 

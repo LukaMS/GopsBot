@@ -5,6 +5,8 @@ import { playSound } from './sound'
 import { useDialog } from './useDialog'
 
 interface SettingsDialogProps {
+  /** Opened at a friend's table, where the helpers are off whatever the switch says. */
+  readonly online?: boolean
   readonly settings: Settings
   readonly onChange: (changes: Partial<Settings>) => void
   readonly onClose: () => void
@@ -64,7 +66,7 @@ function Toggle({ label, hint, checked, onToggle }: { label: string; hint: strin
   )
 }
 
-export function SettingsDialog({ settings, onChange, onClose }: SettingsDialogProps) {
+export function SettingsDialog({ online = false, settings, onChange, onClose }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLElement | null>(null)
   const titleId = useId()
   const speedName = useId()
@@ -79,7 +81,7 @@ export function SettingsDialog({ settings, onChange, onClose }: SettingsDialogPr
         </header>
         <Segmented
           legend="Reveal speed"
-          hint="How long each round's bids stay on the table. You can always tap the table to skip."
+          hint="How long the bids stay on the table. Tap the table to skip ahead."
           name={speedName}
           choices={SPEEDS}
           value={settings.revealSpeed}
@@ -87,7 +89,7 @@ export function SettingsDialog({ settings, onChange, onClose }: SettingsDialogPr
         />
         <Segmented
           legend="Card labels"
-          hint="Numbers show each card's point value directly."
+          hint="Numbers show what each card is worth."
           name={labelsName}
           choices={LABELS}
           value={settings.cardLabels}
@@ -95,19 +97,21 @@ export function SettingsDialog({ settings, onChange, onClose }: SettingsDialogPr
         />
         <Toggle
           label="Tap again to play"
-          hint="Tapping the card you already selected plays it."
+          hint="Tap a selected card a second time to play it."
           checked={settings.tapToPlay}
           onToggle={(tapToPlay) => onChange({ tapToPlay })}
         />
         <Toggle
-          label="Counting aids"
-          hint="Show the bot's remaining cards, the prize strip and points still in play. Turn off to track cards yourself."
-          checked={settings.countingAids}
-          onToggle={(countingAids) => onChange({ countingAids })}
+          label="Table helpers"
+          hint={online
+            ? 'Not available against a friend, so that you both play from memory. This switch is for matches against the bots.'
+            : 'Show the cards your rival still holds and which prizes are gone. Bots only: a match against a friend never shows them.'}
+          checked={settings.helpers}
+          onToggle={(helpers) => onChange({ helpers })}
         />
         <Toggle
           label="Sound effects"
-          hint="Quiet sounds for the deal, the flip, and who takes the pot."
+          hint="Quiet sounds for the deal, the bids and the pot."
           checked={settings.soundEffects}
           onToggle={(soundEffects) => {
             onChange({ soundEffects })

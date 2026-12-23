@@ -64,7 +64,7 @@ import {
   type SavedMatch,
   type Settings,
 } from './game/storage'
-import { discardedPoints, matchOutlook, OUTLOOK_COPY } from './game/table'
+import { discardedPoints, matchOutlook } from './game/table'
 import { DAILY_TIER, dailyKey, dailyLabel, dailyResultOf, dailySeed, dailyStats, siteLink } from './game/daily'
 import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
 import { playerPosition, rivalRounds, suggestedBids } from './game/review'
@@ -657,16 +657,16 @@ export function App() {
     const canHint = HINT_TIERS.has(difficulty) && match.phase === 'awaiting_bid'
     const shownHint = canHint && !revealing && hint?.match === matchNumber && hint.round === match.round ? hint : null
     const hinted = new Set(shownHint?.status === 'ready' ? shownHint.options.map((option) => option.rank) : [])
-    const tip = coaching && !thinking && !revealing && match.currentPrize !== null && match.round <= 3 && tipDismissed < match.round ? coachTip(match.round, label(match.currentPrize)) : null
+    const tip = coaching && !thinking && !revealing && match.currentPrize !== null && match.round <= 3 && tipDismissed < match.round ? coachTip(match.round, label(match.currentPrize), rival.name) : null
     return withLabels(
       <GameTable
         key={matchNumber}
         match={match}
-        rival={{ name: rival.name, seat: 'Bot', tag: rival.tier, style: rival.style, pillClass: difficulty, clinched: OUTLOOK_COPY['bot-clinched'], crest: (size, className) => <Crest difficulty={difficulty} size={size} className={className} /> }}
+        rival={{ name: rival.name, tag: rival.tier, crest: (size, className) => <Crest difficulty={difficulty} size={size} className={className} /> }}
         reveal={reveal}
         onSkipReveal={skip}
         busy={thinking}
-        status={thinking ? <span className="thinking"><i /><i /><i /> Bot is considering the table</span> : undefined}
+        status={thinking ? <span className="thinking"><i /><i /><i /> {rival.name} is thinking</span> : undefined}
         onBid={(rank) => void playBid(rank)}
         onFinish={() => void finishNow()}
         onLeave={() => returnHome()}
@@ -690,18 +690,18 @@ export function App() {
             {shownHint && (
               <aside className="coach coach-hint" aria-label="Coach hint">
                 <p role="status">
-                  {shownHint.status === 'loading' && 'The coach is reading the table…'}
-                  {shownHint.status === 'error' && 'The coach couldn’t give a hint this time.'}
+                  {shownHint.status === 'loading' && 'Looking at the table…'}
+                  {shownHint.status === 'error' && 'No hint this time. Try again next round.'}
                   {shownHint.status === 'ready' && (
                     <>
-                      <strong>Hint.</strong>{' '}
+                      <strong>{shownHint.options.length === 1 ? 'Best bid:' : 'Best mix:'}</strong>{' '}
                       {shownHint.options.length === 1
-                        ? `Best play bids ${label(shownHint.options[0].rank)} here.`
-                        : `Best play mixes ${shownHint.options.map((option) => `${label(option.rank)} (${Math.round(option.share * 100)}%)`).join(', ')}, so the rival can’t predict it.`}
+                        ? `${label(shownHint.options[0].rank)}.`
+                        : `${shownHint.options.map((option) => `${label(option.rank)} (${Math.round(option.share * 100)}%)`).join(', ')}. Mixing keeps you hard to read.`}
                     </>
                   )}
                 </p>
-                <div><button type="button" onClick={() => setHint(null)}>Hide hint</button></div>
+                <div><button type="button" onClick={() => setHint(null)} aria-label="Hide hint">Hide</button></div>
               </aside>
             )}
           </>

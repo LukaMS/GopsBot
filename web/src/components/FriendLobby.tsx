@@ -27,8 +27,7 @@ function SeatCard({ name, role, state, ready }: { readonly name: string; readonl
   return (
     <li className={`lobby-seat ${ready ? 'ready' : ''}`}>
       <FriendCrest size={34} />
-      <span className="lobby-seat-name"><strong>{name}</strong><small>{role}</small></span>
-      <span className="lobby-seat-state">{state}</span>
+      <span className="lobby-seat-name"><strong>{name}</strong><small>{role} · <span className="lobby-seat-state">{state}</span></small></span>
     </li>
   )
 }
@@ -43,12 +42,12 @@ export function FriendLobby({ view, rules, room, friend, away, offline, onRules,
 
   let status: string
   if (offline) status = 'You’re offline. Reconnecting automatically.'
-  else if (!rival) status = room ? 'Send your friend the link, or read them the code. You can pick the rules while you wait.' : 'Open the second tab to take the other seat. You can pick the rules while you wait.'
+  else if (!rival) status = room ? 'Send your friend the link or the code. You can pick the rules while you wait.' : 'Open the second tab to take the other seat. You can pick the rules while you wait.'
   else if (away) status = `${friend} isn’t connected right now.`
   else if (ready.me) status = `You’re ready. Waiting for ${friend}.`
-  else if (changed && !(hosting && ready.rival)) status = hosting ? 'You changed the rules, so you both need to press Ready again.' : `${friend} changed the rules. Press Ready again if they suit you.`
+  else if (changed && !(hosting && ready.rival)) status = hosting ? 'You changed the rules, so you both need to press Ready again.' : `${friend} changed the rules. Press Ready again if you’re happy with them.`
   else if (ready.rival) status = `${friend} is ready.`
-  else status = hosting ? 'Pick the rules. The match starts when you have both pressed Ready.' : `${friend} picks the rules. The match starts when you have both pressed Ready.`
+  else status = hosting ? 'Pick the rules, then press Ready. The match starts when you’re both ready.' : `${friend} picks the rules. The match starts when you’re both ready.`
 
   return (
     <FriendCard

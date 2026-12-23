@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { App } from '../App'
 import { CopyLink } from '../components/CopyLink'
@@ -129,12 +130,12 @@ describe('sharing a link', () => {
 
   it('uses the share sheet only where there is one', () => {
     const { unmount } = render(<CopyLink url="https://gops.test/?room=ABC234" label="Room link" shareText="Play me:" />)
-    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Share link' })).toBeNull()
     unmount()
     const share = vi.fn(() => Promise.reject(new Error('closed')))
     vi.stubGlobal('navigator', { share })
     render(<CopyLink url="https://gops.test/?room=ABC234" label="Room link" shareText="Play me:" />)
-    fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Share link' }))
     expect(share).toHaveBeenCalledWith({ text: 'Play me:', url: 'https://gops.test/?room=ABC234' })
   })
 })

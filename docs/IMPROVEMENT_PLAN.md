@@ -101,7 +101,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
 - **The coach's review contradicts itself.** One match showed "0 Best, 9 Missed chance" over "Against perfect play: 8 Best, 2 Good". It grades a bid against the rival's secret odds for that round, which no player can know: even perfect play against Mara gets 44% of its bids called a missed chance (`coach-v3`). It also trusts the value network for more than it knows: at six cards the network's win chances are off by about 5 points, and about one flagged error in five isn't one.
 - **Helpers:** each player's own setting decides whether they see the tracker, so an online match can be uneven.
 
-#### [ ] P8.1 The table on every screen, and fair online play
+#### [x] P8.1 The table on every screen, and fair online play
 - **Goal:** a match is played without scrolling on any phone, either way up, and on a laptop; an online match gives neither player a helper.
 - **Deps:** none
 - **Files:** `web/src/components/`, `web/src/game/`, `web/src/styles.css`, `web/src/App.tsx`, `web/src/test/`, `web/e2e/`, `web/playwright.config.ts`, `scripts/ship.mjs`, `docs/PROGRESS.md`
@@ -114,6 +114,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
   - **Online on phones:** score bar with long names, lobby with "Ready" in reach, connection notes, the invitation.
   - **A layout test** in the e2e suite measures every screen at the sizes above, so this can't slip back.
 - **Verification:** the web checks and the e2e suite pass, with the new layout test at every size; screenshots looked at.
+- ✅ Done (2026-12-22). The table has its own stylesheet, `web/src/table.css`, which sizes the board from what is left once the hand has its place; sideways phones get two columns. The setting is `helpers` (off, and `countingAids` in old saves is ignored); an online table has neither helpers nor the ledger. `e2e/layout.spec.ts` measures eleven sizes.
 
 #### [ ] P8.2 Home, results and record: layout and wording
 - **Goal:** everything around the match reads and looks finished on a phone and on the web.
@@ -438,7 +439,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Open:** P8.1 → P8.2 → P8.3 → P8.4, in that order.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Done since:** P8.1. **Open:** P8.2 → P8.3 → P8.4, in that order.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 

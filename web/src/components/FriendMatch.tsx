@@ -353,7 +353,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   const playing = session.shared.status === 'playing'
   /** Nobody bids while either player is cut off. */
   const paused = playing && (offline || awayShown)
-  const status = paused && locked === null && !finishing ? <span>Paused.</span> : finishing
+  const status = paused && locked === null && !finishing ? undefined : finishing
     ? waitingLine(`Playing your lowest cards. Waiting for ${friend}`)
     : locked !== null
       ? view.rivalSealed ? <span>Both bids are in.</span> : waitingLine(`Waiting for ${friend}`)
@@ -363,7 +363,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     <GameTable
       key={view.game}
       match={shown}
-      rival={{ name: friend, seat: friend, tag: 'Friend', pillClass: 'friend', clinched: `${friend} has clinched it`, crest: (size, className) => <FriendCrest size={size} className={className} /> }}
+      rival={{ name: friend, tag: 'Friend', crest: (size, className) => <FriendCrest size={size} className={className} /> }}
       reveal={reveal}
       onSkipReveal={skip}
       busy={paused || locked !== null || finishing || view.phase !== 'bidding'}

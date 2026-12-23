@@ -100,7 +100,7 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
   await expect(ana.getByText('Ben is ready.')).toBeVisible()
   await option(ana, /^Sprint/).click()
   await expect(rules).toContainText('7 cards')
-  await expect(ben.getByText('Ana changed the rules. Press Ready again if they suit you.')).toBeVisible()
+  await expect(ben.getByText('Ana changed the rules. Press Ready again if you’re happy with them.')).toBeVisible()
   await ready(ana)
   await expect(ben.getByText('Ana', { exact: true }).locator('xpath=ancestor::li')).toContainText('Ready')
   await expectNoViolations(ana)
@@ -121,7 +121,7 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
     await bid(second, round % 3 === 0 ? 'highest' : 'lowest')
     if (round < 7) {
       for (const page of [ana, ben]) {
-        await expect(page.locator('.history-list li')).toHaveCount(round)
+        await expect(page.locator('main.game-shell')).toHaveAttribute('data-rounds-played', String(round))
         await expect(page.locator('section.table')).not.toHaveClass(/is-revealing/)
       }
     }
@@ -167,12 +167,12 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
   await ana.getByRole('button', { name: /^Rematch/ }).click()
   for (const page of [ana, ben]) {
     await expect(page.locator('main.game-shell')).toHaveAttribute('data-deck-size', '7')
-    await expect(page.locator('.history-list li')).toHaveCount(0)
+    await expect(page.locator('main.game-shell')).toHaveAttribute('data-rounds-played', String(0))
     await expect(page.getByRole('button', { name: /^Bid .* of spades/ })).toHaveCount(7)
   }
   await bid(ana, 'highest')
   await bid(ben, 'lowest')
-  for (const page of [ana, ben]) await expect(page.locator('.history-list li')).toHaveCount(1)
+  for (const page of [ana, ben]) await expect(page.locator('main.game-shell')).toHaveAttribute('data-rounds-played', String(1))
 
   await ben.getByRole('button', { name: 'Resign' }).click()
   await ben.getByRole('alertdialog').getByRole('button', { name: 'Resign' }).click()
@@ -245,7 +245,7 @@ async function startSprint(browser: Browser, isMobile: boolean, { hurry = false 
 const notice = (page: Page) => page.getByRole('complementary', { name: 'Connection' })
 const roundShown = async (pages: Page[], round: number) => {
   for (const page of pages) {
-    await expect(page.locator('.history-list li')).toHaveCount(round)
+    await expect(page.locator('main.game-shell')).toHaveAttribute('data-rounds-played', String(round))
     await expect(page.locator('section.table')).not.toHaveClass(/is-revealing/)
   }
 }
@@ -266,7 +266,7 @@ test('a reload with a bid on the table keeps the bid, and both finish with the s
       expect(before).toContain('is locked in')
       await first.reload()
       await expect(first.locator('.hand-status')).toHaveText(before ?? '')
-      await expect(first.locator('.history-list li')).toHaveCount(round - 1)
+      await expect(first.locator('main.game-shell')).toHaveAttribute('data-rounds-played', String(round - 1))
     }
     if (round === 4) {
       // And once with nothing on the table from the one who reloads.

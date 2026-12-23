@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { applyBidPair, startMatch, type Rank } from '../game/engine'
 import { rankFromKey } from '../game/keys'
 import { dailyKey } from '../game/daily'
@@ -54,9 +55,15 @@ describe('local player data', () => {
 
   it('fills in missing settings and rejects unknown values', () => {
     localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, settings: { tapToPlay: false, revealSpeed: 'warp', cardLabels: 'numbers' }, matches: [] }))
-    expect(loadPlayerData().settings).toEqual({ tapToPlay: false, revealSpeed: 'normal', cardLabels: 'numbers', countingAids: true, soundEffects: false })
-    saveSettings({ revealSpeed: 'fast', countingAids: false, soundEffects: true })
-    expect(loadPlayerData().settings).toMatchObject({ tapToPlay: false, revealSpeed: 'fast', countingAids: false, soundEffects: true })
+    expect(loadPlayerData().settings).toEqual({ tapToPlay: false, revealSpeed: 'normal', cardLabels: 'numbers', helpers: false, soundEffects: false })
+    saveSettings({ revealSpeed: 'fast', helpers: true, soundEffects: true })
+    expect(loadPlayerData().settings).toMatchObject({ tapToPlay: false, revealSpeed: 'fast', helpers: true, soundEffects: true })
+  })
+
+  it('starts with the helpers off, for a save from when they were on by default too', () => {
+    expect(loadPlayerData().settings.helpers).toBe(false)
+    localStorage.setItem('gops.player-data.v1', JSON.stringify({ schemaVersion: 1, settings: { tapToPlay: true, countingAids: true }, matches: [] }))
+    expect(loadPlayerData().settings.helpers).toBe(false)
   })
 
   it('recovers safely from corrupt browser data', () => {

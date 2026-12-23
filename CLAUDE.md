@@ -21,7 +21,7 @@ Run web commands from `web/`, and Python commands from the repo root with the ve
 
 ```bash
 npm run lint && npm test && npm run build        # web checks
-npx playwright test --project=chromium --project=mobile-chromium   # e2e, desktop + phone (builds, serves on :4173)
+npx playwright test --project=chromium --project=mobile-chromium   # e2e, desktop + phone (builds, serves on :4173, or on GOPS_E2E_PORT if another program has that port)
 .venv/Scripts/python -m pytest training/tests -q # training tests
 npm test --prefix relay                          # relay tests (the e2e suite also starts a local relay; both need `npm ci --prefix relay` once)
 .venv/Scripts/python -m training.gops_rl league --games 3000 --output training/reports/<name>

@@ -18,11 +18,15 @@ test('a player can enter the table and complete a full match', async ({ page }) 
     throw cause
   }
 
-  // The table shows public information to the human as well: the bot's hand and every prize.
-  const botHand = page.getByRole('img', { name: /^Bot's remaining cards:/ })
-  await expect(botHand).toHaveAccessibleName("Bot's remaining cards: A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K")
+  // The helpers are off until the player asks for them: the rival's cards, and the state of every prize.
+  const botHand = page.getByRole('img', { name: /^Pip's remaining cards:/ })
+  await expect(botHand).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Prize cards' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByText('Table helpers').click()
+  await page.keyboard.press('Escape')
+  await expect(botHand).toHaveAccessibleName("Pip's remaining cards: A, 2, 3, 4, 5, 6, 7, 8, 9, 10, J, Q, K")
   await expect(page.getByRole('list', { name: 'Prize cards' }).getByRole('listitem')).toHaveCount(13)
-  await expect(page.getByText('91 pts still in play')).toBeVisible()
 
   const table = page.locator('section.table')
   for (let round = 1; round <= 13; round += 1) {
@@ -44,7 +48,7 @@ test('a player can enter the table and complete a full match', async ({ page }) 
 
     if (round < 13) {
       await expect(table).not.toHaveClass(/is-revealing/, { timeout: 5000 })
-      await expect(page.getByText(new RegExp(`^${String(round + 1).padStart(2, '0')}$`)).first()).toBeVisible()
+      await expect(page.locator('.round-marker strong')).toHaveText(String(round + 1))
     }
     if (round === 12) {
       const latency = await page.locator('main.game-shell').getAttribute('data-last-inference-ms')
@@ -62,6 +66,6 @@ test('a player can enter the table and complete a full match', async ({ page }) 
   })
   await page.getByRole('button', { name: /Play again/i }).click()
   await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 10000 })
-  await expect(page.locator('.round-marker strong')).toHaveText('01')
+  await expect(page.locator('.round-marker strong')).toHaveText('1')
   expect(requests).toEqual([])
 })

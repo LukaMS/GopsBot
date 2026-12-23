@@ -67,11 +67,6 @@ export function matchOutlook(humanScore: number, botScore: number, deckSize: num
   return 'open'
 }
 
-export const OUTLOOK_COPY: Record<Exclude<Outlook, 'open'>, string> = {
-  'human-clinched': 'You have clinched it',
-  'bot-clinched': 'The bot has clinched it',
-}
-
 /** Scores as they stood before the most recent round was played. */
 export function scoresBeforeLastRound(state: MatchState): { humanScore: number; botScore: number } {
   const previous = state.history.at(-2)

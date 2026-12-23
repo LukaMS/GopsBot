@@ -34,9 +34,8 @@ test('a 9-card Expert match plays to the end on its own models, and stays out of
   await page.getByRole('button', { name: 'Play Expert · 9 cards' }).click()
   const shell = page.locator('main.game-shell')
   await expect(shell).toHaveAttribute('data-deck-size', '9', { timeout: 30000 })
-  await expect(page.locator('.round-marker')).toContainText('/ 9')
+  await expect(page.locator('.round-marker')).toContainText('of 9')
   await expect(page.locator('.human-hand [data-rank]')).toHaveCount(9)
-  await expect(page.locator('.prize-strip li')).toHaveCount(9)
   await playMatch(page, 9)
   await expect(shell).toHaveAttribute('data-bot-engine', 'exploit')
   await expect(page.getByText(/9-card game complete/)).toBeVisible({ timeout: 10000 })
@@ -77,7 +76,7 @@ test('a quick challenge link deals the same short deal', async ({ page }) => {
   await page.getByRole('button', { name: 'Play this deal' }).click()
   await expect(page.locator('main.game-shell')).toHaveAttribute('data-deck-size', '7', { timeout: 30000 })
   await expect(page.locator('.human-hand [data-rank]')).toHaveCount(7)
-  await expect(page.locator('.round-marker')).toContainText('/ 7')
+  await expect(page.locator('.round-marker')).toContainText('of 7')
 })
 
 test('a quick-game win earns no achievement and isn’t in the rival table', async ({ page }) => {

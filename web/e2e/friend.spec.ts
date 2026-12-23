@@ -56,7 +56,8 @@ async function bid(page: Page, card: 'lowest' | 'highest') {
 }
 
 const said = (page: Page) => page.locator('.bid-reveal')
-const rounds = (page: Page) => page.locator('.history-list li')
+/** A friend's table lists no rounds, so the page itself says how many have been played. */
+const roundsPlayed = (page: Page, count: number) => expect(page.locator('main.game-shell')).toHaveAttribute('data-rounds-played', String(count))
 
 /** The final score, as "mine-theirs". */
 async function score(page: Page) {
@@ -82,7 +83,10 @@ test('two tabs play a 7-card match to the same result', async ({ context, isMobi
     await expect(page.locator('main.game-shell')).toHaveAttribute('data-deck-size', '7')
     await expect(page.locator('main.game-shell')).not.toHaveAttribute('data-bot-engine')
     await expect(page.locator('.rival-name')).toHaveText(friend)
-    await expect(page.getByRole('img', { name: `${friend}'s remaining cards: A, 2, 3, 4, 5, 6, 7` })).toBeVisible()
+    // No helpers and no ledger against a friend.
+    await expect(page.getByRole('img', { name: /remaining cards/ })).toHaveCount(0)
+    await expect(page.getByRole('list', { name: 'Prize cards' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Ledger/ })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Hint', exact: true })).toHaveCount(0)
     await expect(page.locator('main')).not.toContainText(/Bot(?!h)/)
   }
@@ -109,7 +113,7 @@ test('two tabs play a 7-card match to the same result', async ({ context, isMobi
     if (round < 7) {
       for (const page of [ana, ben]) {
         await expect(page.locator('section.table')).not.toHaveClass(/is-revealing/)
-        await expect(rounds(page)).toHaveCount(round)
+        await roundsPlayed(page, round)
       }
     }
   }
@@ -146,7 +150,7 @@ test('a decided match is finished by one player while the other keeps choosing',
     await ana.getByRole('button', { name: /^Play / }).click()
     await bid(ben, 'lowest')
     for (const page of [ana, ben]) {
-      await expect(rounds(page)).toHaveCount(round)
+      await roundsPlayed(page, round)
       await expect(page.locator('section.table')).not.toHaveClass(/is-revealing/)
     }
   }
@@ -158,7 +162,7 @@ test('a decided match is finished by one player while the other keeps choosing',
     await expect(said(ben)).toHaveText('Ana has bid. Choose your card.')
     await bid(ben, 'lowest')
     if (round < 7) {
-      await expect(rounds(ben)).toHaveCount(round)
+      await roundsPlayed(ben, round)
       await expect(ben.locator('section.table')).not.toHaveClass(/is-revealing/)
     } else {
       await expect(ben.locator('.final-score')).toBeVisible()

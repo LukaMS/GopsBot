@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import '@fontsource-variable/bricolage-grotesque'
 import '@fontsource-variable/manrope'
 import './styles.css'
+import './table.css'
 import { App } from './App'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -10,7 +11,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <App />
   </React.StrictMode>,
 )
-
 
 // The app is fully static, so a service worker can keep a copy for offline play. Production only:
 // the dev server serves unhashed modules that must never be cached.

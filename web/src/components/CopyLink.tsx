@@ -39,7 +39,7 @@ export function CopyLink({ url, label, shareText }: CopyLinkProps) {
         <input ref={fieldRef} readOnly value={url} aria-label={label} onFocus={(event) => event.currentTarget.select()} />
         <button className="secondary-button" type="button" onClick={copy}>Copy link</button>
         {/* Closing the share sheet rejects too, and needs no message. */}
-        {canShare && <button className="secondary-button" type="button" onClick={() => void navigator.share({ text: shareText, url }).catch(() => undefined)}>Share</button>}
+        {canShare && <button className="primary-button" type="button" onClick={() => void navigator.share({ text: shareText, url }).catch(() => undefined)}>Share link</button>}
       </div>
       <p className="challenge-status" role="status">
         {status === 'copied' ? 'Link copied.' : status === 'select' ? 'Press Ctrl+C (⌘C on a Mac) to copy the selected link.' : ''}
