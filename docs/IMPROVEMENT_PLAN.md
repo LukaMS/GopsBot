@@ -88,6 +88,72 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 
 "The web checks" in a task means `npm run lint && npm test && npm run build`, and "the e2e suite" means `npx playwright test --project=chromium --project=mobile-chromium`, both run from `web/`.
 
+### Phase 8 — release (added 2026-12-22)
+
+The user asked for a complete review and for the project to become a proper release: a review of the bids that can be trusted, no helpers in online games and helpers off by default, and above all every screen right on the web and on phones, with its wording. **The user wants large tasks from here on, not many small ones.**
+
+What the review found (every screen at nine sizes from 320×568 to 1920×1080, measured by a script and looked at):
+
+- **The table doesn't fit a phone.** The bid button ends at y = 691 on a 390×664 screen (an iPhone with Safari's bars) and at 679 on 360×640. A hint or a "disconnected" note pushes half the hand off too. Held sideways (844×390) the hand isn't on the screen at all. On a 1366×768 laptop the bid button is 20 px below the edge. The earlier checks used 390×844, which no phone browser shows.
+- **Online on a phone:** "Ready" is below the fold in the lobby at every phone size, and a long name runs off the score bar.
+- **Reachability:** phones have no link to "Play a friend" or "Your record" (hidden under 620 px), and the first of them is about 3,000 px down.
+- **Small things in many places:** 34 px buttons, 17 px links, text down to 9 px, a sideways scroll at 320 px.
+- **The coach's review contradicts itself.** One match showed "0 Best, 9 Missed chance" over "Against perfect play: 8 Best, 2 Good". It grades a bid against the rival's secret odds for that round, which no player can know: even perfect play against Mara gets 44% of its bids called a missed chance (`coach-v3`). It also trusts the value network for more than it knows: at six cards the network's win chances are off by about 5 points, and about one flagged error in five isn't one.
+- **Helpers:** each player's own setting decides whether they see the tracker, so an online match can be uneven.
+
+#### [ ] P8.1 The table on every screen, and fair online play
+- **Goal:** a match is played without scrolling on any phone, either way up, and on a laptop; an online match gives neither player a helper.
+- **Deps:** none
+- **Files:** `web/src/components/`, `web/src/game/`, `web/src/styles.css`, `web/src/App.tsx`, `web/src/test/`, `web/e2e/`, `web/playwright.config.ts`, `scripts/ship.mjs`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
+  - **Layout:** the table fills exactly the visible height (`dvh`) and shares it out, so the hand and the bid button are always on the screen: portrait phones from 320×568, landscape, tablets and laptops. Notes (hint, coach tip, connection) don't push the hand away. Buttons are at least 44 px on a touch screen.
+  - **Helpers off by default**, for players who already have a save too, under a name that says what they are. Never in an online match: no tracker, no prize strip, no points in play, and no list of the cards played until the match is over. The settings say so.
+  - **Online on phones:** score bar with long names, lobby with "Ready" in reach, connection notes, the invitation.
+  - **A layout test** in the e2e suite measures every screen at the sizes above, so this can't slip back.
+- **Verification:** the web checks and the e2e suite pass, with the new layout test at every size; screenshots looked at.
+
+#### [ ] P8.2 Home, results and record: layout and wording
+- **Goal:** everything around the match reads and looks finished on a phone and on the web.
+- **Deps:** P8.1
+- **Files:** `web/src/`, `web/index.html`, `web/public/manifest.webmanifest`, `web/e2e/`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
+  - **Home:** every section reachable from the first screen on a phone, "Play a friend" near the top, a compact rival list, and no wide empty areas on a desktop.
+  - **Results and record:** the score, the next step and the review first, then the rest.
+  - **Wording:** one pass over every text: plain, short, the same word for the same thing everywhere, the rival's name instead of "Bot", nothing about versions or how the app is built.
+- **Verification:** as P8.1, with the layout test covering these screens.
+
+#### [ ] P8.3 A review of your bids that can be trusted
+- **Goal:** each bid gets one grade that is right as far as it can be checked, and that never blames the player for something they couldn't know.
+- **Deps:** P8.2
+- **Files:** `web/src/bot/`, `web/src/game/`, `web/src/components/`, `web/scripts/`, `web/src/test/`, `web/e2e/`, `training/reports/coach-v4/`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
+  - **A fair measure:** what the rival could be expected to bid, judged only from the cards seen so far (the Expert's opponent model from the player's seat), beside perfect play. The same measure for bots and friends.
+  - **Better numbers:** the exact solver as far as time allows, less noise in the network's rounds, and no grade finer than the numbers support.
+  - **One grade and one list**, in plain words, with win chances as "from 62% to 48%".
+- **Verification:** against the exact solver, at least 95% of flagged errors are real; perfect play is never called an error; sound, loose and random play are told apart. The numbers go to `training/reports/coach-v4/`. The web checks and the e2e suite pass.
+
+#### [ ] P8.4 Release hardening
+- **Goal:** the project can be handed to strangers: it survives errors and updates, says what it is, and its repository is tidy.
+- **Deps:** P8.3
+- **Files:** `web/`, `relay/README.md`, `.github/`, `README.md`, `LICENSE`, `CHANGELOG.md`, `docs/`, `package.json`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
+  - **Behaviour:** a crash shows a way back instead of a blank page; a new version offers a reload; a page without JavaScript says so; Safari's engine is tested in CI.
+  - **About and privacy:** what is stored, what an online match sends, the version.
+  - **The project:** `App.tsx` split by screen, dead code and unused styles removed, the README for a visitor, a changelog, release 1.0.
+- **Verification:** the web checks, the relay's tests and the e2e suite pass, WebKit in CI included; the live site is checked after the deploy.
+
 ### Next — strong bots in the browser (Phase 2, plus 1.7)
 - [x] **2.0 [S]** **Keep the release candidates.** `training/runs/` is gitignored, so the only copies of the 13-card value net (`value-deck13/best.pt`, iteration 120, 1.8 MB) and the PPO picks (`ppo-deck13` updates 350 and 2000, `ppo-deck13-baseline` updates 825 and 1050, about 325 KB each) are on this machine. Copy them into a tracked `training/releases/` folder (add a `!training/releases/*.pt` exception to `.gitignore`) with a README giving each file's source run, update, SHA-256 and league numbers from `docs/PROGRESS.md`. *Done when:* a fresh clone can run `league` with `search:training/releases/<value net>.pt` and the PPO picks.
   - ✅ Five files are in `training/releases/` (the value net at iteration 120, and PPO updates 350 and 2000 from `ppo-deck13`, plus 825 and 1050 from `ppo-deck13-baseline`). The README there has each file's source, SHA-256 and league numbers. A league with the five files runs from a fresh clone.
@@ -372,7 +438,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Open:** nothing.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Open:** P8.1 → P8.2 → P8.3 → P8.4, in that order.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
