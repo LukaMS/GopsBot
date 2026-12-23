@@ -372,7 +372,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1, P7.2–P7.7, P7.9 and P7.10. See `docs/PROGRESS.md` for the log. **Open:** P7.8, which is the user's own step and is ready now.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1, P7.2–P7.7, P7.9 and P7.10. See `docs/PROGRESS.md` for the log. **Open:** the last step of P7.8, a match between two real devices, which is the user's. The relay is online and the live site uses it.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
