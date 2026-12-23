@@ -47,7 +47,7 @@ class FakeSocket {
 const OPTIONS: RelayOptions = { url: 'wss://relay.test', room: 'ABC234', token: 'a-secret-seat-token' }
 const welcome = (rivalOnline = false): ServerFrame => ({ kind: 'welcome', seat: 'host', rivalOnline, limit: 2000 })
 const synced: ServerFrame = { kind: 'synced' }
-const entry = (seq: number, body: unknown, from: 'host' | 'guest' = 'guest', id = `${from}-${seq}`): ServerFrame => ({ kind: 'entry', id, entry: { seq, from, body } })
+const entry = (seq: number, body: unknown, from: 'host' | 'guest' = 'guest', id = `${from}-${seq}`): ServerFrame => ({ kind: 'entry', id, entry: { seq, from, body, away: 0 } })
 
 /** Closed after each test: an open connection reacts to the next test's `online` event. */
 let opened: RelayTransport[] = []

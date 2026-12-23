@@ -29,7 +29,7 @@ interface Attachment {
   readonly gone?: boolean
 }
 
-type LogRow = { seq: number; seat: Seat; id: string; body: string }
+type LogRow = { seq: number; seat: Seat; id: string; body: string; away: number }
 
 /**
  * One room (plan P7.3): two seats and an ordered log that both receive. It knows nothing about the
@@ -64,7 +64,7 @@ export class Room extends DurableObject<Env> {
     socket.serializeAttachment({ seat, connectedAt: now } satisfies Attachment)
     const rivals = this.live().filter((other) => seatOf(other) !== seat)
     send(socket, { kind: 'welcome', seat, rivalOnline: rivals.length > 0, limit: MESSAGES_PER_ROOM })
-    for (const row of this.sql<LogRow>('SELECT seq, seat, id, body FROM log WHERE seq > ? ORDER BY seq', Number(params.get('since') ?? 0))) send(socket, entryFrame(row))
+    for (const row of this.sql<LogRow>('SELECT seq, seat, id, body, away FROM log WHERE seq > ? ORDER BY seq', Number(params.get('since') ?? 0))) send(socket, entryFrame(row))
     send(socket, { kind: 'synced' })
     for (const rival of rivals) send(rival, { kind: 'presence', seat, online: true })
     await this.ctx.storage.setAlarm(now + SWEEP_MS)
@@ -79,15 +79,16 @@ export class Room extends DurableObject<Env> {
     if (!frame) return this.leave(socket, 'malformed')
 
     const seat = seatOf(socket)
-    const [known] = this.sql<LogRow>('SELECT seq, seat, id, body FROM log WHERE seat = ? AND id = ?', seat, frame.id)
+    const [known] = this.sql<LogRow>('SELECT seq, seat, id, body, away FROM log WHERE seat = ? AND id = ?', seat, frame.id)
     if (known) return send(socket, entryFrame(known))
     const [{ last }] = this.sql<{ last: number }>('SELECT COALESCE(MAX(seq), 0) AS last FROM log')
     if (last >= MESSAGES_PER_ROOM) {
       for (const each of this.live()) this.drop(each, 'spent')
       return
     }
-    const row: LogRow = { seq: last + 1, seat, id: frame.id, body: JSON.stringify(frame.body) }
-    this.sql('INSERT INTO log (seq, seat, id, body, at) VALUES (?, ?, ?, ?, ?)', row.seq, row.seat, row.id, row.body, Date.now())
+    const now = Date.now()
+    const row: LogRow = { seq: last + 1, seat, id: frame.id, body: JSON.stringify(frame.body), away: this.away(socket, now) }
+    this.sql('INSERT INTO log (seq, seat, id, body, away, at) VALUES (?, ?, ?, ?, ?, ?)', row.seq, row.seat, row.id, row.body, row.away, now)
     for (const each of this.live()) send(each, entryFrame(row))
   }
 
@@ -129,7 +130,7 @@ export class Room extends DurableObject<Env> {
     if (!this.exists()) {
       if (open === 'join') return { refused: 'noRoom' }
       this.sql('CREATE TABLE seats (seat TEXT PRIMARY KEY, token TEXT NOT NULL, seen INTEGER NOT NULL)')
-      this.sql('CREATE TABLE log (seq INTEGER PRIMARY KEY, seat TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (seat, id))')
+      this.sql('CREATE TABLE log (seq INTEGER PRIMARY KEY, seat TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, away INTEGER NOT NULL, at INTEGER NOT NULL, UNIQUE (seat, id))')
     }
     const seats = this.sql<{ seat: Seat; token: string }>('SELECT seat, token FROM seats')
     const mine = seats.find((held) => held.token === token)
@@ -142,6 +143,16 @@ export class Room extends DurableObject<Env> {
     if (!seat) return { refused: 'full' }
     this.sql('INSERT INTO seats (seat, token, seen) VALUES (?, ?, ?)', seat, token, now)
     return { seat }
+  }
+
+  /** How long the seat across from this connection has been gone: see `Entry.away`. */
+  private away(socket: WebSocket, now: number): number {
+    const { seat, connectedAt } = attachment(socket)
+    const rival = seat === 'host' ? 'guest' : 'host'
+    if (this.live(rival).length > 0) return 0
+    // `seen` is when the seat's last connection ended, now that it has none.
+    const [left] = this.sql<{ seen: number }>('SELECT seen FROM seats WHERE seat = ?', rival)
+    return left ? Math.max(0, now - Math.max(left.seen, connectedAt)) : 0
   }
 
   /** Stops counting a connection that has closed, or closes it for `reason`, and tells the other seat. */
@@ -179,7 +190,7 @@ const attachment = (socket: WebSocket) => socket.deserializeAttachment() as Atta
 const seatOf = (socket: WebSocket) => attachment(socket).seat
 const isGone = (socket: WebSocket) => attachment(socket).gone === true
 
-const entryFrame = ({ seq, seat, id, body }: LogRow): ServerFrame => ({ kind: 'entry', id, entry: { seq, from: seat, body: JSON.parse(body) as unknown } })
+const entryFrame = ({ seq, seat, id, body, away }: LogRow): ServerFrame => ({ kind: 'entry', id, entry: { seq, from: seat, body: JSON.parse(body) as unknown, away } })
 
 function send(socket: WebSocket, frame: ServerFrame): void {
   try {

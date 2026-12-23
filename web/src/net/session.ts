@@ -1,5 +1,6 @@
 import { applyBidPair, dealOf, deckRanks, startDrawnMatch, startMatch, type MatchState, type Rank } from '../game/engine'
 import {
+  CLAIM_PROOF_MS,
   PROTOCOL_VERSION,
   STANDARD_RULES,
   bidCommitHash,
@@ -94,8 +95,6 @@ export interface SessionState {
   readonly status: SessionStatus
   /** The last log entry applied. */
   readonly seq: number
-  /** The last entry each seat sent. */
-  readonly heard: BySeat<number>
   readonly players: BySeat<PlayerInfo | null>
   readonly rules: MatchRules
   /** The log entry that set the rules; 0 while they are the standard ones nobody chose. */
@@ -131,7 +130,6 @@ export function initialSession(room: string): SessionState {
     room,
     status: 'lobby',
     seq: 0,
-    heard: { host: 0, guest: 0 },
     players: NOBODY,
     rules: STANDARD_RULES,
     rulesSeq: 0,
@@ -191,7 +189,7 @@ export function step(state: SessionState, entry: LogEntry): SessionState {
     if (!isSeat(entry.from)) fail('gap', null, 'A log entry named no seat.')
     const message = parseMessage(entry.body)
     if (!message) fail('malformed', entry.from, 'A message this version does not understand.')
-    return { ...apply(state, entry.from, message, entry.seq), seq: entry.seq, heard: withSeat(state.heard, entry.from, entry.seq) }
+    return { ...apply(state, entry.from, message, entry), seq: entry.seq }
   } catch (error) {
     if (!(error instanceof ProtocolFault)) throw error
     return { ...state, status: 'fault', seq: entry.seq, fault: { code: error.code, seat: error.seat, seq: entry.seq, detail: error.detail } }
@@ -210,7 +208,7 @@ export function isAgreed(state: SessionState): boolean {
   return state.ready.host && state.ready.guest
 }
 
-function apply(state: SessionState, from: Seat, message: Message, seq: number): SessionState {
+function apply(state: SessionState, from: Seat, message: Message, { seq, away = 0 }: LogEntry): SessionState {
   if (message.type === 'hello') {
     if (state.players[from]) fail('repeated', from, 'A second hello.')
     if (message.version !== PROTOCOL_VERSION) {
@@ -265,10 +263,11 @@ function apply(state: SessionState, from: Seat, message: Message, seq: number): 
     }
 
     case 'claim':
-      if (message.after > state.seq) fail('out-of-turn', from, 'A claim that names an entry the log does not have.')
-      // The other player was back before the claim arrived, or the last round was already over.
-      if (state.heard[otherSeat(from)] > message.after || state.status === 'finished') return state
+      // The last round was already over.
+      if (state.status === 'finished') return state
       if (state.status !== 'playing') fail('out-of-turn', from, 'A claim outside a match.')
+      // The other player is there, or was until just now. Only the room can say so, not the one who claims.
+      if (!(away >= CLAIM_PROOF_MS)) return state
       return finish(state, { winner: from, by: 'claim' })
 
     case 'rematch':

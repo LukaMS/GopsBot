@@ -5,7 +5,7 @@ import { isSeat, otherSeat, type LogEntry, type Seat } from './protocol'
  *
  * Whoever keeps the log (the relay in 7.3, the host's tab for `BroadcastChannel`, the test's
  * `MemoryRoom`) numbers each message from 1 with no gaps, stamps it with the seat that sent it and
- * delivers it to both seats, the sender included. A seat connecting with `since = N` first gets
+ * how long the other seat had been gone, and delivers it to both seats, the sender included. A seat connecting with `since = N` first gets
  * every entry after N, then the live ones; `ready` settles once that backlog has arrived.
  */
 export interface RoomTransport {
@@ -90,6 +90,22 @@ function overTheWire(body: unknown): unknown {
   return JSON.parse(JSON.stringify(body) ?? 'null')
 }
 
+/** When each seat was left, for the `away` of a log's entries. The relay keeps its own. */
+class Absences {
+  private readonly since = new Map<Seat, number>()
+
+  set(seat: Seat, online: boolean): void {
+    if (online) this.since.delete(seat)
+    else if (!this.since.has(seat)) this.since.set(seat, Date.now())
+  }
+
+  /** How long the seat across from `from` has been gone. */
+  facing(from: Seat): number {
+    const since = this.since.get(otherSeat(from))
+    return since === undefined ? 0 : Math.max(0, Date.now() - since)
+  }
+}
+
 /**
  * An in-memory room for tests. Delivery is asynchronous (a microtask per entry), like a network.
  * `post` appends a message as a seat without a client, so tests can play a cheating rival.
@@ -97,6 +113,7 @@ function overTheWire(body: unknown): unknown {
 export class MemoryRoom {
   readonly log: LogEntry[] = []
   private readonly members = new Set<MemoryTransport>()
+  private readonly absences = new Absences()
 
   /** `limit` is only what the room says of itself: it takes more all the same. */
   constructor(readonly limit?: number) {}
@@ -104,6 +121,7 @@ export class MemoryRoom {
   connect(seat: Seat, since = 0): RoomTransport {
     const transport = new MemoryTransport(this, seat, since)
     this.members.add(transport)
+    this.absences.set(seat, true)
     for (const member of this.members) {
       if (member !== transport && member.seat !== seat) {
         member.presence.emit({ seat, online: true })
@@ -113,8 +131,8 @@ export class MemoryRoom {
     return transport
   }
 
-  post(from: Seat, body: unknown): LogEntry {
-    const entry: LogEntry = { seq: this.log.length + 1, from, body: overTheWire(body) }
+  post(from: Seat, body: unknown, away = this.absences.facing(from)): LogEntry {
+    const entry: LogEntry = { seq: this.log.length + 1, from, body: overTheWire(body), away }
     this.log.push(entry)
     for (const member of this.members) queueMicrotask(() => member.receive(entry))
     return entry
@@ -126,6 +144,7 @@ export class MemoryRoom {
 
   leave(transport: MemoryTransport): void {
     if (!this.members.delete(transport)) return
+    if (!this.isOnline(transport.seat)) this.absences.set(transport.seat, false)
     for (const member of this.members) {
       if (member.seat !== transport.seat) member.presence.emit({ seat: transport.seat, online: false })
     }
@@ -229,6 +248,7 @@ export function connectBroadcast(room: string, seat: Seat, since = 0, channelFac
   const inbox = new OrderedInbox(since)
   const presence = new Listeners<Presence>()
   const log: LogEntry[] = []
+  const absences = new Absences()
   const logged = new Set<string>()
   const outbox = new Map<string, unknown>()
   let closed = false
@@ -246,7 +266,7 @@ export function connectBroadcast(room: string, seat: Seat, since = 0, channelFac
       if (logged.has(id)) return
       logged.add(id)
     }
-    const entry: LogEntry = { seq: log.length + 1, from, body: overTheWire(body) }
+    const entry: LogEntry = { seq: log.length + 1, from, body: overTheWire(body), away: absences.facing(from) }
     log.push(entry)
     post({ kind: 'entry', entry, id })
     queueMicrotask(() => {
@@ -282,6 +302,7 @@ export function connectBroadcast(room: string, seat: Seat, since = 0, channelFac
         return
       case 'presence':
         if (!isSeat(message.seat) || message.seat === seat) return
+        absences.set(message.seat, message.online)
         presence.emit({ seat: message.seat, online: message.online })
         if (message.online && !message.reply) post({ kind: 'presence', seat, online: true, reply: true })
         if (message.online && message.seat === 'host') {

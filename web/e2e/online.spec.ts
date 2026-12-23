@@ -212,11 +212,28 @@ test('a code typed in small letters joins, and the host can come back to their o
 })
 
 /** Two players in a 7-card match, both just dealt. */
-async function startSprint(browser: Browser, isMobile: boolean) {
+/**
+ * Lets the relay's word on how long a player has been gone run a hundred times as fast in this
+ * browser, so that a test needn't wait two minutes. The time itself is the relay's own.
+ */
+async function hurryRelay(page: Page) {
+  await page.context().routeWebSocket(/\/room\//, (socket) => {
+    const relay = socket.connectToServer()
+    relay.onMessage((data) => {
+      const frame = String(data) === 'pong' ? null : (JSON.parse(String(data)) as { kind: string; entry?: { away: number } })
+      if (frame?.entry) frame.entry.away *= 100
+      socket.send(frame ? JSON.stringify(frame) : data)
+    })
+  })
+}
+
+async function startSprint(browser: Browser, isMobile: boolean, { hurry = false } = {}) {
   const ana = await visitor(browser, isMobile)
+  if (hurry) await hurryRelay(ana)
   const { link, code } = await createRoom(ana, 'Ana')
   await option(ana, /^Sprint/).click()
   const ben = await visitor(browser, isMobile, link)
+  if (hurry) await hurryRelay(ben)
   await acceptInvitation(ben, 'Ben')
   await expect(ben.getByRole('region', { name: 'Rules' })).toContainText('7 cards')
   await ready(ben)
@@ -298,12 +315,11 @@ test('a closed page shows the friend a banner, and the match waits for its playe
   await roundShown([ana, back], 2)
 })
 
-test('two minutes after the friend has gone, the win can be claimed', async ({ browser, isMobile }) => {
-  const { ana, ben, link } = await startSprint(browser, isMobile)
+/** Plays a round, closes Ben's page, and puts Ana's clock forward until her page offers her the win. */
+async function leaveAndOffer(ana: Page, ben: Page) {
   await bid(ana, 'highest')
   await bid(ben, 'lowest')
   await roundShown([ana, ben], 1)
-  const context = ben.context()
   await ana.clock.install()
   await ben.close()
   await expect(async () => {
@@ -312,7 +328,32 @@ test('two minutes after the friend has gone, the win can be claimed', async ({ b
   }).toPass()
   await ana.clock.runFor(122_000)
   await expect(notice(ana)).toContainText('You can claim the win, or keep waiting.')
+}
+
+test('a browser whose clock was put forward can’t claim the win: the relay knows better', async ({ browser, isMobile }) => {
+  const { ana, ben, link } = await startSprint(browser, isMobile)
+  const context = ben.context()
+  await leaveAndOffer(ana, ben)
+  await ana.getByRole('button', { name: 'Claim the win' }).click()
+  await expect(notice(ana)).toContainText('The match is paused until they’re back.')
+
+  // Ben finds the match as he left it, with the claim in the room's log, and it goes on.
+  const back = await context.newPage()
+  await back.goto(link)
+  await expect(back.locator('main.game-shell')).toBeVisible()
+  await expect(notice(ana)).toHaveCount(0)
+  await bid(back, 'lowest')
+  await expect(ana.locator('.rival-has-bid')).toBeVisible()
+  await expect(ana.locator('.final-score')).toHaveCount(0)
+})
+
+test('two minutes after the friend has gone, the win can be claimed', async ({ browser, isMobile }) => {
+  const { ana, ben, link } = await startSprint(browser, isMobile, { hurry: true })
+  const context = ben.context()
+  await leaveAndOffer(ana, ben)
   await expectNoViolations(ana)
+  // Two seconds of the relay's time are more than the two minutes, at a hundred times the speed.
+  await ana.waitForTimeout(2_000)
   await ana.getByRole('button', { name: 'Claim the win' }).click()
   await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
 

@@ -186,7 +186,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 Two players, each in their own browser, play a match in a private room. This is feasible without changing the rules engine: it is pure and symmetric, so each browser keeps its own `MatchState` with itself in the `human` seat and the friend in the `bot` seat. A match is at most 13 commits and 13 reveals each way, and a match already replays from its seed and bids.
 
 - **Connection (user's decision, 2026-12-16):** a small WebSocket relay on Cloudflare's free plan, a Worker with one Durable Object per room. It was chosen over browser-to-browser WebRTC because it works on any network and its stored message log makes reloads and reconnects simple. Deploying it needs the user once; P7.8 lists the steps.
-- **Fairness without a trusted server:** bids use commit and reveal (7.1), and the deal's seed is hashed from a half from each player. Under a hidden order each next prize is drawn from both players' nonces once a round's bids are open, so neither browser knows it earlier (P7.7). An open hand is dealt from the seed.
+- **Fairness without a trusted server:** bids use commit and reveal (7.1), and the deal's seed is hashed from a half from each player. Under a hidden order each next prize is drawn from both players' nonces once a round's bids are open, so neither browser knows it earlier (P7.7). An open hand is dealt from the seed. A win can be claimed only if the relay saw the friend gone for two minutes (P7.10).
 - **Not in this phase:** matchmaking with strangers, accounts, chat, spectators, clocks, more than two players.
 - **Why these run one at a time:** nearly all of them change `App.tsx`, and each builds on the one before, so each task ships (`scripts/ship.mjs`) before the next one starts. They are also marked **Parallel: no** because the e2e suite uses the fixed port 4173 and reuses any server already there: two runs at once could test each other's build.
 
@@ -301,7 +301,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 - **Verification:** the relay's tests, the web checks and the e2e suite pass. A unit test covers a room that is nearly full, and one where the first request for a rematch uses up the margin.
 - ✅ Done (2026-12-22). A room holds 2,000 messages, about 33 matches of 13 cards or 57 of 7. The relay sends its `limit` in `welcome`, and `FriendSession.hasRoom` keeps 100 entries free for a match.
 
-#### [ ] P7.10 [M] The relay vouches for a claimed win
+#### [x] P7.10 [M] The relay vouches for a claimed win
 - **Goal:** a win can be claimed only if the relay saw the friend gone for two minutes. Until now the claiming browser measured it, so a modified one could claim while the friend was there.
 - **Deps:** P7.5, P7.9
 - **Files:** `relay/`, `web/src/net/`, `web/src/components/FriendMatch.tsx`, `web/src/test/`, `web/e2e/online.spec.ts`, `README.md`, `docs/PROGRESS.md`
@@ -312,6 +312,7 @@ Two players, each in their own browser, play a match in a private room. This is 
   - **The stamp:** the relay stores with each log entry how long the other seat had been gone when it arrived. It still knows no game rules.
   - **The claim:** the session accepts a claim only on that stamp, so both browsers judge it alike. One that falls short changes nothing.
 - **Verification:** the relay's tests, the web checks and the e2e suite pass. Unit tests cover an honest and a false claim, and in e2e a browser whose clock was put forward can't claim.
+- ✅ Done (2026-12-22). Every log entry carries `away`, stored by the relay, and a `claim` counts only from 1:55 up (`CLAIM_PROOF_MS`, five seconds of slack for the two clocks). Protocol version 5: `claim` no longer names a log entry, since `away` already says whether the friend was back.
 
 #### Yours (Claude skips these)
 
@@ -371,7 +372,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.7. See `docs/PROGRESS.md` for the log. **Open:** P7.8, which is the user's own step and is ready now, and the two notes under "Added via Control Center", which aren't written up as tasks yet.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1, P7.2–P7.7, P7.9 and P7.10. See `docs/PROGRESS.md` for the log. **Open:** P7.8, which is the user's own step and is ready now.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
@@ -415,4 +416,6 @@ The models the finished tasks were planned for, kept as a record:
 | 23 | **P7.2** The table against a human rival | L | `opus` | Restructured the core match flow in `App.tsx`; every existing e2e had to survive |
 | 24 | **P7.4** Lobby, invite links and rematch | M | `opus` | UI flow across two browsers |
 | 25 | **P7.7** Deal the prizes round by round | M | `opus` | Changes how the engine gets its prize order, with a protocol proof to match |
+| 26 | **P7.9** Room for a long evening of rematches | S | `opus` | A relay limit that is costly to change after the deploy |
+| 27 | **P7.10** The relay vouches for a claimed win | M | `opus` | A fairness rule across the relay and both browsers |
 

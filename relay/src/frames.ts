@@ -11,6 +11,7 @@
  *   (`noRoom`). Neither: either. A token that already holds a seat gets it back in every case.
  *
  * The relay reads only the envelope. `body` is the app's own business and is never looked at.
+ * What the relay adds of its own is who sent an entry, its number, and `away`.
  */
 export type Seat = 'host' | 'guest'
 export type Open = 'create' | 'join'
@@ -19,6 +20,12 @@ export interface Entry {
   readonly seq: number
   readonly from: Seat
   readonly body: unknown
+  /**
+   * How long the other seat had been gone when the relay logged this, in milliseconds; 0 if it was
+   * connected or never taken. Never more than the sender's own connection had lasted, so time in
+   * which the relay or the sender was down isn't held against the other player.
+   */
+  readonly away: number
 }
 
 /** From the browser. `id` is the sender's own name for the message: sending it twice logs it once. */

@@ -2,7 +2,7 @@
 // The session needs no DOM, and jsdom's clamped timers make every simulated network hop slow.
 import { applyBidPair, deckRanks, shuffledPrizes, startDrawnMatch, startMatch, type Rank } from '../game/engine'
 import { FriendSession } from '../net/friendSession'
-import { PROTOCOL_VERSION, STANDARD_RULES, MATCH_ENTRIES, bidCommitHash, dealSeed, drawPrize, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
+import { CLAIM_AFTER_MS, CLAIM_PROOF_MS, PROTOCOL_VERSION, STANDARD_RULES, MATCH_ENTRIES, bidCommitHash, dealSeed, drawPrize, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
 import { replay, viewSession, type FaultCode, type SessionState } from '../net/session'
 import { MemoryRoom, connectBroadcast, nextTask, type ChannelFactory, type RoomTransport } from '../net/transport'
 
@@ -1011,52 +1011,86 @@ describe('a room whose log is filling up', () => {
 })
 
 describe('claiming the win from a player who has gone', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }))
+  afterEach(() => void vi.useRealTimers())
+  const pass = (ms: number) => vi.setSystemTime(Date.now() + ms)
+  const back = (room: MemoryRoom, gone: FriendSession) =>
+    new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest'), secrets: gone.secrets, random: seededBytes(23) })
+
   it('ends the match, and whatever the player sends when they are back changes nothing', async () => {
     const { room, host, guest } = await startPair(SPRINT)
     await eachRound(room, host, guest, 2)
+    guest.close()
+    pass(CLAIM_AFTER_MS)
     host.claim()
-    guest.bid(guest.view.match?.remainingHumanBids[0] as Rank) // crosses the claim
-    await room.settle()
-    room.post('guest', { type: 'claim', after: 3 })
+    room.post('guest', { type: 'commit', round: 3, hash: 'c'.repeat(64) }) // crosses the claim
+    room.post('guest', { type: 'claim' })
     await room.settle()
     expect(host.view.outcome).toEqual({ result: 'win', by: 'claim' })
-    expect(guest.view.outcome).toEqual({ result: 'loss', by: 'claim' })
-    expect(guest.shared).toEqual(host.shared)
+    const returned = back(room, guest)
+    await room.settle()
+    expect(returned.view.outcome).toEqual({ result: 'loss', by: 'claim' })
+    expect(returned.shared).toEqual(host.shared)
     expect(host.shared.results).toEqual([expect.objectContaining({ outcome: { winner: 'host', by: 'claim' } })])
     expect(() => host.claim()).toThrow()
     host.rematch()
-    guest.rematch()
+    returned.rematch()
     await room.settle()
     expect(host.view.phase).toBe('lobby')
   })
 
-  it('comes to nothing if the player moved first, and can be made again', async () => {
+  it('comes to nothing for either player while the other is there', async () => {
     const { room, host, guest } = await startPair(SPRINT)
-    guest.bid(3) // gets there before the claim
+    pass(10 * CLAIM_AFTER_MS)
     host.claim()
+    guest.claim()
+    // A modified browser can put what it likes in the message; only the room's own stamp counts.
+    room.post('host', { type: 'claim', away: 10 * CLAIM_AFTER_MS })
     await room.settle()
-    expect(host.view).toMatchObject({ phase: 'bidding', rivalSealed: true, outcome: null })
+    for (const player of [host, guest]) expect(player.view).toMatchObject({ phase: 'bidding', outcome: null, fault: null })
     expect(guest.shared).toEqual(host.shared)
-    host.claim()
-    await room.settle()
-    expect(guest.view.outcome).toEqual({ result: 'loss', by: 'claim' })
+    await eachRound(room, host, guest, 7)
+    expect(host.view.outcome?.by).toBe('score')
   })
 
-  it('is a fault outside a match, or when it names what isn’t in the log', async () => {
+  it('comes to nothing too early or once the player is back, and can be made again', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    guest.close()
+    pass(CLAIM_PROOF_MS - 1000)
+    host.claim()
+    await room.settle()
+    expect(host.view).toMatchObject({ phase: 'bidding', outcome: null, fault: null })
+
+    const returned = back(room, guest)
+    pass(CLAIM_AFTER_MS)
+    host.claim()
+    await room.settle()
+    expect(host.view).toMatchObject({ phase: 'bidding', outcome: null })
+
+    returned.close()
+    pass(CLAIM_AFTER_MS)
+    host.claim()
+    await room.settle()
+    expect(host.view.outcome).toEqual({ result: 'win', by: 'claim' })
+  })
+
+  it('needs the room’s word: an entry without the stamp proves nothing', async () => {
+    const { room } = await startPair(SPRINT)
+    const claim: LogEntry = { seq: room.log.length + 1, from: 'host', body: { type: 'claim' } }
+    const after = (away?: unknown) => replay(ROOM, [...room.log, { ...claim, ...(away === undefined ? {} : { away: away as number }) }]).outcome
+    expect(after()).toBeNull()
+    for (const away of [0, CLAIM_PROOF_MS - 1, null, Number.NaN, 'long']) expect(after(away)).toBeNull()
+    expect(after(CLAIM_PROOF_MS)).toEqual({ winner: 'host', by: 'claim' })
+  })
+
+  it('is a fault outside a match', async () => {
     const early = new MemoryRoom()
     const host = friend(early, 'host', 11)
-    const guest = friend(early, 'guest', 22)
+    friend(early, 'guest', 22)
     await early.settle()
-    early.post('guest', { type: 'claim', after: 2 })
+    early.post('guest', { type: 'claim' })
     await early.settle()
     expect(host.view.fault).toMatchObject({ code: 'out-of-turn', seat: 'guest' })
-    guest.close()
-
-    const setup = await startPair(SPRINT)
-    setup.room.post('guest', { type: 'claim', after: 999 })
-    await setup.room.settle()
-    expect(setup.host.view.fault).toMatchObject({ code: 'out-of-turn', seat: 'guest' })
-    expect(setup.host.view.outcome).toBeNull()
   })
 })
 

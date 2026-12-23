@@ -11,8 +11,9 @@ import { sha256Hex, toHex } from './sha256'
  * players' `hello` must carry the same version or the session ends in a `version` fault.
  * Version 2 (plan P7.4) added `ready`, and version 3 (plan P7.5) `claim`. Version 4 (plan P7.7) has
  * the messages of version 3, but draws the prizes of a hidden order round by round (`drawPrize`).
+ * In version 5 (plan P7.10) a `claim` rests on the room's own word that the other player was gone.
  */
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 
 /** The room's creator is the host; the friend who joins is the guest. */
 export type Seat = 'host' | 'guest'
@@ -57,19 +58,26 @@ export type Message =
   /** The bid and nonce behind a commit, sent only once the rival's commit is in the log. */
   | { readonly type: 'reveal'; readonly round: number; readonly bid: number; readonly nonce: string }
   | { readonly type: 'resign' }
-  /** The other player has been gone too long, so this seat takes the win. Void if they sent anything after log entry `after`. */
-  | { readonly type: 'claim'; readonly after: number }
+  /** The other player has been gone for two minutes, so this seat takes the win. Void unless the log entry's `away` bears it out. */
+  | { readonly type: 'claim' }
   /** After a match: this seat wants another. Both must send it. */
   | { readonly type: 'rematch' }
 
 export type MessageType = Message['type']
 
-/** One entry of a room's log. `seq` counts from 1 with no gaps; the transport, not the sender, sets `from`. */
+/** One entry of a room's log. `seq` counts from 1 with no gaps; the transport, not the sender, sets everything but `body`. */
 export interface LogEntry {
   readonly seq: number
   readonly from: Seat
   readonly body: unknown
+  /** How long the other seat had been disconnected when this was logged, in milliseconds. Absent or 0: it was there, as far as the room knows. */
+  readonly away?: number
 }
+
+/** How long a player must be gone before the other may claim the win. */
+export const CLAIM_AFTER_MS = 2 * 60_000
+/** What the log must show for a claim to count: a little less, as two clocks never agree to the second. */
+export const CLAIM_PROOF_MS = CLAIM_AFTER_MS - 5_000
 
 const HASH = /^[0-9a-f]{64}$/
 /** Nonces and seed halves: 128 random bits as 32 lowercase hex characters. */
@@ -130,7 +138,7 @@ export function parseMessage(body: unknown): Message | null {
     case 'resign':
       return { type: 'resign' }
     case 'claim':
-      return Number.isInteger(raw.after) && (raw.after as number) >= 0 ? { type: 'claim', after: raw.after as number } : null
+      return { type: 'claim' }
     case 'rematch':
       return { type: 'rematch' }
     default:

@@ -4,7 +4,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-22)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches), P7.5 (a friend match survives reloads and drop-outs), P7.6 (friend matches have a full results page, a coach's review and a record of their own), P7.7 (a friend match draws its prizes round by round, so neither browser knows the order).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches), P7.5 (a friend match survives reloads and drop-outs), P7.6 (friend matches have a full results page, a coach's review and a record of their own), P7.7 (a friend match draws its prizes round by round, so neither browser knows the order), P7.9 (a room holds 2,000 messages), P7.10 (the relay vouches for a claimed win).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
 - **Next:** no task in §3 is open for Claude. P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
@@ -28,6 +28,18 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P7.10 The relay vouches for a claimed win (2026-12-22)
+
+- **The problem:** the claiming browser measured the friend's two minutes, and nothing in the log proved them, so a modified browser could claim while the friend was there.
+- **The stamp:** the relay stores with each log entry how long the other seat had been gone when it arrived (`away`, in ms). It is 0 while the seat is connected or was never taken. Both browsers, and anyone who replays the log later, read the same number. The relay still knows no game rules.
+- **It counts from the sender's own connection if that is later.** If the relay restarts or the sender drops out, both players lose time through no fault of the other. The page counts the same way, so its offer never comes before the relay agrees.
+- **The claim:** `session.ts` accepts one only if `away` is at least `CLAIM_PROOF_MS` (1:55; the page offers it at 2:00). Otherwise it changes nothing and isn't a fault. The page then goes on waiting and offers again two minutes later.
+- **Protocol version 5:** `claim` lost its `after` field, and the session its `heard`. If the friend was back at all, `away` is near zero. A claim that was resent after a lost connection is void for the same reason.
+- **The log's table has a new column.** The relay has never been deployed, so there is nothing to migrate. Rooms kept by a local `wrangler dev` from before it won't take new messages; use a new code.
+- **Known limit:** a connection that dies without closing is noticed by the relay after 2.5 to 3.5 minutes, and the two minutes start then. That is how the page has always counted.
+- **Tests:** 457 unit tests, 19 relay tests and 118 e2e runs on the two projects. In `e2e/online.spec.ts` a page whose clock was put forward two minutes claims and gets nothing, and the match goes on. The honest claim there lets the relay's own times run a hundred times as fast (`hurryRelay`) instead of waiting.
+- **No screenshots:** the banner's two texts are the old ones.
 
 ### P7.9 Room for a long evening of rematches (2026-12-22)
 

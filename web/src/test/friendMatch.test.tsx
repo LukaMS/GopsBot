@@ -326,6 +326,21 @@ describe('a player who drops out', () => {
     expect(screen.getByText('Ben was gone for two minutes, and you claimed the win in round 1.')).toBeInTheDocument()
   })
 
+  it('goes on waiting when the room doesn’t bear a claim out', async () => {
+    const { room, friend } = await sitDown()
+    act(() => friend.close())
+    await pass(121_500)
+    // The page's clock ran ahead of the room's, so the claim changes nothing.
+    const post = room.post.bind(room)
+    vi.spyOn(room, 'post').mockImplementationOnce((from) => post(from, { type: 'claim' }, 60_000))
+    await press(room, 'Claim the win')
+    expect(notice()).toHaveTextContent('The match is paused until they’re back.')
+    expect(screen.queryByRole('button', { name: 'Claim the win' })).toBeNull()
+    await pass(120_000)
+    await press(room, 'Claim the win')
+    expect(screen.getByRole('heading', { name: 'You take it.' })).toBeInTheDocument()
+  })
+
   it('goes on when the friend is back', async () => {
     const { room, friend } = await sitDown()
     act(() => friend.close())
@@ -353,6 +368,7 @@ describe('a player who drops out', () => {
   it('tells the player who was gone that the win was claimed', async () => {
     const { room, friend } = await sitDown()
     cleanup()
+    await pass(120_000)
     act(() => friend.claim())
     await settle(room)
     openLobby('host', room)

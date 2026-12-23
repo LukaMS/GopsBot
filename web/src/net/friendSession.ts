@@ -172,11 +172,10 @@ export class FriendSession {
     this.sendOnce(`resign:${this.state.game}`, () => ({ type: 'resign' }))
   }
 
-  /** Takes the win from a player who has gone. It comes to nothing if they sent anything the log hasn't shown yet. */
+  /** Takes the win from a player who has gone. It comes to nothing unless the room saw them gone for two minutes, and can then be made again. */
   claim(): void {
     if (this.state.status !== 'playing') throw new Error('There is no match to claim.')
-    const after = this.state.seq
-    this.sendOnce(`claim:${after}`, () => ({ type: 'claim', after }))
+    this.sendOnce(`claim:${this.state.seq}`, () => ({ type: 'claim' }))
   }
 
   rematch(): void {

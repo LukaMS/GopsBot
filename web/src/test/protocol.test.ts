@@ -39,7 +39,7 @@ describe('protocol messages', () => {
     expect(parseMessage({ type: 'commit', round: 3, hash })).toEqual({ type: 'commit', round: 3, hash })
     expect(parseMessage({ type: 'reveal', round: 3, bid: 14, nonce: secret })).toEqual({ type: 'reveal', round: 3, bid: 14, nonce: secret })
     expect(parseMessage({ type: 'resign' })).toEqual({ type: 'resign' })
-    expect(parseMessage({ type: 'claim', after: 12, extra: 1 })).toEqual({ type: 'claim', after: 12 })
+    expect(parseMessage({ type: 'claim', extra: 1 })).toEqual({ type: 'claim' })
     expect(parseMessage({ type: 'rematch' })).toEqual({ type: 'rematch' })
   })
 
@@ -64,8 +64,6 @@ describe('protocol messages', () => {
       { type: 'rules', deckSize: 13, tieRule: 'split', prizeOrder: 'hidden' },
       { type: 'ready' },
       { type: 'ready', rules: -1 },
-      { type: 'claim' },
-      { type: 'claim', after: 1.5 },
       { type: 'seed-commit', hash: hash.toUpperCase() },
       { type: 'seed', half: secret.slice(1) },
       { type: 'commit', round: 0, hash },

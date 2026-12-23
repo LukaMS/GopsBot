@@ -42,6 +42,11 @@ class Client {
     return this.frames.flatMap((frame) => (frame.kind === 'entry' ? [`${frame.entry.seq}:${frame.entry.from}:${JSON.stringify(frame.entry.body)}`] : []))
   }
 
+  /** The stamp on the last entry received, in whole seconds. */
+  get away() {
+    return this.frames.flatMap((frame) => (frame.kind === 'entry' ? [Math.floor(frame.entry.away / 1000)] : [])).at(-1)
+  }
+
   get seat(): Seat | undefined {
     return this.frames.flatMap((frame) => (frame.kind === 'welcome' ? [frame.seat] : []))[0]
   }
@@ -163,6 +168,60 @@ describe('the log', () => {
   })
 })
 
+describe('how long the other seat has been gone', () => {
+  const start = Date.now()
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: start }))
+  const at = (seconds: number) => vi.setSystemTime(start + seconds * 1000)
+  async function say(client: Client, id: string) {
+    const before = client.entries.length
+    client.say(id, id)
+    await until(() => expect(client.entries).toHaveLength(before + 1))
+    return client.away
+  }
+  /** `waitFor` moves the faked clock on a little, so a time is right to a few seconds. */
+  const about = (seconds: number) => expect.closeTo(seconds, -1) as number
+
+  it('is stamped on every entry, and stays the same for whoever reads it later', async () => {
+    const { room, ana, ben } = await twoSeats()
+    at(100)
+    expect(await say(ana, 'both here')).toBe(0)
+    ben.socket.close(1000)
+    await until(() => expect(ana.presence).toEqual(['guest:true', 'guest:false']))
+    at(230)
+    expect(await say(ana, 'alone')).toEqual(about(130))
+    // Asleep and awake again in between.
+    await evictDurableObject(stubOf(room))
+    at(240)
+    expect(await say(ana, 'still alone')).toEqual(about(140))
+    const stamps = ana.frames.flatMap((frame) => (frame.kind === 'entry' ? [Math.floor(frame.entry.away / 1000)] : []))
+    expect(stamps).toHaveLength(3)
+    const back = await connect(room, BEN)
+    await synced(back)
+    expect(back.frames.flatMap((frame) => (frame.kind === 'entry' ? [Math.floor(frame.entry.away / 1000)] : []))).toEqual(stamps)
+    at(400)
+    expect(await say(ana, 'back')).toBe(0)
+    expect(await say(back, 'here')).toBe(0)
+  })
+
+  it('counts from the sender’s own arrival if that was later', async () => {
+    const { room, ana, ben } = await twoSeats()
+    ben.socket.close(1000)
+    await until(() => expect(ana.presence).toEqual(['guest:true', 'guest:false']))
+    at(200)
+    const again = await connect(room, ANA)
+    await synced(again)
+    at(230)
+    expect(await say(again, 'x')).toEqual(about(30))
+  })
+
+  it('is nothing for a seat nobody has taken', async () => {
+    const ana = await connect(newRoom(), ANA)
+    await synced(ana)
+    at(500)
+    expect(await say(ana, 'x')).toBe(0)
+  })
+})
+
 describe('limits', () => {
   it('only serves the site and localhost', async () => {
     const status = async (origin: string) => (await request(`/room/${newRoom()}`, ANA, { Origin: origin })).status
@@ -209,7 +268,7 @@ describe('limits', () => {
     const { room, ana, ben } = await twoSeats()
     // All but the last are put in the log directly: sending them one by one takes seconds.
     await runInDurableObject(stubOf(room), (_, state) => {
-      for (let seq = 1; seq < MESSAGES_PER_ROOM; seq += 1) state.storage.sql.exec("INSERT INTO log (seq, seat, id, body, at) VALUES (?, 'host', ?, '1', ?)", seq, `m${seq}`, Date.now())
+      for (let seq = 1; seq < MESSAGES_PER_ROOM; seq += 1) state.storage.sql.exec("INSERT INTO log (seq, seat, id, body, away, at) VALUES (?, 'host', ?, '1', 0, ?)", seq, `m${seq}`, Date.now())
     })
     ben.say('the last', 1)
     await until(() => expect(ana.entries).toEqual([`${MESSAGES_PER_ROOM}:guest:1`]))

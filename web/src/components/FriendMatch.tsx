@@ -5,7 +5,7 @@ import type { Settings } from '../game/storage'
 import { FriendSession } from '../net/friendSession'
 import { SeatProblem, type FriendLink, type TakeSeat } from '../net/localRoom'
 import { endedProblem } from '../net/onlineRoom'
-import { otherSeat, type MatchRules, type Seat } from '../net/protocol'
+import { CLAIM_AFTER_MS, otherSeat, type MatchRules, type Seat } from '../net/protocol'
 import { matchFor, type FaultCode, type GameResult, type LocalView } from '../net/session'
 import type { RoomEnd } from '../net/transport'
 import { FriendCrest } from './Crest'
@@ -27,8 +27,6 @@ interface Table {
 
 /** A drop-out is shown once it has lasted this long: a reload or a change of network is usually over sooner. */
 const SHOW_DROP_MS = 1_500
-/** How long a friend must be gone before the player may claim the win (plan P7.5). */
-const CLAIM_AFTER_MS = 2 * 60_000
 /** How long to wait for a room before saying that there may be no connection. */
 const SLOW_ROOM_MS = 5_000
 
@@ -80,7 +78,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   /** Since when the friend, or this browser, has been cut off from the room. */
   const [friendGone, setFriendGone] = useState<number | null>(null)
   const [selfGone, setSelfGone] = useState<number | null>(null)
-  /** When the player last chose to go on waiting for the friend. */
+  /** When the player last chose to go on waiting for the friend, or claimed the win. */
   const [waitedAt, setWaitedAt] = useState(0)
   const [resigning, setResigning] = useState(false)
   const [openedAt] = useState(() => Date.now())
@@ -346,6 +344,11 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   }
 
   const { locked, finishing } = table
+  const claimWin = () => {
+    session.claim()
+    // If the room doesn't bear the claim out, the match goes on waiting, and the offer comes back later.
+    setWaitedAt(Date.now())
+  }
   const waitingLine = (text: string) => <span className="thinking"><i /><i /><i /> {text}</span>
   const playing = session.shared.status === 'playing'
   /** Nobody bids while either player is cut off. */
@@ -368,7 +371,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
       status={status}
       notes={paused && (offline
         ? <SelfOffline friend={friend} resigning={resigning} onExit={onExit} />
-        : <FriendAway friend={friend} claimable={claimable} onClaim={() => session.claim()} onWait={() => setWaitedAt(Date.now())} />)}
+        : <FriendAway friend={friend} claimable={claimable} onClaim={claimWin} onWait={() => setWaitedAt(Date.now())} />)}
       sealed={{ mine: locked, rival: view.rivalSealed }}
       onBid={(rank) => session.bid(rank)}
       onFinish={() => session.finish()}
