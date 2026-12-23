@@ -1,6 +1,7 @@
 import { rankLabel, type CardLabelStyle, type MatchState, type Rank } from '../game/engine'
 import { keyMoments, roundOutcome, scoreSeries } from '../game/recap'
 import type { RoundReview } from '../game/review'
+import { aCard } from '../game/reviewText'
 import { GradeCell } from './CoachReview'
 
 const WIDTH = 300
@@ -25,14 +26,14 @@ export function ScoreChart({ match, names = { left: 'You', right: 'Bot' } }: { r
       <figcaption>
         <span className="chart-key human"><i aria-hidden="true" />{names.left} {match.humanScore}</span>
         <span className="chart-key bot"><i aria-hidden="true" />{names.right} {match.botScore}</span>
-        <span className="chart-axis">Round 1 → {match.deckSize} · up to {top} points</span>
+        <span className="chart-axis">Round 1 → {match.history.length} · up to {top} points</span>
       </figcaption>
     </figure>
   )
 }
 
 /** The moments worth remembering: the biggest pot, the longest carry, and a card spent too freely. */
-export function KeyMoments({ match, labels }: { readonly match: MatchState; readonly labels: CardLabelStyle }) {
+export function KeyMoments({ match, labels, rival = 'The bot' }: { readonly match: MatchState; readonly labels: CardLabelStyle; readonly rival?: string }) {
   const moments = keyMoments(match.history)
   const name = (rank: Rank) => rankLabel(rank, labels)
   const items: { title: string; text: string }[] = []
@@ -40,18 +41,18 @@ export function KeyMoments({ match, labels }: { readonly match: MatchState; read
     const round = moments.biggestPot
     items.push({
       title: 'Biggest pot',
-      text: `${round.winner === 'human' ? 'You took' : 'The bot took'} ${round.awarded} points in round ${round.round}, ${round.winner === 'human' ? `${name(round.humanBid)} over ${name(round.botBid)}` : `${name(round.botBid)} over your ${name(round.humanBid)}`}.`,
+      text: `${round.winner === 'human' ? 'You' : rival} took ${round.awarded} points in round ${round.round}, ${round.winner === 'human' ? `${name(round.humanBid)} over ${name(round.botBid)}` : `${name(round.botBid)} over your ${name(round.humanBid)}`}.`,
     })
   }
   if (moments.longestCarry) {
     const run = moments.longestCarry
     const length = run.to - run.from + 1
     const range = length === 1 ? `Round ${run.from} tied` : `Rounds ${run.from}–${run.to} all tied`
-    items.push({ title: 'Longest carry', text: `${range}, and the pot grew to ${run.pot}${run.takenBy ? `. ${run.takenBy === 'human' ? 'You' : 'The bot'} won it.` : ', which nobody won.'}` })
+    items.push({ title: 'Longest carry', text: `${range}, and the pot grew to ${run.pot}${run.takenBy ? `. ${run.takenBy === 'human' ? 'You' : rival} won it.` : ', which nobody won.'}` })
   }
   if (moments.mostWasteful) {
     const round = moments.mostWasteful
-    items.push({ title: 'Most generous bid', text: `In round ${round.round} you spent ${name(round.humanBid)} to beat a ${name(round.botBid)} for ${round.awarded} points. A smaller card would have won it too.` })
+    items.push({ title: 'Most generous bid', text: `In round ${round.round} you spent ${name(round.humanBid)} to beat ${aCard(name(round.botBid))} for ${round.awarded} points. A smaller card would have won it too.` })
   }
   if (items.length === 0) return null
   return (
@@ -64,14 +65,25 @@ export function KeyMoments({ match, labels }: { readonly match: MatchState; read
   )
 }
 
+interface RoundRecapProps {
+  readonly match: MatchState
+  readonly labels: CardLabelStyle
+  readonly reviews?: readonly RoundReview[]
+  readonly rival?: string
+  /** The friend whose bids `reviews` grades; without one they are the player's. */
+  readonly graded?: string
+}
+
 /** Every round on one line: the prize, both bids, and who got the pot, plus the coach's grade once the review has run. */
-export function RoundRecap({ match, labels, reviews }: { readonly match: MatchState; readonly labels: CardLabelStyle; readonly reviews?: readonly RoundReview[] }) {
+export function RoundRecap({ match, labels, reviews, rival, graded }: RoundRecapProps) {
+  // A friend's name is cut where it doesn't fit, so it can't push the table off a phone.
+  const other = rival === undefined ? 'Bot' : <span className="seat-name">{rival}</span>
   return (
     <details className="round-recap">
       <summary>Round by round</summary>
       <table>
         <caption className="sr-only">Every round of the match</caption>
-        <thead><tr><th scope="col">Rd</th><th scope="col">Prize</th><th scope="col">You</th><th scope="col">Bot</th><th scope="col">Result</th>{reviews && <th scope="col">Coach</th>}</tr></thead>
+        <thead><tr><th scope="col">Rd</th><th scope="col">Prize</th><th scope="col">You</th><th scope="col">{other}</th><th scope="col">Result</th>{reviews && <th scope="col">Coach</th>}</tr></thead>
         <tbody>
           {match.history.map((round) => (
             <tr key={round.round} className={round.winner}>
@@ -79,13 +91,13 @@ export function RoundRecap({ match, labels, reviews }: { readonly match: MatchSt
               <td>{rankLabel(round.prize, labels)}{round.potValue > round.prize ? ` +${round.potValue - round.prize}` : ''}</td>
               <td className={round.winner === 'human' ? 'took' : undefined}>{rankLabel(round.humanBid, labels)}</td>
               <td className={round.winner === 'bot' ? 'took' : undefined}>{rankLabel(round.botBid, labels)}</td>
-              <td className="outcome">{roundOutcome(round)}</td>
+              <td className="outcome">{round.winner === 'bot' ? <>{other} +{round.awarded}</> : roundOutcome(round)}</td>
               {reviews && <GradeCell review={reviews.find((review) => review.round === round.round)} />}
             </tr>
           ))}
         </tbody>
       </table>
-      {reviews && <p className="round-recap-note">“9 of 11 cards fine” means nine of the eleven cards in your hand were as good as the best one (within 0.5% of win chance). A round is flat when at least two thirds were.</p>}
+      {reviews && <p className="round-recap-note">{graded && `The grades are for ${graded}’s bids. `}“9 of 11 cards fine” means nine of the eleven cards in {graded ? `${graded}’s` : 'your'} hand were as good as the best one (within 0.5% of win chance). A round is flat when at least two thirds were.</p>}
     </details>
   )
 }

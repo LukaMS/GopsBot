@@ -1,6 +1,7 @@
 import { justUnlocked, unlockAchievements, isAchievementUnlock, type AchievementInput, type AchievementStatus, type AchievementUnlock } from './achievements'
 import { dailyKey, isDailyKey, isDailyResult, withDailyResult, type DailyResult } from './daily'
 import { applyBidPair, FULL_DECK, isDeckSize, isPrizeOrder, isTieRule, startMatch, STANDARD_ORDER, STANDARD_TIES, type CardLabelStyle, type DeckSize, type Difficulty, type MatchState, type MatchWinner, type PrizeOrder, type Rank, type TieRule } from './engine'
+import { isFriendMatchSummary, type FriendMatchSummary } from './friends'
 import { isSecret, isValidName } from '../net/protocol'
 import type { Secrets } from '../net/session'
 
@@ -87,6 +88,8 @@ export interface PlayerData {
   readonly daily: readonly DailyResult[]
   /** Achievements earned so far, with the date each was first earned (plan 6.9). Older saves have none. */
   readonly achievements: readonly AchievementUnlock[]
+  /** Finished online matches against friends, newest first (plan P7.6). Older saves have none. */
+  readonly friendMatches: readonly FriendMatchSummary[]
 }
 
 export const DEFAULT_SETTINGS: Settings = { tapToPlay: true, revealSpeed: 'normal', cardLabels: 'faces', countingAids: true, soundEffects: false }
@@ -103,6 +106,7 @@ const defaults: PlayerData = {
   matches: [],
   daily: [],
   achievements: [],
+  friendMatches: [],
 }
 
 function isDifficulty(value: unknown): value is Difficulty {
@@ -130,7 +134,7 @@ function isBidList(value: unknown): value is ReadonlyArray<readonly [Rank, Rank]
 }
 
 /** A summary whose replay fields are malformed keeps its result but loses the fields. */
-function withValidReplay(summary: MatchSummary): MatchSummary {
+function withValidReplay<T extends Pick<MatchSummary, 'seed' | 'bids'>>(summary: T): T | Omit<T, 'seed' | 'bids'> {
   if (summary.seed === undefined && summary.bids === undefined) return summary
   if (Number.isInteger(summary.seed) && (summary.seed as number) >= 0 && (summary.seed as number) <= 0xffffffff && isBidList(summary.bids)) return summary
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -173,9 +177,10 @@ export function loadPlayerData(): PlayerData {
       coachSeen: parsed.coachSeen === true,
       settings: parseSettings(parsed.settings),
       // A malformed entry (another build, or edited storage) is dropped rather than crashing the record.
-      matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES).map(withValidReplay) : [],
+      matches: Array.isArray(parsed.matches) ? parsed.matches.filter(isMatchSummary).slice(0, MAX_MATCHES).map((item): MatchSummary => withValidReplay(item)) : [],
       daily: Array.isArray(parsed.daily) ? parsed.daily.filter(isDailyResult).reduce<readonly DailyResult[]>((all, item) => withDailyResult(all, item), []) : [],
       achievements: Array.isArray(parsed.achievements) ? parsed.achievements.filter(isAchievementUnlock).filter((unlock, index, all) => all.findIndex((item) => item.id === unlock.id) === index) : [],
+      friendMatches: Array.isArray(parsed.friendMatches) ? parsed.friendMatches.filter(isFriendMatchSummary).slice(0, MAX_MATCHES).map((item): FriendMatchSummary => withValidReplay(item)) : [],
     }
   } catch {
     return defaults
@@ -292,6 +297,15 @@ export function recordForfeit(state: MatchState, difficulty: Difficulty, modelVe
   if (state.phase === 'complete') throw new Error('A complete match cannot be forfeited.')
   if (state.history.length === 0) return loadPlayerData()
   return appendSummary(summarize(state, difficulty, modelVersion, 'bot', true))
+}
+
+/** Keep a finished friend match (plan P7.6). One that is already in the record, from before a reload, changes nothing. */
+export function recordFriendMatch(summary: FriendMatchSummary): PlayerData {
+  const current = loadPlayerData()
+  if (current.friendMatches.some((item) => item.id === summary.id)) return current
+  const data = { ...current, friendMatches: [summary, ...current.friendMatches].slice(0, MAX_MATCHES) }
+  savePlayerData(data)
+  return data
 }
 
 export function clearPlayerData(): PlayerData {

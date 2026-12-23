@@ -79,13 +79,14 @@ function oddsSentence(review: RoundReview, label: Label): string {
 /**
  * Why a bid cost what it did. Against the rival's mix: what the rival was bidding, how the bid and
  * the best reply fare for the pot, and the cost on both measures. Against perfect play (no known
- * mix): the cost and best play's bids, as before plan 6.14.
+ * mix): the cost and best play's bids, as before plan 6.14. `bidder` names a friend whose bid it was
+ * (plan P7.6), which is always graded against perfect play; without one, it was the player's.
  */
-export function explainBid(review: RoundReview, rivalName: string, label: Label): string {
-  const opening = `You bid ${label(review.bid)} on ${prizeText(review, label)}`
+export function explainBid(review: RoundReview, rivalName: string, label: Label, bidder?: string): string {
+  const opening = `${bidder ?? 'You'} bid ${label(review.bid)} on ${prizeText(review, label)}`
   if (review.versus !== 'rival' || !review.read) {
     const lead = review.direction === 'low' ? 'Too low: ' : review.direction === 'high' ? 'Too high: ' : ''
-    return `${opening}, giving away ${lossText(review.loss)} of your win chance. ${lead}best play bids ${listCards(review.better.map(label))} here.`
+    return `${opening}, giving away ${lossText(review.loss)} of ${bidder ? 'their' : 'your'} win chance. ${lead}best play bids ${listCards(review.better.map(label))} here.`
   }
   const sound = review.grade === 'missed'
   const cost = sound

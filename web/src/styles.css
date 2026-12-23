@@ -141,6 +141,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline
 .record-grid dt { font-size: .66rem; letter-spacing: .13em; text-transform: uppercase; }
 .record-grid dd { margin: 7px 0 0; font-family: var(--display); font-size: 2.4rem; }
 .record-detail { grid-column: 1 / -1; display: grid; gap: 34px; }
+.friends-record { grid-column: 1 / -1; min-width: 0; }
+.friends-record h3 { font-weight: 400; margin-bottom: 12px; }
+.friends-record .tier-name { overflow-wrap: anywhere; }
 .record-streaks { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 22px 56px; }
 .record-label { margin: 0; font-size: .66rem; letter-spacing: .13em; text-transform: uppercase; color: var(--ink-soft); }
 .record-value { margin: 6px 0 0; font-family: var(--display); font-size: 1.35rem; line-height: 1.1; }
@@ -600,6 +603,11 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 button.playing-card.compact.hinted { box-shadow: 0 0 0 3px #f0d58a, 0 7px 15px rgba(5,22,18,.22); }
 .coach-review { margin-top: 34px; text-align: left; }
 .coach-review h2 { margin: 0 0 12px; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--deep-soft); font-weight: 700; }
+.review-sides { margin: 0 0 14px; display: flex; border: 1px solid rgba(247,243,233,.22); }
+.review-sides button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--paper); font: inherit; font-size: .8rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.review-sides button + button { border-left: 1px solid rgba(247,243,233,.22); }
+.review-sides button:hover { background: rgba(247,243,233,.08); }
+.review-sides button[aria-pressed='true'] { background: var(--paper); color: var(--ink); }
 .coach-review-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
 .coach-review-start p { flex: 1 1 260px; margin: 0; color: var(--felt-soft); font-size: .85rem; line-height: 1.5; }
 .coach-review-progress { display: grid; gap: 8px; color: var(--felt-soft); font-size: .85rem; }
@@ -846,6 +854,7 @@ button.playing-card.compact.locked { opacity: .4; transform: translateY(-7px); }
 .history-list li:has(.seat-name) { padding-block: 6px; }
 .ledger-bids .seat-name { display: inline-block; max-width: 48px; vertical-align: bottom; }
 .score-ribbon > div { min-width: 0; }
+.round-recap .seat-name { display: inline-block; max-width: 130px; vertical-align: bottom; letter-spacing: .02em; text-transform: none; }
 .results-card h1.friend-title { font-size: clamp(2.4rem, 7vw, 4.4rem); overflow-wrap: anywhere; }
 .results-actions a.primary-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 @keyframes seal-from-human { from { transform: translateY(46px); opacity: 0; } }
@@ -857,6 +866,7 @@ button.playing-card.compact.locked { opacity: .4; transform: translateY(-7px); }
   .score-ribbon span.seat-name { max-width: 62px; }
   .ledger-bids .seat-name { max-width: 130px; }
   .final-score div .seat-name { max-width: 120px; font-size: .7rem; }
+  .round-recap .seat-name { max-width: 68px; }
 }
 
 /* A friend's room (plan P7.4): the home-screen section, the invitation and the lobby. */

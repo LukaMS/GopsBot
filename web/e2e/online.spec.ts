@@ -59,6 +59,9 @@ async function acceptInvitation(page: Page, name: string) {
   await page.getByRole('button', { name: /^Join the room/ }).click()
 }
 
+interface FriendEntry { id: string; friend: string; humanScore: number; botScore: number; result: string; by?: string; seed: number; bids: [number, number][] }
+const friendRecord = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('gops.player-data.v1') ?? '{}') as { friendMatches: unknown[] }).friendMatches) as Promise<FriendEntry[]>
+
 const ready = (page: Page) => page.getByRole('button', { name: 'Ready' }).click()
 const option = (page: Page, name: RegExp) => page.getByRole('region', { name: 'Rules' }).getByRole('button', { name })
 const cutConnection = (page: Page) => page.evaluate(() => (window as unknown as { sockets: WebSocket[] }).sockets.at(-1)?.close())
@@ -130,7 +133,30 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
     await expect(page.locator('.final-score')).toBeVisible()
     return page.locator('.final-score strong').allTextContents()
   }
-  expect((await score(ana)).reverse()).toEqual(await score(ben))
+  const hers = (await score(ana)).map(Number)
+  expect([...hers].reverse()).toEqual((await score(ben)).map(Number))
+
+  // Both players have it in their records, each from their own side, and a reload doesn't count it twice.
+  await ana.reload()
+  expect((await score(ana)).map(Number)).toEqual(hers)
+  const [[anas], [bens]] = [await friendRecord(ana), await friendRecord(ben)]
+  expect(anas).toMatchObject({ friend: 'Ben', humanScore: hers[0], botScore: hers[1], deckSize: 7 })
+  expect(bens).toMatchObject({ friend: 'Ana', humanScore: hers[1], botScore: hers[0], id: anas.id, seed: anas.seed })
+  expect(bens.bids).toEqual(anas.bids.map(([mine, theirs]) => [theirs, mine]))
+  expect(anas.bids).toHaveLength(7)
+  expect([anas.result, bens.result].sort()).toEqual(hers[0] === hers[1] ? ['draw', 'draw'] : ['bot', 'human'])
+
+  // The coach reviews either player's bids, against perfect play.
+  const review = ana.getByRole('region', { name: 'Coach’s review' })
+  await review.getByRole('button', { name: 'Review my bids' }).click()
+  await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 30_000 })
+  await expect(review).toContainText('graded against perfect play')
+  await review.getByRole('button', { name: 'Ben’s bids' }).click()
+  await expect(review.getByRole('list', { name: 'Ben’s bids by grade' })).toBeVisible({ timeout: 30_000 })
+  await ana.getByText('Round by round').click()
+  await expect(ana.locator('.round-recap thead')).toContainText('Ben')
+  await expect(ana.locator('.round-recap tbody td.grade')).toHaveCount(7)
+  await expect(ana.locator('.round-recap-note')).toContainText('The grades are for Ben’s bids.')
 
   // The rematch needs both, keeps the rules, and starts from an empty table.
   await ben.getByRole('button', { name: /^Rematch/ }).click()
@@ -151,9 +177,16 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
   await ben.getByRole('alertdialog').getByRole('button', { name: 'Resign' }).click()
   await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
   await expect(ben.getByRole('heading', { name: 'Ana takes it.' })).toBeVisible()
+  expect((await friendRecord(ana)).map(({ result, by }) => [result, by])).toEqual([['human', 'resign'], [anas.result, undefined]])
   await ben.getByRole('button', { name: 'Leave' }).click()
   expect(new URL(ben.url()).search).toBe('')
   await expect(ana.getByText('Ben isn’t connected right now.')).toBeVisible()
+  const row = ben.getByRole('region', { name: 'Friends' }).getByRole('row', { name: /^Ana/ })
+  await expect(row.getByRole('cell').first()).toHaveText('2')
+  await expect(row).toContainText('incl. 1 cut short')
+  await expect(ben.getByRole('heading', { name: '2 matches at the table.' })).toBeVisible()
+  await expect(ben.locator('.record-grid dd')).toHaveText(['0', '0', '0', '—'])
+  await expectNoViolations(ben)
   // The name is kept for the next room, and the match left no mark on the bot record.
   await expect(ben.getByLabel('Your name')).toHaveValue('Ben')
   expect(await ben.evaluate(() => (JSON.parse(localStorage.getItem('gops.player-data.v1') ?? '{}') as { matches: unknown[] }).matches)).toEqual([])

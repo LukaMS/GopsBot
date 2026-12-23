@@ -14,6 +14,7 @@ import { DailyCard, DailyShare } from './components/DailyDeal'
 import { FriendInvite } from './components/FriendInvite'
 import { FriendMatch } from './components/FriendMatch'
 import { FriendSection } from './components/FriendSection'
+import { FriendsRecord } from './components/FriendsRecord'
 import { GameTable } from './components/GameTable'
 import { usePrefersReducedMotion } from './components/motion'
 import { RulePickers } from './components/RulePickers'
@@ -33,6 +34,7 @@ import { HabitsCard } from './components/HabitsCard'
 import { achievementStatus, type AchievementStatus } from './game/achievements'
 import { estimateRating } from './game/rating'
 import { recordStats } from './game/stats'
+import { friendSummary, friendRows } from './game/friends'
 import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, STANDARD_ORDER, STANDARD_TIES, startMatch, type DeckSize, type Difficulty, type MatchState, type PrizeOrder, type Rank, type TieRule } from './game/engine'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
 import {
@@ -49,6 +51,7 @@ import {
   markTutorialSeen,
   recordDaily,
   recordForfeit,
+  recordFriendMatch,
   recordMatch,
   saveDeckPreference,
   saveMatchInProgress,
@@ -68,7 +71,8 @@ import { playerPosition, rivalRounds, suggestedBids } from './game/review'
 import type { SearchPosition } from './bot/search'
 import { parseFriendLink, takeLocalSeat, type FriendLink, type TakeSeat } from './net/localRoom'
 import { parseRoomLink, relayUrl, roomUrl, takeOnlineSeat } from './net/onlineRoom'
-import { cleanName, type MatchRules } from './net/protocol'
+import { cleanName, STANDARD_RULES, type MatchRules, type Seat } from './net/protocol'
+import type { GameResult } from './net/session'
 import type { Open } from './net/relayTransport'
 
 type Screen = 'home' | 'game' | 'results' | 'watch' | 'invite' | 'friend'
@@ -89,6 +93,11 @@ type Deal = {
 }
 
 const ROUND_WORDS: Readonly<Record<DeckSize, string>> = { 13: 'thirteen', 9: 'nine', 7: 'seven' }
+
+/** A match's rules, with the standard ones filled in. */
+function rulesOf(state: MatchState): MatchRules {
+  return { deckSize: deckOf(state), tieRule: state.tieRule ?? STANDARD_TIES, prizeOrder: state.prizeOrder ?? STANDARD_ORDER }
+}
 
 function deckOf(state: MatchState): DeckSize {
   return isDeckSize(state.deckSize) ? state.deckSize : FULL_DECK
@@ -213,21 +222,19 @@ export function App() {
   const revealing = reveal !== null
   /** What Echo had learned when the current match began; the coach replays Echo's bids from it (plan 6.14). */
   const lessonRef = useRef<PlayerBid[]>([])
-  const review = useMatchReview(screen === 'results' ? match : null, { analyze: coachAnalysis, rivalReplay })
+  const review = useMatchReview(screen === 'results' ? match : null, {
+    analyze: (position, rivalMix) => coachAnalysis(position, match ? rulesOf(match) : STANDARD_RULES, rivalMix),
+    rivalReplay,
+  })
   const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
   const withLabels = (node: ReactNode) => <CardLabelContext value={settings.cardLabels}>{node}</CardLabelContext>
 
   /**
    * The coach reads positions with the Expert's search network for the deal's length, tie rule and
-   * prize order, loaded next to whichever tier is playing. A position's round and hand size give the
-   * deal's length; the rule and order are the match's. With `rivalMix` (the rival's chance of each of
+   * prize order, loaded next to whichever tier is playing. With `rivalMix` (the rival's chance of each of
    * its cards) the bids are also valued against what the rival actually played.
    */
-  async function coachAnalysis(position: SearchPosition, rivalMix?: readonly number[]): Promise<PositionAnalysis> {
-    const length = position.round + position.own.length - 1
-    const deck = isDeckSize(length) ? length : FULL_DECK
-    const rule = match?.tieRule ?? STANDARD_TIES
-    const order = match?.prizeOrder ?? STANDARD_ORDER
+  async function coachAnalysis(position: SearchPosition, { deckSize: deck, tieRule: rule, prizeOrder: order }: MatchRules, rivalMix?: readonly number[]): Promise<PositionAnalysis> {
     const base = modelsBase(deck, rule, order)
     const manifest = await loadManifest(`${base}manifest.json`)
     const entry = manifest.models.find((item) => item.difficulty === 'expert')
@@ -259,7 +266,7 @@ export function App() {
     const id = matchNumber
     setHint({ match: id, round, status: 'loading', options: [] })
     try {
-      const analysis = await coachAnalysis(playerPosition(match))
+      const analysis = await coachAnalysis(playerPosition(match), rulesOf(match))
       setHint((current) => (current?.match === id && current.round === round ? { ...current, status: 'ready', options: suggestedBids(analysis) } : current))
     } catch {
       setHint((current) => (current?.match === id && current.round === round ? { ...current, status: 'error' } : current))
@@ -315,6 +322,8 @@ export function App() {
   const full = useMemo(() => fullGames(playerData.matches), [playerData])
   const totals = useMemo(() => recordStats(full), [full])
   const quickTotals = useMemo(() => recordStats(playerData.matches.filter((item) => !isFullGame(item))), [playerData])
+  /** Every match in the record, against bots and friends. */
+  const played = playerData.matches.length + playerData.friendMatches.length
   /** What the games outside the main record are: quick games, ties-discard games, open-hand games, or a mix. */
   const variantLabel = useMemo(() => {
     const others = playerData.matches.filter((item) => !isFullGame(item))
@@ -327,6 +336,7 @@ export function App() {
     return `${listed.charAt(0).toUpperCase()}${listed.slice(1)} games`
   }, [playerData])
   const rating = useMemo(() => estimateRating(full), [full])
+  const friends = useMemo(() => friendRows(playerData.friendMatches), [playerData])
   const today = dailyKey()
   const dailyToday = playerData.daily.find((item) => item.date === today)
   const dailyRecord = dailyStats(playerData.daily, today)
@@ -574,6 +584,10 @@ export function App() {
     setScreen('friend')
   }
 
+  function recordFriendResult(room: string, seat: Seat, friend: string, result: GameResult) {
+    setPlayerData(recordFriendMatch(friendSummary(room, seat, friend, result)))
+  }
+
   /** Leave the friend's table (or turn down the invitation) for the home screen, and take `?friend=` or `?room=` out of the address bar. */
   function leaveFriend() {
     window.history.replaceState(null, '', window.location.pathname)
@@ -635,7 +649,7 @@ export function App() {
 
   if (screen === 'friend' && friendTable) {
     return withLabels(
-      <FriendMatch link={friendTable.link} takeSeat={friendTable.takeSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} />,
+      <FriendMatch link={friendTable.link} takeSeat={friendTable.takeSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} analyze={coachAnalysis} onFinished={friendTable.link.room ? recordFriendResult : undefined} />,
     )
   }
 
@@ -907,13 +921,16 @@ export function App() {
       <section className="record-section" id="statistics">
         <div>
           <p className="eyebrow">Your record · This device</p>
-          <h2>{totals.games + quickTotals.games === 0 ? 'The ledger is clean.' : `${totals.games + quickTotals.games} ${totals.games + quickTotals.games === 1 ? 'match' : 'matches'} at the table.`}</h2>
-          <p>{totals.games + quickTotals.games === 0 ? 'Your results stay in this browser and appear here after your first game.' : 'No account, no cloud profile, and no tracking. These results belong to this browser.'}</p>
+          <h2>{played === 0 ? 'The ledger is clean.' : `${played} ${played === 1 ? 'match' : 'matches'} at the table.`}</h2>
+          <p>{played === 0 ? 'Your results stay in this browser and appear here after your first game.' : 'No account, no cloud profile, and no tracking. These results belong to this browser.'}</p>
           {quickTotals.games > 0 && (
             <p className="quick-record">
               <strong>{variantLabel}:</strong> {quickTotals.wins} {quickTotals.wins === 1 ? 'win' : 'wins'}, {quickTotals.losses} {quickTotals.losses === 1 ? 'loss' : 'losses'}, {quickTotals.draws} {quickTotals.draws === 1 ? 'draw' : 'draws'}.
               {' '}The record, rating and achievements count the standard full game only: 13 cards, ties carried, prizes hidden.
             </p>
+          )}
+          {friends.length > 0 && (
+            <p className="quick-record"><strong>Friends:</strong> {playerData.friendMatches.length} {playerData.friendMatches.length === 1 ? 'match' : 'matches'}, listed by name below and not counted in the record.</p>
           )}
         </div>
         <dl className="record-grid">
@@ -924,7 +941,8 @@ export function App() {
         </dl>
         {totals.games > 0 && <RecordDetail stats={totals} rating={rating} achievements={achievements} />}
         {totals.games > 0 && <HabitsCard tendencies={habits.summary} matches={habits.matches} rivalName={echo.name} />}
-        {(totals.games + quickTotals.games > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
+        {friends.length > 0 && <FriendsRecord friends={friends} />}
+        {(played > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
       </section>
 
       <footer>

@@ -264,7 +264,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 - **Verification:** the web checks and the e2e suite pass. An e2e test reloads one page after its commit and before the reveal, and both sides finish with the same result; closing a page shows the other player a disconnected banner. Unit tests cover a reload at every point of a round (before the commit, after it, after the rival's commit, after the reveal).
 - ✅ Done (2026-12-22). `takeOnlineSeat` (`net/onlineRoom.ts`) saves the seat and its secrets and reads them back; the storage functions are in `game/storage.ts`, and the banners in `components/DropOut.tsx`. Protocol version 3 adds `claim`, and a match's `outcome.by` can now be `claim`. A claim rests on the claiming player's own clock; nothing in the log proves the friend was away. `?friend=local` still loses a match when its tab reloads.
 
-#### [ ] P7.6 [M] Friend results, record and coach
+#### [x] P7.6 [M] Friend results, record and coach
 - **Goal:** the results page, the saved record and the coach's review for friend matches.
 - **Deps:** P7.4
 - **Files:** `web/src/App.tsx`, `web/src/styles.css`, `web/src/components/`, `web/src/game/`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
@@ -276,6 +276,7 @@ Two players, each in their own browser, play a match in a private room. This is 
   - **Coach:** the review needs only the positions, so it runs on a friend match, for either seat. It grades against perfect play, since a person has no known mix (see 6.14).
   - **Record:** an optional `friendMatches` list in `PlayerData` (the newest 100; the schema stays v1) with the name, result, scores, rules, seed and bids, and a "Friends" block on the home record, by name. Friend matches stay out of the rating, achievements, tier stats, habits and Echo.
 - **Verification:** the web checks and the e2e suite pass. Unit tests cover the storage defaults and the per-friend table; an e2e test checks both players' records after a match; saves from before this task load unchanged; and the review of a friend match can be switched to the friend's bids.
+- ✅ Done (2026-12-22). The record is `game/friends.ts` and `recordFriendMatch` in `game/storage.ts`, the look back at a match is `components/FriendRecap.tsx`, and the home block is `components/FriendsRecord.tsx`. Each match is saved once, by room, match number and seed, before its last reveal. An entry replays from its seed, so P7.7 has to add the prize sequence to it. Matches at `?friend=local` aren't saved: both players would share one record.
 
 #### [ ] P7.7 [M] Deal the prizes round by round
 - ⏸ Optional hardening, not needed to play. Build it? With a joint seed both browsers hold the whole prize order from round 1, so a friend who opens the developer tools could read it (open hand is unaffected).
@@ -345,12 +346,11 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.5. See `docs/PROGRESS.md` for the log. **Open:** Phase 7 (P7.6 and P7.7), in that order; P7.7 is optional and paused until the user answers. P7.8 is the user's own step and is ready now.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.6. See `docs/PROGRESS.md` for the log. **Open:** P7.7, which is optional and paused until the user answers. P7.8 is the user's own step and is ready now.
 
 | # | Task | Size | Model | Memory | Why this model |
 |---|---|---|---|---|---|
-| 1 | **P7.6** Friend results, record and coach | M | `opus` | **High**, 3.4 GB plus the relay | Storage and UI that must keep old saves working |
-| 2 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
+| 1 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 

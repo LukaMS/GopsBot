@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Rank } from '../game/engine'
 import type { PlayerRead } from '../game/readability'
 import { choiceCounts, costliestBids, GRADE_LABELS, isFlatBest, perfectGradeCounts, type Grade, type RoundReview } from '../game/review'
@@ -10,30 +11,46 @@ const ERRORS: readonly Grade[] = ['inaccuracy', 'mistake', 'blunder']
 /** Against perfect play nothing is a missed chance. */
 const PERFECT_GRADES: readonly Grade[] = ['best', 'good', 'inaccuracy', 'mistake', 'blunder']
 
-function BidText({ review, rivalName }: { readonly review: RoundReview; readonly rivalName: string }) {
+function BidText({ review, rivalName, bidder }: { readonly review: RoundReview; readonly rivalName: string; readonly bidder?: string }) {
   const label = useRankLabel()
-  return <span>{explainBid(review, rivalName, label)}</span>
+  return <span>{explainBid(review, rivalName, label, bidder)}</span>
+}
+
+interface CoachReviewProps {
+  readonly review: MatchReview
+  readonly rivalName: string
+  readonly perfect?: boolean
+  readonly bidder?: string
+  /** Shown under the heading, such as the choice of whose bids to review. */
+  readonly children?: ReactNode
 }
 
 /**
  * The results page's review: a button, then the grade counts over the rounds with a real choice, the
  * bids that cost the most and, against a rival that keeps a model of the player, how readable the
- * player was.
+ * player was. A friend has no known mix, so with `perfect` the bids are graded against perfect play,
+ * and `bidder` names the friend when it is their bids that are reviewed (plan P7.6).
  */
-export function CoachReview({ review, rivalName }: { readonly review: MatchReview; readonly rivalName: string }) {
+export function CoachReview({ review, rivalName, perfect = false, bidder, children }: CoachReviewProps) {
   const { state, start } = review
+  const whose = bidder ? `${bidder}’s` : 'your'
   return (
     <section className="coach-review" aria-labelledby="coach-review-title">
       <h2 id="coach-review-title">Coach’s review</h2>
+      {children}
       {state.status === 'idle' && (
         <div className="coach-review-start">
-          <p>The coach replays {rivalName}’s side of the match and grades each of your bids against what {rivalName} was actually bidding, with the grade against perfect play beside it.</p>
-          <button className="secondary-button" type="button" onClick={start}>Review my bids</button>
+          <p>
+            {perfect
+              ? `The coach grades each of ${whose} bids against perfect play, not against what the other player was likely to bid: nobody knows that about a person.`
+              : `The coach replays ${rivalName}’s side of the match and grades each of your bids against what ${rivalName} was actually bidding, with the grade against perfect play beside it.`}
+          </p>
+          <button className="secondary-button" type="button" onClick={start}>Review {bidder ? whose : 'my'} bids</button>
         </div>
       )}
       {state.status === 'running' && (
         <div className="coach-review-progress" role="status">
-          <span>{state.stage === 'rival' ? `Replaying ${rivalName}’s bids…` : `Reviewing your bids… ${state.done} of ${state.total}`}</span>
+          <span>{state.stage === 'rival' ? `Replaying ${rivalName}’s bids…` : `Reviewing ${whose} bids… ${state.done} of ${state.total}`}</span>
           <progress max={Math.max(1, state.total)} value={state.done} aria-label="Review progress" />
         </div>
       )}
@@ -43,7 +60,7 @@ export function CoachReview({ review, rivalName }: { readonly review: MatchRevie
           <button className="secondary-button" type="button" onClick={start}>Try again</button>
         </div>
       )}
-      {state.status === 'done' && <ReviewSummary reviews={state.reviews} rivalName={rivalName} />}
+      {state.status === 'done' && <ReviewSummary reviews={state.reviews} rivalName={rivalName} bidder={bidder} />}
       {state.status === 'done' && state.read && <Readability read={state.read} rivalName={rivalName} />}
     </section>
   )
@@ -65,7 +82,7 @@ function Readability({ read, rivalName }: { readonly read: PlayerRead; readonly 
   )
 }
 
-function ReviewSummary({ reviews, rivalName }: { readonly reviews: readonly RoundReview[]; readonly rivalName: string }) {
+function ReviewSummary({ reviews, rivalName, bidder }: { readonly reviews: readonly RoundReview[]; readonly rivalName: string; readonly bidder?: string }) {
   // The tiles count the rounds with a real choice; a Best in a flat round is counted apart.
   const { counts, flat } = choiceCounts(reviews)
   const costly = costliestBids(reviews)
@@ -75,7 +92,7 @@ function ReviewSummary({ reviews, rivalName }: { readonly reviews: readonly Roun
   const grades = againstRival ? SHOWN_GRADES : PERFECT_GRADES
   return (
     <>
-      <ul className={`grade-counts${againstRival ? ' with-missed' : ''}`} aria-label="Your bids by grade" data-flat={flat}>
+      <ul className={`grade-counts${againstRival ? ' with-missed' : ''}`} aria-label={`${bidder ? `${bidder}’s` : 'Your'} bids by grade`} data-flat={flat}>
         {grades.map((grade) => (
           <li key={grade} className={`grade-${grade}`}><strong>{counts[grade]}</strong><span>{GRADE_LABELS[grade]}</span></li>
         ))}
@@ -86,7 +103,7 @@ function ReviewSummary({ reviews, rivalName }: { readonly reviews: readonly Roun
       </p>
       {flat > 0 && (
         <p className="coach-review-note coach-review-flat">
-          <strong>{flat === 1 ? '1 flat round' : `${flat} flat rounds`}:</strong> {flat === 1 ? 'one more bid was Best in a round' : `${flat} more bids were Best in rounds`} where at least two thirds of your hand was as good as the best card. With so little to choose, {flat === 1 ? 'it is' : 'they are'} left out of the counts above.
+          <strong>{flat === 1 ? '1 flat round' : `${flat} flat rounds`}:</strong> {flat === 1 ? 'one more bid was Best in a round' : `${flat} more bids were Best in rounds`} where at least two thirds of {bidder ? 'their' : 'your'} hand was as good as the best card. With so little to choose, {flat === 1 ? 'it is' : 'they are'} left out of the counts above.
         </p>
       )}
       {againstRival && graded > 0 && (
@@ -101,7 +118,7 @@ function ReviewSummary({ reviews, rivalName }: { readonly reviews: readonly Roun
           {costly.map((review) => (
             <li key={review.round} className={`grade-${review.grade}`}>
               <strong>Round {review.round} · {GRADE_LABELS[review.grade]}</strong>
-              <BidText review={review} rivalName={rivalName} />
+              <BidText review={review} rivalName={rivalName} bidder={bidder} />
             </li>
           ))}
         </ol>

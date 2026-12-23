@@ -47,7 +47,7 @@ export function outcomeOf(match: Pick<MatchSummary, 'result'>): Outcome {
   return 'loss'
 }
 
-function tally(matches: readonly MatchSummary[]): Tally {
+export function tally(matches: readonly Pick<MatchSummary, 'result' | 'forfeit'>[]): Tally {
   const wins = matches.filter((match) => outcomeOf(match) === 'win').length
   const games = matches.length
   return {

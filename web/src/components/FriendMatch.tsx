@@ -5,13 +5,14 @@ import type { Settings } from '../game/storage'
 import { FriendSession } from '../net/friendSession'
 import { SeatProblem, type FriendLink, type TakeSeat } from '../net/localRoom'
 import { endedProblem } from '../net/onlineRoom'
-import type { MatchRules, Seat } from '../net/protocol'
-import type { FaultCode, LocalView } from '../net/session'
+import { otherSeat, type MatchRules, type Seat } from '../net/protocol'
+import { matchFor, type FaultCode, type GameResult, type LocalView } from '../net/session'
 import type { RoomEnd } from '../net/transport'
 import { FriendCrest } from './Crest'
 import { FriendAway, SelfOffline } from './DropOut'
 import { FriendCard } from './FriendCard'
 import { FriendLobby } from './FriendLobby'
+import { FriendRecap, type AnalyzePosition } from './FriendRecap'
 import { GameTable } from './GameTable'
 import { useElapsed } from './useElapsed'
 import { useReveal } from './useReveal'
@@ -39,6 +40,13 @@ interface FriendMatchProps {
   readonly onSettingsChange: (changes: Partial<Settings>) => void
   readonly onRulesClosed: () => void
   readonly onExit: () => void
+  /** Reads a position under a match's rules, for the coach's review. */
+  readonly analyze: AnalyzePosition
+  /**
+   * Keeps a finished match in the record. It is called as soon as the last bids are in, and again
+   * for the same match after a reload. Without it, matches at this table aren't kept.
+   */
+  readonly onFinished?: (room: string, seat: Seat, friend: string, result: GameResult) => void
 }
 
 const SEAT_NAMES: Readonly<Record<Seat, string>> = { host: 'Player 1', guest: 'Player 2' }
@@ -56,10 +64,11 @@ function faultText(code: FaultCode, online: boolean): string {
 /**
  * A room with a friend: the lobby, the match and its rematches (plans 7.2 and P7.4). The session
  * holds the truth and may run ahead of the screen: `shown` follows it one round at a time, each
- * through the same reveal as a bot's match. Only the seat and its secrets are saved, by the seat
- * itself (plan P7.5), so the bot's saved match and record are never touched.
+ * through the same reveal as a bot's match. The seat and its secrets are saved by the seat itself
+ * (plan P7.5), and a finished match goes to `onFinished` (plan P7.6), so the bot's saved match and
+ * record are never touched.
  */
-export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRulesClosed, onExit }: FriendMatchProps) {
+export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRulesClosed, onExit, analyze, onFinished }: FriendMatchProps) {
   const { reveal, play, skip, cancel, sound } = useReveal(settings)
   const [session, setSession] = useState<FriendSession | null>(null)
   const [table, setTable] = useState<Table | null>(null)
@@ -90,6 +99,9 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
   const dealSound = useEffectEvent(() => sound('deal'))
   const joinAs = useEffectEvent((taken: Seat) => link.name ?? SEAT_NAMES[taken])
   const hostRules = useEffectEvent(() => link.rules)
+  const record = useEffectEvent((current: FriendSession, result: GameResult) => {
+    onFinished?.(current.room, current.seat, current.view.rival?.name ?? '', result)
+  })
 
   useEffect(() => {
     let left = false
@@ -99,6 +111,8 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     let following = false
     /** Which of the room's matches the screen is on; `null` until the log so far has arrived. */
     let game: number | null = null
+    /** How many of the room's finished matches have been handed to the record. */
+    let recorded = 0
 
     const show = (match: MatchState) => {
       onScreen = match
@@ -108,6 +122,11 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
 
     /** Puts the session's news on the screen. */
     function update(current: FriendSession) {
+      // Before the last reveal, so that leaving during it can't lose the result.
+      for (const result of current.shared.results.slice(recorded)) {
+        recorded += 1
+        record(current, result)
+      }
       if (game === null) return
       const { view } = current
       setTable({ view, rules: current.rules, locked: current.lockedBid, finishing: current.finishing })
@@ -276,6 +295,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
             <button className="secondary-button" type="button" onClick={onExit}>Leave</button>
           </>
         )}
+        details={match.history.length > 0 && <FriendRecap key={view.game} mine={match} theirs={matchFor(session.shared, otherSeat(view.seat)) ?? match} rules={view.rules} friend={friend} labels={settings.cardLabels} analyze={analyze} />}
       >
         {by === 'resign' && <p className="results-copy">{result === 'win' ? friend : 'You'} resigned in round {match.round}.</p>}
         {by === 'claim' && <p className="results-copy">{result === 'win' ? `${friend} was gone for two minutes, and you claimed the win in round ${match.round}.` : `You were gone for two minutes, and ${friend} claimed the win in round ${match.round}.`}</p>}
@@ -294,7 +314,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
                 : rematch.rival ? `${friend} wants a rematch.`
                   : 'A rematch keeps the same rules.'}
         </p>
-        <p className="results-rival">Friend matches don’t count in your record against the bots.</p>
+        <p className="results-rival">{onFinished ? 'Saved under “Friends” in your record. It doesn’t count toward your rating or achievements.' : 'Matches between two tabs aren’t saved in your record.'}</p>
       </FriendCard>
     )
   }
