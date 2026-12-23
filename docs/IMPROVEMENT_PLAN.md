@@ -318,7 +318,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 | ✓ | ID | Task | Needs | Owner |
 |---|---|---|---|---|
-| [ ] | P7.8 | Put the relay online: make a free Cloudflare account, run `npx wrangler login` and `npm run deploy` in `relay/`, set the repository variable `VITE_RELAY_URL` to the deployed address, ask Claude to redeploy the site, then play a match between two devices on the live site | P7.3, P7.9, P7.10 | YOU |
+| [x] | P7.8 | Put the relay online: make a free Cloudflare account, run `npx wrangler login` and `npm run deploy` in `relay/`, set the repository variable `VITE_RELAY_URL` to the deployed address, ask Claude to redeploy the site, then play a match between two devices on the live site | P7.3, P7.9, P7.10 | YOU |
 
 ### Done — Phase 0: Foundations
 - [x] **0.1 [S]** Make an initial commit and rename `master` → `main` (or point CI at `master`). Stop tracking `.venv`/checkpoints (already in `.gitignore`; verify). *Done when:* `git log` shows the baseline and CI triggers on the right branch.
@@ -372,7 +372,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1, P7.2–P7.7, P7.9 and P7.10. See `docs/PROGRESS.md` for the log. **Open:** the last step of P7.8, a match between two real devices, which is the user's. The relay is online and the live site uses it.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Open:** nothing.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
