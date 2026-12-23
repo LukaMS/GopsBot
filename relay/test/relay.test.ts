@@ -75,8 +75,8 @@ describe('seats', () => {
   it('gives the first token the host’s seat, the second the guest’s, and turns a third away', async () => {
     const { room, ana, ben } = await twoSeats()
     expect([ana.seat, ben.seat]).toEqual(['host', 'guest'])
-    expect(ana.frames[0]).toEqual({ kind: 'welcome', seat: 'host', rivalOnline: false })
-    expect(ben.frames[0]).toEqual({ kind: 'welcome', seat: 'guest', rivalOnline: true })
+    expect(ana.frames[0]).toEqual({ kind: 'welcome', seat: 'host', rivalOnline: false, limit: MESSAGES_PER_ROOM })
+    expect(ben.frames[0]).toEqual({ kind: 'welcome', seat: 'guest', rivalOnline: true, limit: MESSAGES_PER_ROOM })
     const cat = await connect(room, CAT)
     await closed(cat, CLOSE.full)
     expect(cat.frames).toEqual([])
@@ -205,10 +205,14 @@ describe('limits', () => {
     expect(ben.entries).toEqual([])
   })
 
-  it('stops at 500 messages', async () => {
+  it('stops when the log is full', async () => {
     const { room, ana, ben } = await twoSeats()
-    for (let index = 1; index <= MESSAGES_PER_ROOM; index += 1) ana.say(`m${index}`, index)
-    await until(() => expect(ben.entries).toHaveLength(MESSAGES_PER_ROOM))
+    // All but the last are put in the log directly: sending them one by one takes seconds.
+    await runInDurableObject(stubOf(room), (_, state) => {
+      for (let seq = 1; seq < MESSAGES_PER_ROOM; seq += 1) state.storage.sql.exec("INSERT INTO log (seq, seat, id, body, at) VALUES (?, 'host', ?, '1', ?)", seq, `m${seq}`, Date.now())
+    })
+    ben.say('the last', 1)
+    await until(() => expect(ana.entries).toEqual([`${MESSAGES_PER_ROOM}:guest:1`]))
     ana.say('one more', 0)
     await Promise.all([closed(ana, CLOSE.spent), closed(ben, CLOSE.spent)])
     const back = await connect(room, BEN)

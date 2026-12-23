@@ -8,7 +8,11 @@ export interface Env {
 
 /** The largest frame a browser may send, in bytes. The game's messages are under 300. */
 export const MESSAGE_BYTES = 2048
-export const MESSAGES_PER_ROOM = 500
+/**
+ * About 33 matches of 13 cards, or 57 of 7. Browsers replay the whole log when they come back, and
+ * a room should hold fewer matches than the 100 a player's record keeps.
+ */
+export const MESSAGES_PER_ROOM = 2000
 /** A room nobody has joined, left or written in for this long is deleted. */
 export const IDLE_MS = 24 * 60 * 60_000
 /** While someone is connected, how often to look for connections that died without closing. */
@@ -59,7 +63,7 @@ export class Room extends DurableObject<Env> {
     this.ctx.acceptWebSocket(socket)
     socket.serializeAttachment({ seat, connectedAt: now } satisfies Attachment)
     const rivals = this.live().filter((other) => seatOf(other) !== seat)
-    send(socket, { kind: 'welcome', seat, rivalOnline: rivals.length > 0 })
+    send(socket, { kind: 'welcome', seat, rivalOnline: rivals.length > 0, limit: MESSAGES_PER_ROOM })
     for (const row of this.sql<LogRow>('SELECT seq, seat, id, body FROM log WHERE seq > ? ORDER BY seq', Number(params.get('since') ?? 0))) send(socket, entryFrame(row))
     send(socket, { kind: 'synced' })
     for (const rival of rivals) send(rival, { kind: 'presence', seat, online: true })

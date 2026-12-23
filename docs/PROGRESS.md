@@ -29,6 +29,15 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Log
 
+### P7.9 Room for a long evening of rematches (2026-12-22)
+
+- **The limit is 2,000 messages a room** (it was 500, about 8 full matches). A 13-card match takes 59 and a 7-card one about 35, so that is about 33 or 57 matches. A room is used up only by what is played in it; one that rests for a day is deleted as before.
+- **Why not more:** speed isn't the reason. A full replay with everything the page does for each entry took 67 ms for 2,000 entries and 143 ms for 5,000 on this computer. But a reload hands every finished match in the room to the record, which knows a match only while it is among its newest 100. With 5,000 messages a room could hold some 140 short matches, and the oldest would come back as new ones.
+- **No match is cut off by the limit:** the relay says its `limit` in `welcome`, so the browser doesn't keep a copy. Once fewer than `MATCH_ENTRIES` (100) are free, the result card offers no rematch and says that the room is used up. A request that is already in the log can still be accepted.
+- **Free plan (read on 2026-12-22):** 100,000 rows written and 5 million read a day, 5 GB in all and at least 1 GB a room. A full room is well under 1 MB of messages.
+- **Known limit:** a match resigned at once takes only 8 messages, so a room where people mostly resign could still pass 100 matches, and a reload would then count the oldest again.
+- **Tests:** four new unit tests; the relay's limit test now fills the log directly.
+
 ### P7.7 Deal the prizes round by round (2026-12-22)
 
 - **The problem:** under a hidden order both browsers worked out the whole prize order from the joint seed before round 1, so a friend could read it in the developer tools.

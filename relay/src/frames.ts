@@ -28,9 +28,12 @@ export interface ClientFrame {
   readonly body: unknown
 }
 
-/** From the relay. A connection gets `welcome`, the entries it missed, `synced`, then everything live. */
+/**
+ * From the relay. A connection gets `welcome`, the entries it missed, `synced`, then everything live.
+ * `limit` is how many entries the room's log can hold; the next message after that ends the room (`spent`).
+ */
 export type ServerFrame =
-  | { readonly kind: 'welcome'; readonly seat: Seat; readonly rivalOnline: boolean }
+  | { readonly kind: 'welcome'; readonly seat: Seat; readonly rivalOnline: boolean; readonly limit: number }
   | { readonly kind: 'entry'; readonly id: string; readonly entry: Entry }
   | { readonly kind: 'synced' }
   | { readonly kind: 'presence'; readonly seat: Seat; readonly online: boolean }

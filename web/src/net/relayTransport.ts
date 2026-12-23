@@ -70,6 +70,7 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
   let socket: WebSocket | null = null
   let seat: Seat | null = null
   let rivalOnline = false
+  let limit: number | undefined
   let connected = true
   let synced = false
   let done = false
@@ -133,6 +134,7 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
     attempt = 0
     const first = seat === null
     seat = frame.seat
+    limit = frame.limit
     if (first) {
       rivalOnline = frame.rivalOnline
       clearTimeout(giveUpTimer)
@@ -239,6 +241,9 @@ export function connectRelay({ url, room, token, open, since = 0 }: RelayOptions
       seat: mySeat,
       ready,
       ended,
+      get limit() {
+        return limit
+      },
       send(body) {
         if (closed) throw new Error('This connection is closed.')
         if (done) return

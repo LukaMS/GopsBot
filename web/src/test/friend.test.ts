@@ -2,7 +2,7 @@
 // The session needs no DOM, and jsdom's clamped timers make every simulated network hop slow.
 import { applyBidPair, deckRanks, shuffledPrizes, startDrawnMatch, startMatch, type Rank } from '../game/engine'
 import { FriendSession } from '../net/friendSession'
-import { PROTOCOL_VERSION, STANDARD_RULES, bidCommitHash, dealSeed, drawPrize, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
+import { PROTOCOL_VERSION, STANDARD_RULES, MATCH_ENTRIES, bidCommitHash, dealSeed, drawPrize, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
 import { replay, viewSession, type FaultCode, type SessionState } from '../net/session'
 import { MemoryRoom, connectBroadcast, nextTask, type ChannelFactory, type RoomTransport } from '../net/transport'
 
@@ -970,6 +970,43 @@ describe('a reload in the middle of a round', () => {
     await room.settle()
     expect(back.view.phase).toBe('bidding')
     expect(guest.shared).toEqual(back.shared)
+  })
+})
+
+describe('a room whose log is filling up', () => {
+  /** The entries a room has when its first match, of 13 cards, is over. */
+  async function playedOut(limit?: number) {
+    const room = new MemoryRoom(limit)
+    const host = friend(room, 'host', 11)
+    const guest = friend(room, 'guest', 22)
+    await room.settle()
+    host.ready()
+    guest.ready()
+    await room.settle()
+    await eachRound(room, host, guest, 13)
+    expect(host.view.phase).toBe('finished')
+    return { room, host, guest }
+  }
+
+  it('has space for a rematch only while a whole match still fits', async () => {
+    const { room, host } = await playedOut()
+    const entries = room.log.length
+    // Its two hellos aside, the first match is as long as any other but for the two requests.
+    expect(entries).toBeLessThan(MATCH_ENTRIES)
+    expect(host.hasRoom).toBe(true)
+    expect((await playedOut(entries + MATCH_ENTRIES)).host.hasRoom).toBe(true)
+    expect((await playedOut(entries + MATCH_ENTRIES - 1)).host.hasRoom).toBe(false)
+  })
+
+  it('lets the second player accept a rematch whose request took the last spare entry', async () => {
+    const { room } = await playedOut()
+    const { room: full, host, guest } = await playedOut(room.log.length + MATCH_ENTRIES)
+    host.rematch()
+    await full.settle()
+    expect(guest.hasRoom).toBe(true)
+    guest.rematch()
+    await full.settle()
+    expect(guest.view).toMatchObject({ phase: 'lobby', game: 1 })
   })
 })
 

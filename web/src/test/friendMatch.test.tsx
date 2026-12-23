@@ -36,8 +36,8 @@ function openLobby(seat: Seat = 'host', room = new MemoryRoom(), rules = SPRINT)
 }
 
 /** The player is the host at the screen; the friend is a bare session on the same in-memory room. Both press Ready. */
-async function sitDown() {
-  const { room, onExit, end } = openLobby()
+async function sitDown(limit?: number) {
+  const { room, onExit, end } = openLobby('host', new MemoryRoom(limit))
   await settle(room)
   expect(screen.getByRole('heading', { name: 'One seat is free.' })).toBeInTheDocument()
   const friend = new FriendSession({ room: ROOM, seat: 'guest', name: 'Ben', transport: room.connect('guest') })
@@ -571,6 +571,14 @@ describe('after a match', () => {
     await settle(room)
     await end('spent')
     expect(screen.getByRole('heading', { name: 'You take it.' })).toBeInTheDocument()
+    expect(screen.getByText(/^No rematch in this room\. It has seen as many moves/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Rematch/ })).toBeNull()
+  })
+
+  it('offers no rematch in a room without space for one', async () => {
+    const { room, friend } = await sitDown(100)
+    act(() => friend.resign())
+    await settle(room)
     expect(screen.getByText(/^No rematch in this room\. It has seen as many moves/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Rematch/ })).toBeNull()
   })

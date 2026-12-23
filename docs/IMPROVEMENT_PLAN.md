@@ -288,11 +288,36 @@ Two players, each in their own browser, play a match in a private room. This is 
 - **Verification:** the web checks and the e2e suite pass. A test shows the next prize can't be computed before both reveals of the round; a replayed log gives the same deal; open-hand rooms still use the joint seed; and saved friend matches replay from their prize sequence.
 - ✅ Done (2026-12-22, at the user's request). Protocol version 4, with no new messages: a commit already sealed the nonce, so `drawPrize` (`net/protocol.ts`) hashes the round's two nonces, and the first prize comes from the two seed halves. In the engine a `drawn` match keeps its undealt prizes unordered and `applyBidPair` must be told the next one; the rules didn't change. Everything that rebuilds a friend match (the guest's view, the reveal, the coach) uses `dealOf` and `replayRound`, and a saved entry carries `prizes`. The relay didn't change. What is left: whoever opens second can work out the next prize a moment early, when their own bid is already sealed.
 
+#### [x] P7.9 [S] Room for a long evening of rematches
+- **Goal:** a room holds far more than 8 full matches, and never starts one it can't finish.
+- **Deps:** P7.4
+- **Files:** `relay/`, `web/src/net/`, `web/src/components/FriendMatch.tsx`, `web/src/test/`, `README.md`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
+  - **The limit:** 500 messages is about 8 matches of 13 cards (59 messages each). Raise it, after measuring what replaying a full room costs a browser. A room must hold fewer matches than the 100 a record keeps, because a reload hands them all to the record again.
+  - **No match cut off:** the relay says its limit in `welcome`, and a room without space for one more match offers no rematch, with the reason.
+- **Verification:** the relay's tests, the web checks and the e2e suite pass. A unit test covers a room that is nearly full, and one where the first request for a rematch uses up the margin.
+- ✅ Done (2026-12-22). A room holds 2,000 messages, about 33 matches of 13 cards or 57 of 7. The relay sends its `limit` in `welcome`, and `FriendSession.hasRoom` keeps 100 entries free for a match.
+
+#### [ ] P7.10 [M] The relay vouches for a claimed win
+- **Goal:** a win can be claimed only if the relay saw the friend gone for two minutes. Until now the claiming browser measured it, so a modified one could claim while the friend was there.
+- **Deps:** P7.5, P7.9
+- **Files:** `relay/`, `web/src/net/`, `web/src/components/FriendMatch.tsx`, `web/src/test/`, `web/e2e/online.spec.ts`, `README.md`, `docs/PROGRESS.md`
+- **Load:** high CPU, high memory
+- **Parallel:** no
+- **Model:** opus
+- **In:**
+  - **The stamp:** the relay stores with each log entry how long the other seat had been gone when it arrived. It still knows no game rules.
+  - **The claim:** the session accepts a claim only on that stamp, so both browsers judge it alike. One that falls short changes nothing.
+- **Verification:** the relay's tests, the web checks and the e2e suite pass. Unit tests cover an honest and a false claim, and in e2e a browser whose clock was put forward can't claim.
+
 #### Yours (Claude skips these)
 
 | ✓ | ID | Task | Needs | Owner |
 |---|---|---|---|---|
-| [ ] | P7.8 | Put the relay online: make a free Cloudflare account, run `npx wrangler login` and `npm run deploy` in `relay/`, set the repository variable `VITE_RELAY_URL` to the deployed address, ask Claude to redeploy the site, then play a match between two devices on the live site | P7.3 | YOU |
+| [ ] | P7.8 | Put the relay online: make a free Cloudflare account, run `npx wrangler login` and `npm run deploy` in `relay/`, set the repository variable `VITE_RELAY_URL` to the deployed address, ask Claude to redeploy the site, then play a match between two devices on the live site | P7.3, P7.9, P7.10 | YOU |
 
 ### Done — Phase 0: Foundations
 - [x] **0.1 [S]** Make an initial commit and rename `master` → `main` (or point CI at `master`). Stop tracking `.venv`/checkpoints (already in `.gitignore`; verify). *Done when:* `git log` shows the baseline and CI triggers on the right branch.
@@ -391,7 +416,3 @@ The models the finished tasks were planned for, kept as a record:
 | 24 | **P7.4** Lobby, invite links and rematch | M | `opus` | UI flow across two browsers |
 | 25 | **P7.7** Deal the prizes round by round | M | `opus` | Changes how the engine gets its prize order, with a protocol proof to match |
 
-## Added via Control Center
-
-- [ ] Decide the relay's message limit before rematches use it up
-- [ ] Let the relay vouch for a claimed win

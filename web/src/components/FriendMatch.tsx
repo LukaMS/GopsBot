@@ -285,13 +285,15 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     const { result, by } = view.outcome
     const { match, rematch } = view
     const discarded = discardedPoints(match.history)
+    /** Why there can be no rematch here, if there can't. */
+    const closed = roomEnd ?? (session.hasRoom ? null : 'spent')
     return (
       <FriendCard
         eyebrow={`Friend match · ${rulesLine(view.rules)}`}
         title={result === 'draw' ? 'An even table.' : result === 'win' ? 'You take it.' : `${friend} takes it.`}
         action={(
           <>
-            {!roomEnd && <button className="primary-button" type="button" disabled={rematch.me} onClick={() => session.rematch()}>Rematch <span aria-hidden="true">↻</span></button>}
+            {!closed && <button className="primary-button" type="button" disabled={rematch.me} onClick={() => session.rematch()}>Rematch <span aria-hidden="true">↻</span></button>}
             <button className="secondary-button" type="button" onClick={onExit}>Leave</button>
           </>
         )}
@@ -307,7 +309,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         {match.phase === 'complete' && match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
         {discarded > 0 && <p className="unclaimed-note">Ties discarded {discarded} {discarded === 1 ? 'point' : 'points'}.</p>}
         <p className="rematch-status" role="status">
-          {roomEnd ? `No rematch in this room. ${endedProblem(roomEnd).message}`
+          {closed ? `No rematch in this room. ${endedProblem(closed).message}`
             : offline ? 'You’re offline. Reconnecting automatically.'
               : away ? `${friend} isn’t connected right now.`
               : rematch.me ? `Waiting for ${friend} to accept the rematch.`

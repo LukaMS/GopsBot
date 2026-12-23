@@ -1,6 +1,7 @@
 import type { Rank } from '../game/engine'
 import { discardedPoints, matchOutlook } from '../game/table'
 import {
+  MATCH_ENTRIES,
   PROTOCOL_VERSION,
   bidCommitHash,
   cryptoRandom,
@@ -100,6 +101,13 @@ export class FriendSession {
   /** Whether this player's remaining cards play themselves in this match (see `finish`); it stays on once the match is over. */
   get finishing(): boolean {
     return this.finishingGame === this.state.game
+  }
+
+  /** Whether the room's log has space for one more match. Once either player has asked for it, it does. */
+  get hasRoom(): boolean {
+    const { limit } = this.transport
+    const { seq, rematch } = this.state
+    return limit === undefined || rematch.host || rematch.guest || seq + MATCH_ENTRIES <= limit
   }
 
   subscribe(listener: (view: LocalView) => void): () => void {

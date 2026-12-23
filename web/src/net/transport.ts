@@ -20,6 +20,8 @@ export interface RoomTransport {
   onPresence(handler: (presence: Presence) => void): () => void
   /** Each time this seat's own connection is lost or back. Only the relay's rooms can lose it. */
   onConnection?(handler: (connected: boolean) => void): () => void
+  /** How many entries the room's log can hold. Only the relay's rooms have a limit. */
+  readonly limit?: number
   /** Settles if the room ends for this seat by anything but `close`. Only the relay's rooms do. */
   readonly ended?: Promise<RoomEnd>
   close(): void
@@ -96,6 +98,9 @@ export class MemoryRoom {
   readonly log: LogEntry[] = []
   private readonly members = new Set<MemoryTransport>()
 
+  /** `limit` is only what the room says of itself: it takes more all the same. */
+  constructor(readonly limit?: number) {}
+
   connect(seat: Seat, since = 0): RoomTransport {
     const transport = new MemoryTransport(this, seat, since)
     this.members.add(transport)
@@ -153,6 +158,10 @@ class MemoryTransport implements RoomTransport {
         resolve()
       }),
     )
+  }
+
+  get limit(): number | undefined {
+    return this.room.limit
   }
 
   receive(entry: LogEntry): void {

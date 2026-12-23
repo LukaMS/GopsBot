@@ -45,7 +45,7 @@ class FakeSocket {
 }
 
 const OPTIONS: RelayOptions = { url: 'wss://relay.test', room: 'ABC234', token: 'a-secret-seat-token' }
-const welcome = (rivalOnline = false): ServerFrame => ({ kind: 'welcome', seat: 'host', rivalOnline })
+const welcome = (rivalOnline = false): ServerFrame => ({ kind: 'welcome', seat: 'host', rivalOnline, limit: 2000 })
 const synced: ServerFrame = { kind: 'synced' }
 const entry = (seq: number, body: unknown, from: 'host' | 'guest' = 'guest', id = `${from}-${seq}`): ServerFrame => ({ kind: 'entry', id, entry: { seq, from, body } })
 
@@ -204,6 +204,11 @@ describe('an online room’s transport', () => {
     FakeSocket.last.give(welcome(false), synced)
     // Each listener hears first how it is now: nobody was there yet.
     expect(seen).toEqual([false, true, false])
+  })
+
+  it('says how many entries the relay lets the room have', async () => {
+    const { transport } = await sitDown()
+    expect(transport.limit).toBe(2000)
   })
 
   it('says when its own connection is lost and back, and doesn’t wait for a ping when the network goes', async () => {

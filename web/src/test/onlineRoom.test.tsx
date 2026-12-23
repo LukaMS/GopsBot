@@ -210,7 +210,7 @@ describe('coming back to a room', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Create a room/ }))
     await act(async () => {})
     expect(loadFriendMatch()).toBeNull()
-    await relay({ kind: 'welcome', seat: 'host', rivalOnline: false }, { kind: 'synced' })
+    await relay({ kind: 'welcome', seat: 'host', rivalOnline: false, limit: 2000 }, { kind: 'synced' })
     const mine = loadFriendMatch()
     expect(mine).toMatchObject({ status: 'lobby', token: sockets[0].protocols[1], room: window.location.search.slice(-6) })
     await act(async () => sockets[0].onclose?.({ code: 4004 }))

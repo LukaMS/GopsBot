@@ -35,6 +35,9 @@ export interface MatchRules {
 
 export const STANDARD_RULES: MatchRules = { deckSize: 13, tieRule: 'carry', prizeOrder: 'hidden' }
 
+/** Log entries to keep free for a match. One of 13 cards takes 59 from the rematch requests to the last reveal. */
+export const MATCH_ENTRIES = 100
+
 /** Display names: up to this many characters, no control characters (plan 7.4). */
 export const NAME_LIMIT = 16
 
