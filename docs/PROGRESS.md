@@ -41,6 +41,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 - **The record:** a hidden friend match is saved with `prizes`, the prizes turned over. `replayFriendMatch` (`game/friends.ts`) plays an entry again, from `prizes` or, for older entries and open hands, from the seed. On loading, an entry that can't be replayed keeps its result and loses `seed`, `prizes` and `bids`.
 - **Known limit:** the player who opens second can work out the round's result and the next prize a moment before the other. Their bid is sealed by then, so all they could do with it is stop playing.
 - **Tests:** 450 unit tests (10 new) and 116 e2e runs on the two projects. One test holds everything the host knows fixed, its own opened bid included, and varies only the nonce the guest has yet to open: all 12 prizes left can come next. The room-to-rematch e2e test checks that both records hold the same seven prizes.
+- **Also fixed, a flaky test:** `relayTransport.test.ts` failed for about a third of the random retry delays, because its `nextAttempt` ran 15 s on and an attempt times out after 10. It now stops when the attempt starts, and the file passes at eight fixed delays from the shortest to the longest.
 - **No screenshots:** nothing on the screen changed.
 
 ### P7.6 Friend results, record and coach (2026-12-22)

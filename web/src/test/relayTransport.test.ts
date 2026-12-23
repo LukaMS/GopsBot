@@ -62,10 +62,10 @@ async function sitDown(options: Partial<RelayOptions> = {}) {
   return { transport, got, first: FakeSocket.last }
 }
 
-/** Runs the wait before the next attempt. */
+/** Runs the wait before the next attempt, whose length is random, and no longer: an attempt left alone for 10 s times out. */
 const nextAttempt = async () => {
   const count = FakeSocket.all.length
-  await vi.advanceTimersByTimeAsync(15_000)
+  for (let waited = 0; waited < 15_000 && FakeSocket.all.length === count; waited += 50) await vi.advanceTimersByTimeAsync(50)
   expect(FakeSocket.all.length).toBeGreaterThan(count)
 }
 
