@@ -4,7 +4,7 @@ import { analyzePosition, type PositionAnalysis } from '../bot/analysis'
 import { AdaptiveEngine, createEngine, engineForModel, followRounds, replayMixes, type BidMix } from '../bot/engines'
 import { parseMlp } from '../bot/mlp'
 import { sampleStrategy, searchStrategy, type SearchPosition } from '../bot/search'
-import { applyBidPair, startMatch, type MatchState, type Rank, type RoundResult } from '../game/engine'
+import { applyBidPair, startDrawnMatch, startMatch, type MatchState, type Rank, type RoundResult } from '../game/engine'
 import { playerBids } from '../game/habits'
 import { encodeBotObservation } from '../game/observation'
 import {
@@ -601,5 +601,17 @@ describe('the calibration simulation (plan 6.14)', () => {
     expect(Object.keys(STYLES)).toEqual(['random', 'match-prize', 'match-prize+1', 'equilibrium', 'best-reply'])
     expect(RIVALS).toEqual(['beginner', 'casual', 'skilled', 'expert', 'echo'])
     expect(() => simulate(models, 'skilled', 'nobody', 1, 1)).toThrow(/Unknown style/)
+  })
+})
+
+describe('a friend match whose prizes were drawn', () => {
+  it('is reviewed on the prizes that were played for, not on its seed’s order', () => {
+    const prizes: Rank[] = [3, 7, 1, 6, 2, 5, 4]
+    let match = startDrawnMatch(42, prizes[0], 7)
+    for (const card of [2, 7, 1, 6, 3, 5, 4] as const) match = applyBidPair(match, card, (8 - card) as Rank, prizes[match.round])
+    const positions = reviewPositions(match)
+    expect(positions.map(({ position }) => position.prize)).toEqual(prizes)
+    expect(positions[2].position.unrevealed).toEqual([2, 4, 5, 6])
+    expect(rivalRounds(match, 2)).toHaveLength(7)
   })
 })

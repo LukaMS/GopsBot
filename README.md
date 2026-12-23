@@ -42,7 +42,7 @@ The browser tests also need the relay's packages once: `npm ci --prefix relay`.
 
 ## Online play and the relay
 
-Two people can play each other from two browsers: "Play a friend" on the home screen makes a room and its link, `?room=CODE`. Their messages go through the relay in `relay/`, which numbers them, keeps them for a day and passes them on. It holds no game rules; the browsers check each other's moves. Without a relay address the home screen doesn't offer it, a room's link says online play isn't set up, and everything else works.
+Two people can play each other from two browsers: "Play a friend" on the home screen makes a room and its link, `?room=CODE`. Their messages go through the relay in `relay/`, which numbers them, keeps them for a day and passes them on. It holds no game rules; the browsers check each other's moves, and with a hidden prize order they draw each next prize together, so neither knows it before both bids are open. Without a relay address the home screen doesn't offer it, a room's link says online play isn't set up, and everything else works.
 
 ```powershell
 npm ci --prefix relay

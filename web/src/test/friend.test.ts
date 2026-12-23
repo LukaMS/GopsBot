@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The session needs no DOM, and jsdom's clamped timers make every simulated network hop slow.
-import { applyBidPair, startMatch, type Rank } from '../game/engine'
+import { applyBidPair, deckRanks, shuffledPrizes, startDrawnMatch, startMatch, type Rank } from '../game/engine'
 import { FriendSession } from '../net/friendSession'
-import { PROTOCOL_VERSION, STANDARD_RULES, bidCommitHash, dealSeed, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
+import { PROTOCOL_VERSION, STANDARD_RULES, bidCommitHash, dealSeed, drawPrize, matchId, seedCommitHash, type LogEntry, type MatchRules, type RandomBytes, type Seat } from '../net/protocol'
 import { replay, viewSession, type FaultCode, type SessionState } from '../net/session'
 import { MemoryRoom, connectBroadcast, nextTask, type ChannelFactory, type RoomTransport } from '../net/transport'
 
@@ -116,8 +116,10 @@ async function playMatch(room: MemoryRoom, host: FriendSession, guest: FriendSes
 /** The same match straight through the rules engine. */
 function engineResult(state: SessionState, played: [Rank, Rank][]) {
   const { deckSize, tieRule, prizeOrder } = state.rules
-  let match = startMatch(state.seed as number, deckSize, tieRule, prizeOrder)
-  for (const [hostBid, guestBid] of played) match = applyBidPair(match, hostBid, guestBid)
+  const prizes = state.match?.revealedPrizes ?? []
+  const seed = state.seed as number
+  let match = prizeOrder === 'open' ? startMatch(seed, deckSize, tieRule, prizeOrder) : startDrawnMatch(seed, prizes[0], deckSize, tieRule)
+  for (const [hostBid, guestBid] of played) match = applyBidPair(match, hostBid, guestBid, prizes[match.round])
   return match
 }
 
@@ -621,6 +623,88 @@ describe('a friend match that breaks the protocol', () => {
     ])
     expect(state.fault).toMatchObject({ code: 'gap', seat: null, seq: 3 })
     expect(replay(ROOM, [{ seq: 1, from: 'nobody' as Seat, body: { type: 'resign' } }]).fault).toMatchObject({ code: 'gap' })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The prizes (plan P7.7)
+
+describe('the prizes of a hidden order', () => {
+  type Reveal = { readonly type: string; readonly round: number; readonly nonce: string }
+
+  it('are drawn from both seed halves, then from both nonces of each round', async () => {
+    const { room, host, guest } = await startPair(SPRINT)
+    await playMatch(room, host, guest, () => 'together')
+    const { seedHalves, seed, results } = host.shared
+    const nonce = (seat: Seat, round: number) =>
+      room.log.filter((entry) => entry.from === seat).map((entry) => entry.body as Reveal).find((body) => body.type === 'reveal' && body.round === round)?.nonce as string
+    const left = deckRanks(7)
+    const expected: Rank[] = []
+    for (let round = 0; round < 7; round += 1) {
+      const secrets: [string, string] = round === 0 ? [seedHalves.host as string, seedHalves.guest as string] : [nonce('host', round), nonce('guest', round)]
+      const prize = drawPrize(GAME0, round, ...secrets, left)
+      left.splice(left.indexOf(prize), 1)
+      expected.push(prize)
+    }
+    expect(results[0].prizes).toEqual(expected)
+    expect([...expected].sort((a, b) => a - b)).toEqual(deckRanks(7))
+    // The seed both browsers have had since round 1 says nothing about them.
+    expect(expected).not.toEqual(shuffledPrizes(seed as number, 7))
+  })
+
+  it('can’t be known before both bids of the round are open', async () => {
+    const { room, host, eve } = await hostAgainstScript()
+    await eve.start()
+    const first = host.view.match?.currentPrize as Rank
+    const rest = deckRanks(13).filter((prize) => prize !== first)
+    expect(host.view.match?.remainingPrizes).toEqual(rest)
+    host.bid(9)
+    await room.settle()
+    const sealed = [...room.log]
+    eve.commit(1, 4)
+    await room.settle()
+    const hostReveal = room.log.at(-1) as LogEntry
+    expect(hostReveal).toMatchObject({ from: 'host', body: { type: 'reveal', round: 1, bid: 9 } })
+    // One reveal is out, so its sender still sees only which prizes are left.
+    expect(host.shared.match).toMatchObject({ currentPrize: first, remainingPrizes: rest, revealedPrizes: [first] })
+
+    // The same match for everything the host has seen, bid and nonce included, up to the nonce Eve
+    // has yet to open: every prize that is left can still come next.
+    const next = new Set<Rank>()
+    for (let index = 0; index < 200; index += 1) {
+      const nonce = index.toString(16).padStart(32, '0')
+      const log: LogEntry[] = [
+        ...sealed,
+        { seq: sealed.length + 1, from: 'guest', body: { type: 'commit', round: 1, hash: bidCommitHash(GAME0, 1, 'guest', 4, nonce) } },
+        { ...hostReveal, seq: sealed.length + 2 },
+      ]
+      const before = replay(ROOM, log)
+      expect(before.match).toEqual(host.shared.match)
+      const after = replay(ROOM, [...log, { seq: sealed.length + 3, from: 'guest', body: { type: 'reveal', round: 1, bid: 4, nonce } }])
+      expect(after.match?.round).toBe(2)
+      next.add(after.match?.currentPrize as Rank)
+    }
+    expect([...next].sort((a, b) => a - b)).toEqual(rest)
+  })
+
+  it('are never listed in order in either player’s view', async () => {
+    const { room, host, guest } = await startPair()
+    while (host.view.phase === 'bidding') {
+      for (const { view } of [host, guest]) {
+        const left = view.match?.remainingPrizes ?? []
+        expect(left).toEqual(deckRanks(13).filter((prize) => !view.match?.revealedPrizes.includes(prize)))
+      }
+      await eachRound(room, host, guest, 1)
+    }
+    expect(host.view.phase).toBe('finished')
+  })
+
+  it('leave an open hand on the joint seed, face up from the start', async () => {
+    const { host, guest } = await startPair({ ...SPRINT, prizeOrder: 'open' })
+    const deal = startMatch(host.shared.seed as number, 7, 'carry', 'open')
+    expect(host.view.match).toEqual(deal)
+    expect(guest.view.match).toEqual(deal)
+    expect([deal.currentPrize, ...deal.remainingPrizes]).toEqual(shuffledPrizes(host.shared.seed as number, 7))
   })
 })
 

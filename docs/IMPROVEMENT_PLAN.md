@@ -186,7 +186,7 @@ Legend: **[S]** small (< 1 h), **[M]** medium (half day), **[L]** large (1+ days
 Two players, each in their own browser, play a match in a private room. This is feasible without changing the rules engine: it is pure and symmetric, so each browser keeps its own `MatchState` with itself in the `human` seat and the friend in the `bot` seat. A match is at most 13 commits and 13 reveals each way, and a match already replays from its seed and bids.
 
 - **Connection (user's decision, 2026-12-16):** a small WebSocket relay on Cloudflare's free plan, a Worker with one Durable Object per room. It was chosen over browser-to-browser WebRTC because it works on any network and its stored message log makes reloads and reconnects simple. Deploying it needs the user once; P7.8 lists the steps.
-- **Fairness without a trusted server:** bids use commit and reveal (7.1), and the deal's seed is hashed from a half from each player. One limit remains: both browsers hold the prize order from round 1. P7.7 removes it.
+- **Fairness without a trusted server:** bids use commit and reveal (7.1), and the deal's seed is hashed from a half from each player. Under a hidden order each next prize is drawn from both players' nonces once a round's bids are open, so neither browser knows it earlier (P7.7). An open hand is dealt from the seed.
 - **Not in this phase:** matchmaking with strangers, accounts, chat, spectators, clocks, more than two players.
 - **Why these run one at a time:** nearly all of them change `App.tsx`, and each builds on the one before, so each task ships (`scripts/ship.mjs`) before the next one starts. They are also marked **Parallel: no** because the e2e suite uses the fixed port 4173 and reuses any server already there: two runs at once could test each other's build.
 
@@ -278,8 +278,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 - **Verification:** the web checks and the e2e suite pass. Unit tests cover the storage defaults and the per-friend table; an e2e test checks both players' records after a match; saves from before this task load unchanged; and the review of a friend match can be switched to the friend's bids.
 - ✅ Done (2026-12-22). The record is `game/friends.ts` and `recordFriendMatch` in `game/storage.ts`, the look back at a match is `components/FriendRecap.tsx`, and the home block is `components/FriendsRecord.tsx`. Each match is saved once, by room, match number and seed, before its last reveal. An entry replays from its seed, so P7.7 has to add the prize sequence to it. Matches at `?friend=local` aren't saved: both players would share one record.
 
-#### [ ] P7.7 [M] Deal the prizes round by round
-- ⏸ Optional hardening, not needed to play. Build it? With a joint seed both browsers hold the whole prize order from round 1, so a friend who opens the developer tools could read it (open hand is unaffected).
+#### [x] P7.7 [M] Deal the prizes round by round
 - **Goal:** draw each next prize from both players' revealed nonces instead of the joint seed, so no browser knows a prize before it is turned over.
 - **Deps:** P7.5, P7.6
 - **Files:** `web/src/App.tsx`, `web/src/net/`, `web/src/game/`, `web/src/test/`, `web/e2e/`, `docs/PROGRESS.md`
@@ -287,6 +286,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 - **Parallel:** no
 - **Model:** opus
 - **Verification:** the web checks and the e2e suite pass. A test shows the next prize can't be computed before both reveals of the round; a replayed log gives the same deal; open-hand rooms still use the joint seed; and saved friend matches replay from their prize sequence.
+- ✅ Done (2026-12-22, at the user's request). Protocol version 4, with no new messages: a commit already sealed the nonce, so `drawPrize` (`net/protocol.ts`) hashes the round's two nonces, and the first prize comes from the two seed halves. In the engine a `drawn` match keeps its undealt prizes unordered and `applyBidPair` must be told the next one; the rules didn't change. Everything that rebuilds a friend match (the guest's view, the reveal, the coach) uses `dealOf` and `replayRound`, and a saved entry carries `prizes`. The relay didn't change. What is left: whoever opens second can work out the next prize a moment early, when their own bid is already sealed.
 
 #### Yours (Claude skips these)
 
@@ -346,11 +346,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.6. See `docs/PROGRESS.md` for the log. **Open:** P7.7, which is optional and paused until the user answers. P7.8 is the user's own step and is ready now.
-
-| # | Task | Size | Model | Memory | Why this model |
-|---|---|---|---|---|---|
-| 1 | **P7.7** Deal the prizes round by round (optional) | M | `opus` | **High**, 3.4 GB plus the relay | Changes how the engine gets its prize order, with a protocol proof to match |
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.7. See `docs/PROGRESS.md` for the log. **Open:** P7.8, which is the user's own step and is ready now, and the two notes under "Added via Control Center", which aren't written up as tasks yet.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
@@ -393,6 +389,7 @@ The models the finished tasks were planned for, kept as a record:
 | 22 | **7.1** Friend-match protocol and session | M | `opus` | Fairness rules and a state machine where a subtle hole lets a player cheat or a match diverge |
 | 23 | **P7.2** The table against a human rival | L | `opus` | Restructured the core match flow in `App.tsx`; every existing e2e had to survive |
 | 24 | **P7.4** Lobby, invite links and rematch | M | `opus` | UI flow across two browsers |
+| 25 | **P7.7** Deal the prizes round by round | M | `opus` | Changes how the engine gets its prize order, with a protocol proof to match |
 
 ## Added via Control Center
 

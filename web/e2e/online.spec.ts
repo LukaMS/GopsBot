@@ -59,7 +59,7 @@ async function acceptInvitation(page: Page, name: string) {
   await page.getByRole('button', { name: /^Join the room/ }).click()
 }
 
-interface FriendEntry { id: string; friend: string; humanScore: number; botScore: number; result: string; by?: string; seed: number; bids: [number, number][] }
+interface FriendEntry { id: string; friend: string; humanScore: number; botScore: number; result: string; by?: string; seed: number; prizes: number[]; bids: [number, number][] }
 const friendRecord = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('gops.player-data.v1') ?? '{}') as { friendMatches: unknown[] }).friendMatches) as Promise<FriendEntry[]>
 
 const ready = (page: Page) => page.getByRole('button', { name: 'Ready' }).click()
@@ -141,7 +141,8 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
   expect((await score(ana)).map(Number)).toEqual(hers)
   const [[anas], [bens]] = [await friendRecord(ana), await friendRecord(ben)]
   expect(anas).toMatchObject({ friend: 'Ben', humanScore: hers[0], botScore: hers[1], deckSize: 7 })
-  expect(bens).toMatchObject({ friend: 'Ana', humanScore: hers[1], botScore: hers[0], id: anas.id, seed: anas.seed })
+  expect(bens).toMatchObject({ friend: 'Ana', humanScore: hers[1], botScore: hers[0], id: anas.id, seed: anas.seed, prizes: anas.prizes })
+  expect([...anas.prizes].sort()).toEqual([1, 2, 3, 4, 5, 6, 7])
   expect(bens.bids).toEqual(anas.bids.map(([mine, theirs]) => [theirs, mine]))
   expect(anas.bids).toHaveLength(7)
   expect([anas.result, bens.result].sort()).toEqual(hers[0] === hers[1] ? ['draw', 'draw'] : ['bot', 'human'])

@@ -1,9 +1,10 @@
-import { applyBidPair, startMatch, type MatchState, type Rank } from '../game/engine'
+import { applyBidPair, dealOf, deckRanks, startDrawnMatch, startMatch, type MatchState, type Rank } from '../game/engine'
 import {
   PROTOCOL_VERSION,
   STANDARD_RULES,
   bidCommitHash,
   dealSeed,
+  drawPrize,
   isSeat,
   matchId,
   otherSeat,
@@ -76,6 +77,8 @@ export interface GameResult {
   readonly game: number
   readonly seed: number
   readonly rules: MatchRules
+  /** The prizes turned over, in order. For a hidden order they are the only record of the deal (plan P7.7). */
+  readonly prizes: readonly Rank[]
   readonly bids: readonly BidPair[]
   readonly hostScore: number
   readonly guestScore: number
@@ -112,6 +115,8 @@ export interface SessionState {
   /** The current round's commits and reveals. */
   readonly commits: BySeat<string | null>
   readonly reveals: BySeat<Rank | null>
+  /** The nonces that came with the reveals; together they draw the next prize of a hidden order. */
+  readonly nonces: BySeat<string | null>
   readonly outcome: Outcome | null
   readonly rematch: BySeat<boolean>
   readonly results: readonly GameResult[]
@@ -140,6 +145,7 @@ export function initialSession(room: string): SessionState {
     bids: [],
     commits: NOBODY,
     reveals: NOBODY,
+    nonces: NOBODY,
     outcome: null,
     rematch: NEITHER,
     results: [],
@@ -282,6 +288,7 @@ function apply(state: SessionState, from: Seat, message: Message, seq: number): 
         bids: [],
         commits: NOBODY,
         reveals: NOBODY,
+        nonces: NOBODY,
         outcome: null,
         rematch: NEITHER,
       }
@@ -297,9 +304,14 @@ function applySeed(state: SessionState, from: Seat, half: string): SessionState 
   // The committer reveals last, so it couldn't choose its half knowing the other.
   if (!state.seedHalves[otherSeat(from)]) fail('out-of-turn', from, 'The seed committer revealed its half before the other half arrived.')
   if (seedCommitHash(currentMatchId(state), half) !== state.seedCommit) fail('bad-seed', from, 'The seed half does not match its commit.')
-  const seed = dealSeed(currentMatchId(state), halves.host as string, halves.guest as string)
+  const [id, hostHalf, guestHalf] = [currentMatchId(state), halves.host as string, halves.guest as string]
+  const seed = dealSeed(id, hostHalf, guestHalf)
   const { deckSize, tieRule, prizeOrder } = state.rules
-  return { ...state, status: 'playing', seedHalves: halves, seed, match: startMatch(seed, deckSize, tieRule, prizeOrder) }
+  // An open hand shows the whole order, so it is dealt at once. A hidden one gets its first prize only.
+  const match = prizeOrder === 'open'
+    ? startMatch(seed, deckSize, tieRule, prizeOrder)
+    : startDrawnMatch(seed, drawPrize(id, 0, hostHalf, guestHalf, deckRanks(deckSize)), deckSize, tieRule)
+  return { ...state, status: 'playing', seedHalves: halves, seed, match }
 }
 
 function applyReveal(state: SessionState, from: Seat, round: number, bid: number, nonce: string): SessionState {
@@ -313,11 +325,15 @@ function applyReveal(state: SessionState, from: Seat, round: number, bid: number
   if (!handOf(match, from).includes(bid as Rank)) fail('illegal-card', from, `The ${from} revealed ${bid}, a card it does not hold.`)
 
   const reveals = withSeat(state.reveals, from, bid as Rank)
-  if (reveals.host === null || reveals.guest === null) return { ...state, reveals }
+  const nonces = withSeat(state.nonces, from, nonce)
+  if (reveals.host === null || reveals.guest === null) return { ...state, reveals, nonces }
 
   const pair: BidPair = { host: reveals.host, guest: reveals.guest }
-  const next = applyBidPair(match, pair.host, pair.guest)
-  const played: SessionState = { ...state, match: next, bids: [...state.bids, pair], commits: NOBODY, reveals: NOBODY }
+  const drawn = match.drawn && match.remainingPrizes.length > 0
+    ? drawPrize(currentMatchId(state), round, nonces.host as string, nonces.guest as string, match.remainingPrizes)
+    : undefined
+  const next = applyBidPair(match, pair.host, pair.guest, drawn)
+  const played: SessionState = { ...state, match: next, bids: [...state.bids, pair], commits: NOBODY, reveals: NOBODY, nonces: NOBODY }
   if (next.phase !== 'complete') return played
   const winner = next.winner === 'draw' ? 'draw' : next.winner === 'human' ? 'host' : 'guest'
   return finish(played, { winner, by: 'score' })
@@ -329,6 +345,7 @@ function finish(state: SessionState, outcome: Outcome): SessionState {
     game: state.game,
     seed: state.seed as number,
     rules: state.rules,
+    prizes: match.revealedPrizes,
     bids: state.bids,
     hostScore: match.humanScore,
     guestScore: match.botScore,
@@ -385,9 +402,8 @@ export interface LocalView {
 export function matchFor(state: SessionState, seat: Seat): MatchState | null {
   if (!state.match) return null
   if (seat === 'host') return state.match
-  const { deckSize, tieRule, prizeOrder } = state.rules
-  let match = startMatch(state.seed as number, deckSize, tieRule, prizeOrder)
-  for (const pair of state.bids) match = applyBidPair(match, pair.guest, pair.host)
+  let match = dealOf(state.match)
+  for (const pair of state.bids) match = applyBidPair(match, pair.guest, pair.host, state.match.revealedPrizes[match.round])
   return match
 }
 

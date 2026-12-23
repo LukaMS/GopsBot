@@ -1,4 +1,4 @@
-import { isDeckSize, isPrizeOrder, isTieRule, type DeckSize, type PrizeOrder, type TieRule } from '../game/engine'
+import { isDeckSize, isPrizeOrder, isTieRule, type DeckSize, type PrizeOrder, type Rank, type TieRule } from '../game/engine'
 import { sha256Hex, toHex } from './sha256'
 
 /**
@@ -9,9 +9,10 @@ import { sha256Hex, toHex } from './sha256'
  *
  * Bump `PROTOCOL_VERSION` for any change a client of the previous version would misread. Both
  * players' `hello` must carry the same version or the session ends in a `version` fault.
- * Version 2 (plan P7.4) added `ready`, and version 3 (plan P7.5) `claim`.
+ * Version 2 (plan P7.4) added `ready`, and version 3 (plan P7.5) `claim`. Version 4 (plan P7.7) has
+ * the messages of version 3, but draws the prizes of a hidden order round by round (`drawPrize`).
  */
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 
 /** The room's creator is the host; the friend who joins is the guest. */
 export type Seat = 'host' | 'guest'
@@ -149,9 +150,23 @@ export function seedCommitHash(match: string, half: string): string {
   return sha256Hex(`gops-seed|v${PROTOCOL_VERSION}|${match}|${half}`)
 }
 
-/** The deal's seed: the first 32 bits of a hash of both halves, host's first. Neither player alone picks it. */
+/**
+ * The deal's seed: the first 32 bits of a hash of both halves, host's first. Neither player alone
+ * picks it. It decides the whole prize order of an open hand; a hidden order is only named by it.
+ */
 export function dealSeed(match: string, hostHalf: string, guestHalf: string): number {
   return Number.parseInt(sha256Hex(`gops-deal|v${PROTOCOL_VERSION}|${match}|${hostHalf}|${guestHalf}`).slice(0, 8), 16) >>> 0
+}
+
+/**
+ * The next prize of a hidden order (plan P7.7), out of the prizes `left`, ascending. The host's
+ * secret comes first: for the first prize (`round` 0) the seed halves, then the nonces of the round
+ * just played. Each player's secret was sealed in a commit before either was shown, so nobody can
+ * know the prize before both are open, or steer it.
+ */
+export function drawPrize(match: string, round: number, hostSecret: string, guestSecret: string, left: readonly Rank[]): Rank {
+  const draw = Number.parseInt(sha256Hex(`gops-prize|v${PROTOCOL_VERSION}|${match}|${round}|${hostSecret}|${guestSecret}`).slice(0, 8), 16)
+  return left[draw % left.length]
 }
 
 /** Fills `length` bytes with randomness; tests pass a seeded one. */

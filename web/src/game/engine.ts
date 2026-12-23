@@ -77,7 +77,13 @@ export interface MatchState {
   readonly round: number
   readonly remainingHumanBids: readonly Rank[]
   readonly remainingBotBids: readonly Rank[]
-  /** The face-down prizes in the order they will be revealed (public only when `prizeOrder` is `open`). */
+  /**
+   * The prizes are drawn round by round (plan P7.7): nobody knows the next one until both bids of a
+   * round are open, and `applyBidPair` must be told it. `seed` then only names the deal. Absent when
+   * the seed decides the whole order, as in every match against a bot.
+   */
+  readonly drawn?: true
+  /** The face-down prizes in the order they will be revealed (public only when `prizeOrder` is `open`). In a `drawn` match, ascending: the order isn't known. */
   readonly remainingPrizes: readonly Rank[]
   readonly revealedPrizes: readonly Rank[]
   readonly currentPrize: Rank | null
@@ -145,13 +151,28 @@ export function startMatch(seed: number, deckSize: number = FULL_DECK, tieRule: 
   }
 }
 
-function removeRank(cards: readonly Rank[], bid: Rank): Rank[] {
-  const index = cards.indexOf(bid)
-  if (index === -1) throw new Error(`Bid ${bid} is not available.`)
+/**
+ * A hidden-order match whose prizes are drawn as it goes (plan P7.7), starting from its first prize.
+ * The rules are the same; only where the next prize comes from differs. `seed` just names the deal.
+ */
+export function startDrawnMatch(seed: number, firstPrize: Rank, deckSize: number = FULL_DECK, tieRule: TieRule = STANDARD_TIES): MatchState {
+  return {
+    ...startMatch(seed, deckSize, tieRule, 'hidden'),
+    drawn: true,
+    remainingPrizes: removeRank(deckRanks(deckSize), firstPrize, 'Prize'),
+    revealedPrizes: [firstPrize],
+    currentPrize: firstPrize,
+  }
+}
+
+function removeRank(cards: readonly Rank[], rank: Rank, what: 'Bid' | 'Prize' = 'Bid'): Rank[] {
+  const index = cards.indexOf(rank)
+  if (index === -1) throw new Error(`${what} ${rank} is not available.`)
   return [...cards.slice(0, index), ...cards.slice(index + 1)]
 }
 
-export function applyBidPair(state: MatchState, humanBid: number, botBid: number): MatchState {
+/** Plays a round. A `drawn` match must be told the `nextPrize`, except in its last round; any other match takes it from its own order. */
+export function applyBidPair(state: MatchState, humanBid: number, botBid: number, nextPrize?: Rank): MatchState {
   if (state.phase !== 'awaiting_bid' || state.currentPrize === null) {
     throw new Error('This match is already complete.')
   }
@@ -198,20 +219,34 @@ export function applyBidPair(state: MatchState, humanBid: number, botBid: number
     }
   }
 
-  const nextPrize = state.remainingPrizes[0]
+  if (state.drawn && nextPrize === undefined) throw new Error('The next prize of this match has to be drawn.')
+  const prize = state.drawn && nextPrize !== undefined ? nextPrize : state.remainingPrizes[0]
   return {
     ...state,
     round: state.round + 1,
     remainingHumanBids: nextHumanBids,
     remainingBotBids: nextBotBids,
-    remainingPrizes: state.remainingPrizes.slice(1),
-    revealedPrizes: [...state.revealedPrizes, nextPrize],
-    currentPrize: nextPrize,
+    remainingPrizes: removeRank(state.remainingPrizes, prize, 'Prize'),
+    revealedPrizes: [...state.revealedPrizes, prize],
+    currentPrize: prize,
     carriedPot: carriedAfter,
     humanScore,
     botScore,
     history,
   }
+}
+
+/** The deal of `match` before its first round. */
+export function dealOf(match: MatchState): MatchState {
+  return match.drawn
+    ? startDrawnMatch(match.seed, match.revealedPrizes[0], match.deckSize, match.tieRule)
+    : startMatch(match.seed, match.deckSize, match.tieRule, match.prizeOrder)
+}
+
+/** Plays on `state` the round that came next in `match`, a later state of the same deal. */
+export function replayRound(state: MatchState, match: MatchState): MatchState {
+  const { humanBid, botBid } = match.history[state.history.length]
+  return applyBidPair(state, humanBid, botBid, match.revealedPrizes[state.round])
 }
 
 export type CardLabelStyle = 'faces' | 'numbers'

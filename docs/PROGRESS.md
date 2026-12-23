@@ -4,10 +4,10 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 
 ## Status (2026-12-22)
 
-- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches), P7.5 (a friend match survives reloads and drop-outs), P7.6 (friend matches have a full results page, a coach's review and a record of their own).
+- **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches), P7.5 (a friend match survives reloads and drop-outs), P7.6 (friend matches have a full results page, a coach's review and a record of their own), P7.7 (a friend match draws its prizes round by round, so neither browser knows the order).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** P7.7 (optional, paused until the user answers). P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
+- **Next:** no task in §3 is open for Claude. P7.8 (the relay's deploy) is the user's and can be done now; the steps are in `README.md`. Phase 7 was added on 2026-12-16; see the "Coach review and the multiplayer plan" entry below.
 - In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
 - **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,20 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P7.7 Deal the prizes round by round (2026-12-22)
+
+- **The problem:** under a hidden order both browsers worked out the whole prize order from the joint seed before round 1, so a friend could read it in the developer tools.
+- **The fix:** each next prize is drawn from the two nonces that open the round's bids. A bid's commit already sealed its nonce, so there are no new messages. Until both bids are open, one of the nonces is in the other browser only, and neither player could choose theirs knowing the other's. The first prize comes from the two seed halves the same way.
+  - `drawPrize` (`net/protocol.ts`): SHA-256 of the match id, the round and both secrets (host's first); its first 32 bits, modulo the prizes left, pick from them in ascending order.
+  - `PROTOCOL_VERSION` is 4. The relay didn't change. Two players on different versions are told to reload, as before.
+  - An open hand still deals from the joint seed, since its order is face up anyway.
+- **The engine:** the rules and the seeded deal are as they were, so there is no new fixture and nothing to change in Python. `startDrawnMatch` starts a match marked `drawn`, whose `remainingPrizes` are ascending instead of in order. `applyBidPair` takes the next prize as an optional argument and throws if a `drawn` match isn't given one, so nothing can fall back on the seed unnoticed.
+- **Rebuilding a match:** use `dealOf(match)` and `replayRound(state, match)`, never `startMatch(match.seed, …)`, for a match that may be `drawn`. The coach, `readPlayer`, the guest's view and the friend table do. For a hidden friend match `seed` now only names the deal.
+- **The record:** a hidden friend match is saved with `prizes`, the prizes turned over. `replayFriendMatch` (`game/friends.ts`) plays an entry again, from `prizes` or, for older entries and open hands, from the seed. On loading, an entry that can't be replayed keeps its result and loses `seed`, `prizes` and `bids`.
+- **Known limit:** the player who opens second can work out the round's result and the next prize a moment before the other. Their bid is sealed by then, so all they could do with it is stop playing.
+- **Tests:** 450 unit tests (10 new) and 116 e2e runs on the two projects. One test holds everything the host knows fixed, its own opened bid included, and varies only the nonce the guest has yet to open: all 12 prizes left can come next. The room-to-rematch e2e test checks that both records hold the same seven prizes.
+- **No screenshots:** nothing on the screen changed.
 
 ### P7.6 Friend results, record and coach (2026-12-22)
 

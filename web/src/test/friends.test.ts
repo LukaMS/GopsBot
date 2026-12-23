@@ -1,5 +1,5 @@
-import { applyBidPair, startMatch, type Rank } from '../game/engine'
-import { friendRows, friendSummary, type FriendMatchSummary } from '../game/friends'
+import { startMatch, type Rank } from '../game/engine'
+import { friendRows, friendSummary, replayFriendMatch, type FriendMatchSummary } from '../game/friends'
 import { clearPlayerData, loadPlayerData, recordFriendMatch } from '../game/storage'
 import { STANDARD_RULES } from '../net/protocol'
 import type { GameResult } from '../net/session'
@@ -8,9 +8,12 @@ const PLAYER_KEY = 'gops.player-data.v1'
 
 /** The room's third match, which the guest won. */
 const RESULT: GameResult = {
-  game: 2, seed: 42, rules: { deckSize: 7, tieRule: 'discard', prizeOrder: 'open' },
+  game: 2, seed: 42, rules: { deckSize: 7, tieRule: 'discard', prizeOrder: 'open' }, prizes: [],
   bids: [{ host: 1, guest: 7 }, { host: 5, guest: 2 }], hostScore: 4, guestScore: 6, outcome: { winner: 'guest', by: 'resign' },
 }
+
+/** A 7-card match in the hidden order, whose prizes were drawn round by round; the host resigned in round 3. */
+const HIDDEN: GameResult = { ...RESULT, rules: { ...STANDARD_RULES, deckSize: 7 }, prizes: [6, 2, 7], hostScore: 2, guestScore: 6 }
 
 /** Newest first, as the storage keeps them. */
 function played(friend: string, result: FriendMatchSummary['result'], by?: FriendMatchSummary['by']): FriendMatchSummary {
@@ -31,11 +34,27 @@ describe('a friend match in the record', () => {
     for (const field of ['by', 'deckSize', 'tieRule', 'prizeOrder']) expect(field in summary).toBe(false)
   })
 
-  it('can be replayed from its deal and bids', () => {
+  it('replays an open hand from its seed', () => {
     const summary = friendSummary('K7MW3P', 'guest', 'Ana', RESULT)
-    let state = startMatch(summary.seed!, summary.deckSize, summary.tieRule, summary.prizeOrder)
-    for (const [mine, theirs] of summary.bids!) state = applyBidPair(state, mine, theirs)
-    expect(state.history).toHaveLength(2)
+    expect('prizes' in summary).toBe(false)
+    const state = replayFriendMatch(summary)
+    expect(state?.history.map((round) => [round.humanBid, round.botBid])).toEqual([[7, 1], [2, 5]])
+    const deal = startMatch(42, 7, 'discard', 'open')
+    expect([...state!.revealedPrizes, ...state!.remainingPrizes]).toEqual([...deal.revealedPrizes, ...deal.remainingPrizes])
+  })
+
+  it('replays a hidden order from its prizes', () => {
+    const summary = friendSummary('K7MW3P', 'guest', 'Ana', HIDDEN)
+    expect(summary.prizes).toEqual([6, 2, 7])
+    const state = replayFriendMatch(summary)
+    expect(state).toMatchObject({ round: 3, currentPrize: 7, humanScore: 6, botScore: 2 })
+    expect(state?.history.map((round) => round.prize)).toEqual([6, 2])
+  })
+
+  it('replays an entry from before the prizes were kept from its seed', () => {
+    const old: FriendMatchSummary = { ...friendSummary('K7MW3P', 'guest', 'Ana', HIDDEN), prizes: undefined }
+    expect(replayFriendMatch(old)?.revealedPrizes[0]).toBe(startMatch(42, 7).currentPrize)
+    expect(replayFriendMatch({ ...old, seed: undefined })).toBeNull()
   })
 })
 
@@ -83,6 +102,17 @@ describe('the friends in the player data', () => {
     delete (rest as { seed?: number }).seed
     delete (rest as { bids?: unknown }).bids
     expect(loadPlayerData().friendMatches).toEqual([rest, summary])
+
+    const drawn = friendSummary('K7MW3P', 'host', 'Ben', HIDDEN)
+    const badPrizes = [[], [6], [6, 6, 7], [6, 9, 7], 'x', [6, null, 7]].map((prizes) => ({ ...drawn, prizes }))
+    localStorage.setItem(PLAYER_KEY, JSON.stringify({ schemaVersion: 1, matches: [], friendMatches: [drawn, ...badPrizes] }))
+    const [kept, ...damaged] = loadPlayerData().friendMatches
+    expect(kept).toEqual(drawn)
+    expect(damaged).toHaveLength(badPrizes.length)
+    for (const entry of damaged) {
+      expect(entry).toMatchObject({ friend: 'Ben', humanScore: 2, botScore: 6, result: 'bot' })
+      for (const field of ['seed', 'prizes', 'bids']) expect(field in entry).toBe(false)
+    }
     localStorage.setItem(PLAYER_KEY, JSON.stringify({ schemaVersion: 1, matches: [], friendMatches: 'x' }))
     expect(loadPlayerData().friendMatches).toEqual([])
   })

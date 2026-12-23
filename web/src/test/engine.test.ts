@@ -1,5 +1,5 @@
 import fixture from '../../../contracts/fixtures/seed-42-match.json'
-import { applyBidPair, shuffledPrizes, startMatch, type Rank } from '../game/engine'
+import { applyBidPair, dealOf, replayRound, shuffledPrizes, startDrawnMatch, startMatch, type Rank } from '../game/engine'
 
 describe('GOPS rules engine', () => {
   it('uses the cross-runtime seeded prize order', () => {
@@ -52,3 +52,31 @@ describe('GOPS rules engine', () => {
   })
 })
 
+describe('a match whose prizes are drawn round by round', () => {
+  const order = shuffledPrizes(42, 7)
+
+  it('plays exactly as the same order dealt from a seed', () => {
+    let drawn = startDrawnMatch(42, order[0], 7)
+    let dealt = startMatch(42, 7)
+    while (dealt.phase !== 'complete') {
+      const [human, bot] = [dealt.remainingHumanBids[0], dealt.remainingBotBids[dealt.round % 2 ? 0 : dealt.remainingBotBids.length - 1]]
+      drawn = applyBidPair(drawn, human, bot, order[drawn.round])
+      dealt = applyBidPair(dealt, human, bot)
+      expect({ ...drawn, remainingPrizes: [] }).toEqual({ ...dealt, drawn: true, remainingPrizes: [] })
+      expect(drawn.remainingPrizes).toEqual([...dealt.remainingPrizes].sort((a, b) => a - b))
+    }
+    // It can be rebuilt from itself, though its seed alone would deal something else.
+    let again = dealOf(drawn)
+    while (again.history.length < drawn.history.length) again = replayRound(again, drawn)
+    expect(again).toEqual(drawn)
+  })
+
+  it('never makes up a prize', () => {
+    const state = startDrawnMatch(42, 5, 7)
+    expect(state.remainingPrizes).toEqual([1, 2, 3, 4, 6, 7])
+    expect(() => applyBidPair(state, 1, 2)).toThrow(/has to be drawn/)
+    expect(() => applyBidPair(state, 1, 2, 5)).toThrow(/Prize 5/)
+    expect(() => applyBidPair(state, 1, 2, 8)).toThrow(/Prize 8/)
+    expect(() => startDrawnMatch(42, 9, 7)).toThrow(/Prize 9/)
+  })
+})

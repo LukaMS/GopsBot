@@ -9,7 +9,7 @@
  */
 import type { PositionAnalysis, RivalAnalysis } from '../bot/analysis'
 import type { SearchPosition } from '../bot/search'
-import { applyBidPair, startMatch, type MatchState, type Rank, type RoundResult } from './engine'
+import { dealOf, replayRound, type MatchState, type Rank, type RoundResult } from './engine'
 import { encodeBotObservation, type ObservationVersion } from './observation'
 import { discardedPoints, matchOutlook } from './table'
 
@@ -112,13 +112,13 @@ export function playerPosition(state: MatchState): SearchPosition {
   }
 }
 
-/** Replay a finished (or partly played) match from its seed and return the position before every round played. */
+/** Replay a finished (or partly played) match from its deal and return the position before every round played. */
 export function reviewPositions(match: MatchState): ReviewPosition[] {
-  let state = startMatch(match.seed, match.deckSize, match.tieRule, match.prizeOrder)
+  let state = dealOf(match)
   const positions: ReviewPosition[] = []
-  for (const round of match.history) {
+  while (state.history.length < match.history.length) {
     positions.push({ round: state.round, position: playerPosition(state), decided: matchOutlook(state.humanScore, state.botScore, state.deckSize, discardedPoints(state.history)) !== 'open' })
-    state = applyBidPair(state, round.humanBid, round.botBid)
+    state = replayRound(state, match)
   }
   return positions
 }
@@ -129,11 +129,11 @@ export function reviewPositions(match: MatchState): ReviewPosition[] {
  * (`followRounds`). `version` is the observation version the bot's model reads.
  */
 export function rivalRounds(match: MatchState, version: ObservationVersion): { observation: number[]; legalRanks: Rank[] }[] {
-  let state = startMatch(match.seed, match.deckSize, match.tieRule, match.prizeOrder)
+  let state = dealOf(match)
   const rounds: { observation: number[]; legalRanks: Rank[] }[] = []
-  for (const round of match.history) {
+  while (state.history.length < match.history.length) {
     rounds.push({ observation: Array.from(encodeBotObservation(state, version)), legalRanks: [...state.remainingBotBids] })
-    state = applyBidPair(state, round.humanBid, round.botBid)
+    state = replayRound(state, match)
   }
   return rounds
 }

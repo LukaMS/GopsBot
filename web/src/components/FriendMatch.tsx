@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { applyBidPair, type MatchState, type Rank } from '../game/engine'
+import { replayRound, type MatchState, type Rank } from '../game/engine'
 import { discardedPoints } from '../game/table'
 import type { Settings } from '../game/storage'
 import { FriendSession } from '../net/friendSession'
@@ -161,7 +161,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
           show(target)
           continue
         }
-        const next = applyBidPair(onScreen, round.humanBid, round.botBid)
+        const next = replayRound(onScreen, target)
         show(next)
         await playRound(round)
         if (left) return

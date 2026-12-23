@@ -1,4 +1,5 @@
-import { PROTOCOL_VERSION, bidCommitHash, cleanName, dealSeed, isValidName, newSecret, parseMessage, seedCommitHash } from '../net/protocol'
+import { deckRanks, type Rank } from '../game/engine'
+import { PROTOCOL_VERSION, bidCommitHash, cleanName, dealSeed, drawPrize, isValidName, newSecret, parseMessage, seedCommitHash } from '../net/protocol'
 import { sha256, sha256Hex, toHex } from '../net/sha256'
 
 async function subtleHex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -110,6 +111,25 @@ describe('protocol messages', () => {
     expect(dealSeed('ROOM#0', newSecret(), guest)).not.toBe(seed)
     expect(dealSeed('ROOM#1', host, guest)).not.toBe(seed)
     expect(seedCommitHash('ROOM#0', host)).not.toBe(seedCommitHash('ROOM#1', host))
+  })
+
+  it('draws each remaining prize equally often, from both secrets, the round and the match', () => {
+    const left = deckRanks(13).filter((prize) => prize !== 4)
+    const counts = new Map<Rank, number>(left.map((prize) => [prize, 0]))
+    const secret = (value: number) => value.toString(16).padStart(32, '0')
+    for (let index = 0; index < 6000; index += 1) {
+      const prize = drawPrize('ROOM#0', 1, secret(7), secret(index), left)
+      counts.set(prize, (counts.get(prize) ?? 0) + 1)
+    }
+    // 500 each on average, with a standard deviation of about 21.
+    expect([...counts.keys()].sort((a, b) => a - b)).toEqual(left)
+    for (const count of counts.values()) expect(Math.abs(count - 500)).toBeLessThan(110)
+
+    const draws = (match: string, round: number, host: number) => Array.from({ length: 40 }, (_, index) => drawPrize(match, round, secret(host), secret(index), left))
+    const base = draws('ROOM#0', 1, 7)
+    expect(draws('ROOM#0', 1, 7)).toEqual(base)
+    for (const changed of [draws('ROOM#1', 1, 7), draws('ROOM#0', 2, 7), draws('ROOM#0', 1, 8)]) expect(changed).not.toEqual(base)
+    expect(drawPrize('ROOM#0', 12, secret(1), secret(2), [6])).toBe(6)
   })
 
   it('makes 128-bit secrets', () => {

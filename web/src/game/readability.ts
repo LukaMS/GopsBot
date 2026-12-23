@@ -8,7 +8,7 @@
  * of one kind of bidder and staying that sure to its last bid.
  */
 import type { Belief } from '../bot/exploit'
-import { applyBidPair, startMatch, type MatchState } from './engine'
+import { dealOf, replayRound, type MatchState } from './engine'
 
 /**
  * What the model can take the player for:
@@ -63,7 +63,7 @@ export function readPlayer(beliefs: readonly Belief[] | null, match: MatchState)
     while (first > 0 && shares[first - 1][leaning] >= READ_SHARE) first -= 1
     round = first + 1
   }
-  let state = startMatch(match.seed, match.deckSize, match.tieRule, match.prizeOrder)
+  let state = dealOf(match)
   let bids = 0
   let nearPrize = 0
   for (const played of match.history) {
@@ -71,7 +71,7 @@ export function readPlayer(beliefs: readonly Belief[] | null, match: MatchState)
       bids += 1
       if (Math.abs(played.humanBid - played.prize) <= 1) nearPrize += 1
     }
-    state = applyBidPair(state, played.humanBid, played.botBid)
+    state = replayRound(state, match)
   }
   return { kind: round === null ? null : leaning, round, leaning, share: last[leaning], bids, nearPrize }
 }
