@@ -2,12 +2,12 @@
 
 The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). This file records what was done, what was learned, and anything a later session needs to know. Add an entry after every task.
 
-## Status (2026-12-22)
+## Status (2026-12-23)
 
 - **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches), P7.5 (a friend match survives reloads and drop-outs), P7.6 (friend matches have a full results page, a coach's review and a record of their own), P7.7 (a friend match draws its prizes round by round, so neither browser knows the order), P7.9 (a room holds 2,000 messages), P7.10 (the relay vouches for a claimed win), P7.8 (the relay is online, and the user played a match between two devices).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** Phase 8, the release (added 2026-12-22). P8.1 (the table on every screen, fair online play), P8.2 (home, results and wording) and P8.3 (the review of the bids) are done; P8.4 release hardening is open. The findings behind them are at the top of Phase 8 in the plan.
+- **Phase 8, the release, is built** (P8.1–P8.4). Open: the owner's choice of a licence (P8.5).
 - In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
 - **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,15 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P8.4 Release hardening (2026-12-23)
+
+- **When things go wrong:** `CrashGuard` shows a way back when drawing the app fails, and can erase damaged data. A page without JavaScript says so.
+- **Updates:** the service worker still waits until the old version is closed, but the home page now offers a reload (`src/offline.ts`, `UpdateNotice`). An installed app looks for a new version at most once an hour, when the player comes back to it.
+- **About and privacy:** a dialog from the footer. If what the app stores or sends changes, change its text too. `vite-plugin-licenses.ts` writes `licenses.txt`; a new runtime dependency must be added to its list.
+- **`App.tsx`** now only decides which screen is shown. A match against a bot lives in `useBotMatch`, its table (hints and tips) in `BotTable`, the questions on the home page in `HomeDialogs`.
+- **WebKit** is in CI (project `mobile`). It found two things: Safari doesn't focus a clicked button, so closed dialogs didn't return to theirs, and a key pressed in the first milliseconds at the table was lost. One test is skipped there, because Playwright's offline mode doesn't cut WebSockets in WebKit.
+- **Version:** `web/package.json` is what the site shows. Raise it together with `CHANGELOG.md`.
 
 ### P8.3 A review of your bids that can be trusted (2026-12-22)
 

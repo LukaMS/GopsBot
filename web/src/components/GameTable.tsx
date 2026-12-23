@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { rankLabel, STANDARD_ORDER, STANDARD_TIES, type MatchState, type Rank } from '../game/engine'
 import { rankFromKey } from '../game/keys'
 import type { Settings } from '../game/storage'
@@ -171,7 +171,8 @@ export function GameTable({
     }
   })
 
-  useEffect(() => {
+  // Before the first paint, so that not even a key pressed at once is lost.
+  useLayoutEffect(() => {
     const listener = (event: KeyboardEvent) => onGameKey(event)
     window.addEventListener('keydown', listener)
     return () => window.removeEventListener('keydown', listener)
@@ -203,7 +204,7 @@ export function GameTable({
   const discard = match.tieRule === 'discard'
   const open = match.prizeOrder === 'open'
   const ruleChips = [open && 'Open order', discard && 'Ties discard'].filter((chip): chip is string => Boolean(chip))
-  // Open hand: the prizes after the one on the table. While a round resolves the next prize isn't dealt yet, so it leads the queue.
+  // Open order: the prizes after the one on the table. While a round resolves the next prize isn't dealt yet, so it leads the queue.
   const queue = result && match.currentPrize !== null ? [match.currentPrize, ...match.remainingPrizes] : match.remainingPrizes
   const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping, deck)
   const shownDiscarded = discardedPoints(shownHistory)

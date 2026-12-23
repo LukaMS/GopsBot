@@ -5,7 +5,7 @@ describe('tier personas', () => {
   it('has one distinct persona per tier, in picker order', () => {
     expect(PERSONAS.map((persona) => persona.id)).toEqual(['beginner', 'casual', 'skilled', 'expert', 'adaptive'])
     expect(LADDER_PERSONAS.map((persona) => persona.id)).toEqual(['beginner', 'casual', 'skilled', 'expert'])
-    for (const key of ['name', 'style', 'accent', 'number'] as const) {
+    for (const key of ['name', 'detail', 'accent'] as const) {
       expect(new Set(PERSONAS.map((persona) => persona[key])).size).toBe(PERSONAS.length)
     }
   })

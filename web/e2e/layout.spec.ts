@@ -129,6 +129,9 @@ for (const [touch, sizes] of [[true, PHONES], [false, LARGER]] as const) for (co
       }
       await first.getByRole('button', { name: 'Settings' }).click()
       await check(first, 'the settings')
+      await first.keyboard.press('Escape')
+      await first.getByRole('button', { name: 'About and privacy' }).click()
+      await check(first, 'the about dialog')
       await first.context().close()
 
       const page = await visit(browser, size, touch, { [PLAYER]: RECORD, [MATCH]: saved(FOUR_ROUNDS) })

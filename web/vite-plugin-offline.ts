@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path'
 import type { Plugin } from 'vite'
 
 // Files the offline copy doesn't need: the service worker itself, source maps and the social-share image.
-// The variant model folders (`models/<folder>/…`: quick games, ties discard, open hand) aren't precached
+// The variant model folders (`models/<folder>/…`: quick games, ties discard, open order) aren't precached
 // either: the worker caches a folder the first time it's used (plan 6.13). The standard 13-card tiers
 // sit directly in `models/` and stay in the precache.
 const SKIP = /(^sw\.js$|\.map$|^og\.jpg$|^models\/[^/]+\/)/
@@ -25,6 +25,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map((path) => new URL(path, self.registration.scope).href))),
   )
+})
+
+// A new version waits until no page uses the old one, unless the player asks for it (src/offline.ts).
+self.addEventListener('message', (event) => {
+  if (event.data === 'activate') self.skipWaiting()
 })
 
 self.addEventListener('activate', (event) => {

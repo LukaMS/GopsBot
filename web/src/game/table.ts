@@ -1,8 +1,5 @@
 import { deckRanks, FULL_DECK, totalPoints, type MatchState, type Rank, type RoundResult } from './engine'
 
-/** Points in a full 13-card deal. Quick games have fewer: see `totalPoints`. */
-export const TOTAL_POINTS = totalPoints(FULL_DECK)
-
 /** Where each prize card stands, as seen from the table. */
 export type PrizeStatus = 'upcoming' | 'current' | 'carried' | 'human' | 'bot' | 'unclaimed' | 'discarded'
 

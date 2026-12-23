@@ -8,7 +8,7 @@
   --felt: #173f35;
   --felt-deep: #0e2d27;
   --paper: #f7f3e9;
-  --paper-warm: #ece5d5;
+ 
   --red: #b43f35;
   --orange: #d57642;
   --line: rgba(20, 55, 46, 0.17);
@@ -72,7 +72,7 @@ button.playing-card { cursor: pointer; color: var(--ink); }
 .confirm-body p { margin: 0; color: var(--ink-soft); font-size: .86rem; line-height: 1.65; }
 .confirm-actions { margin-top: 26px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .settings-modal { position: relative; width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; padding: 32px 34px 26px; background: var(--paper); color: var(--ink); box-shadow: 0 35px 90px rgba(0,0,0,.35); }
-.settings-modal header { margin-bottom: 8px; }
+.settings-modal header { margin-bottom: 8px; padding-right: 48px; }
 .settings-modal h2 { margin: 0; font-family: var(--display); font-size: 2rem; font-weight: 600; letter-spacing: -.035em; }
 .setting { margin: 0; padding: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .setting legend, .toggle-copy strong { padding: 0; font-size: .8rem; font-weight: 750; }
@@ -94,6 +94,18 @@ button.playing-card { cursor: pointer; color: var(--ink); }
 .toggle input:focus-visible + .switch { outline: 3px solid var(--focus); outline-offset: 2px; }
 .settings-note { margin: 4px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-soft); font-size: .7rem; }
 .settings-actions { margin-top: 18px; display: flex; justify-content: flex-end; }
+.about-modal p { margin: 0; color: var(--ink-soft); font-size: .84rem; line-height: 1.6; }
+.about-modal h3 { margin: 18px 0 4px; font-size: .84rem; font-weight: 750; }
+.about-links { margin: 18px 0 0; padding: 8px 0 0; display: flex; flex-wrap: wrap; gap: 0 22px; border-top: 1px solid var(--line); list-style: none; }
+.about-links a { min-height: 44px; display: inline-flex; align-items: center; color: var(--felt); font-size: .8rem; font-weight: 700; text-underline-offset: 3px; }
+.about-actions { margin-top: 10px; align-items: center; justify-content: space-between; color: var(--ink-soft); font-size: .76rem; }
+.crash-page { min-height: 100dvh; padding: 40px 24px max(40px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.crash-page .app-mark { color: var(--ink); }
+.crash-page h1 { margin: 22px 0 12px; font-family: var(--display); font-size: clamp(2rem, 6vw, 3rem); font-weight: 600; letter-spacing: -.045em; }
+.crash-page p { max-width: 460px; margin: 0; color: var(--ink-soft); line-height: 1.6; }
+.crash-actions { margin: 26px 0 30px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.crash-page summary { min-height: 44px; display: inline-flex; align-items: center; font-size: .84rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.crash-page details .secondary-button { margin-top: 16px; }
 .modal-close, .icon-button.modal-close { position: absolute; z-index: 1; right: 18px; top: 18px; background: var(--paper); color: var(--ink); border-color: var(--line) !important; }
 /* It can straddle paper and felt, so the ring is two-tone: one of the two always shows. */
 .modal-close:focus-visible { box-shadow: 0 0 0 4px #e59b58; }

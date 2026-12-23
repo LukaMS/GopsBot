@@ -1,5 +1,5 @@
 import { applyBidPair, startMatch, type Rank } from '../game/engine'
-import { carriedPrizes, matchOutlook, pointsInPlay, prizeStatuses, scoresBeforeLastRound, TOTAL_POINTS } from '../game/table'
+import { carriedPrizes, matchOutlook, pointsInPlay, prizeStatuses, scoresBeforeLastRound } from '../game/table'
 
 function play(seed: number, bids: ReadonlyArray<[Rank, Rank]>) {
   return bids.reduce((state, [human, bot]) => applyBidPair(state, human, bot), startMatch(seed))
@@ -43,8 +43,7 @@ describe('table information', () => {
   })
 
   it('counts every point not yet awarded as in play', () => {
-    expect(pointsInPlay(0, 0)).toBe(TOTAL_POINTS)
-    expect(TOTAL_POINTS).toBe(91)
+    expect(pointsInPlay(0, 0)).toBe(91)
     expect(pointsInPlay(40, 30)).toBe(21)
   })
 

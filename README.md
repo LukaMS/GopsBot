@@ -1,89 +1,63 @@
-# GOPS — Game of Pure Strategy
+# GOPS, the Game of Pure Strategy
 
 **Play it:** https://lukams.github.io/GopsBot/
 
-A responsive, privacy-first web game for GOPS against bots built with self-play reinforcement learning. Everything runs in the browser: the bots live in a Web Worker as a pure-TypeScript network (small `.gmlp` weight files, no inference runtime), and there's no account and no backend (only the optional online matches against a friend use a small relay). The app installs as a PWA and plays offline.
+A card game for two with no luck in your hand: both players hold the same cards, and bid them in secret for the same prizes. Play five rivals in your browser, or a friend online. It works on a computer and on a phone, installs as an app, and plays offline.
 
-- **Five rivals.** Pip (Beginner), Juno (Casual), Mara (Skilled) and Sable (Expert) are calibrated about 150 Elo apart. Sable plays a depth-1 matrix-game search with an exact endgame solver, plus safe exploitation of weak play. Echo (Adaptive) learns your bidding habits across matches on this device.
-- **Variants.** A quick game with 7 or 9 cards, a "ties discard" rule, and open hand (the prize order dealt face up), each with its own calibrated bots.
-- **More ways to play.** A daily deal, challenge links for an exact deal, a coach that grades your bids after the match against what the rival was actually bidding, watch mode (bot vs bot with commentary), a player rating, stats by tier and achievements.
+<p>
+  <img src="docs/images/table.jpg" alt="The table on a computer: a prize card, your hand and the list of finished rounds." height="330">
+  <img src="docs/images/table-phone.jpg" alt="The same match on a phone." height="330">
+</p>
 
-## Quick start
+## The rules
 
-```powershell
-npm install --prefix web
-npm run dev
-```
+1. Each player holds the spades from ace (1) to king (13). The diamonds are the prizes.
+2. Every round turns over one prize. Both players bid a card for it at the same time, and each card can be bid once.
+3. The higher bid wins the prize, worth its number in points. After a tie the prize stays, and the next round is for both.
+4. After 13 rounds the most points win.
 
-The development server prints the local URL.
+Shorter matches (7 or 9 cards), discarded ties and a prize order that everyone can see are options.
 
-## Project layout
+## What's in it
 
-- `web/` — React, TypeScript, Vite, browser inference, and UI tests.
-- `training/` — Python/PyTorch environment, PPO self-play, value iteration and search, league evaluation, release gates, and weight-file export.
-- `relay/` — the online relay for friend matches: a Cloudflare Worker with one Durable Object per room.
-- `contracts/` — versioned model manifest and cross-runtime fixtures.
-- `docs/` — the improvement plan and progress log.
+- **Five rivals.** Pip, Juno, Mara and Sable each beat the one before about three times in four. Echo studies your past matches on this device and bids against your habits.
+- **Online matches with a friend.** Share a link and play. Bids are sealed until both are in, hidden prizes are drawn by both browsers together, and nobody gets any helpers.
+- **A review of your bids** after a match: which could have been better and by how much, and how easy you were to read. It was [checked against exact solutions](training/reports/coach-v4/README.md).
+- **A daily deal**, challenge links, matches between two rivals to watch, a rating and achievements.
+- **Privacy.** No accounts, cookies, ads or trackers. Your record stays in your browser. An online match goes through a relay that forgets it after a day.
 
-## Web commands
+## How the rivals work
 
-Run these from the repository root (they forward to `web/`) or inside `web/`.
+Mara and Juno are small neural networks trained with PPO by playing against themselves and a pool of opponents. Sable looks one round ahead with a value network, solves each round as a matrix game, solves the last five rounds exactly, and leans on a weakness only as far as it can afford to. Pip follows simple rules with some noise. They all run in a Web Worker in plain TypeScript; there is no inference runtime and no server.
 
-```powershell
-npm run dev        # development server with hot reload
-npm run lint       # ESLint, zero warnings allowed
-npm test           # Vitest unit and component tests
-npm run build      # type-check and production build into web/dist
-npm run preview    # serve the production build
-npm run test:e2e   # Playwright browser tests (builds and serves on :4173, with the relay on :8788)
-```
+The [training guide](training/README.md) has the details, and `training/reports/` the measurements.
 
-The browser tests also need the relay's packages once: `npm ci --prefix relay`.
+## Development
 
-## Online play and the relay
-
-Two people can play each other from two browsers: "Play a friend" on the home screen makes a room and its link, `?room=CODE`. Their messages go through the relay in `relay/`, which numbers them, keeps them for a day and passes them on. It holds no game rules; the browsers check each other's moves, and with a hidden prize order they draw each next prize together, so neither knows it before both bids are open. Without a relay address the home screen doesn't offer it, a room's link says online play isn't set up, and everything else works.
+You need Node 22 or later.
 
 ```powershell
-npm ci --prefix relay
-npm run dev --prefix relay                    # a local relay on http://127.0.0.1:8788
-npm test --prefix relay                       # its tests, inside Cloudflare's local runtime
-$env:VITE_RELAY_URL = 'http://127.0.0.1:8788' # then `npm run dev` as usual
+npm ci --prefix web
+npm run dev            # prints the address
 ```
 
-### Putting the relay online (once)
+| Folder | What it is |
+|---|---|
+| `web/` | The app: React, TypeScript and Vite |
+| `relay/` | The relay for online matches: a Cloudflare Worker ([how to run and deploy it](relay/README.md)) |
+| `training/` | Training, evaluation and export of the rivals: Python and PyTorch |
+| `contracts/` | Fixtures that keep the rules in TypeScript and Python the same |
+| `docs/` | The plan and the progress log |
 
-It fits Cloudflare's free plan (checked in December 2026): 100,000 requests a day, and going over a limit makes requests fail until the next day instead of costing money.
-
-1. Make a free account at https://dash.cloudflare.com/sign-up.
-2. In `relay/`, run `npm ci`, then `npx wrangler login` and allow access in the browser window that opens.
-3. Run `npm run deploy`. The first time it asks you to pick a `workers.dev` name. It prints the relay's address, like `https://gops-relay.<your-name>.workers.dev`; opening it should say "The GOPS relay is running."
-4. On GitHub, under Settings → Secrets and variables → Actions → Variables, add the repository variable `VITE_RELAY_URL` with that address.
-5. Redeploy the site: re-run the latest "Quality and GitHub Pages" run on `main`, or push anything.
-6. Open `https://lukams.github.io/GopsBot/`, create a room under "Play a friend", open its link on a second device and play a match.
-
-Deploy again only when `relay/` changes. If the site ever moves to another address, change `ALLOWED_ORIGINS` in `relay/wrangler.jsonc` first.
-
-## Training commands
-
-Create a Python 3.11+ virtual environment, then install the locked dependencies:
+These run from the repository's root or from `web/`:
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\python -m pip install -r training/requirements.lock
-.venv\Scripts\python -m pytest training/tests
-.venv\Scripts\python -m training.gops_rl train --config training/configs/ppo.yaml --device auto
-.venv\Scripts\python -m training.gops_rl evaluate --run-dir training/runs/latest --games 10000
-.venv\Scripts\python -m training.gops_rl export --run-dir training/runs/latest --output web/public/models
+npm run lint           # no warnings allowed
+npm test               # unit and component tests
+npm run build          # type check and production build, into web/dist
+npm run test:e2e       # browser tests, once `npm ci --prefix relay` and `npx playwright install` have run
 ```
 
-Training saves reproducible configuration, seeds, optimizer state, checkpoints, and evaluation reports under `training/runs/`. The checked-in web models are release artifacts; routine web builds never retrain them.
+The browser tests run in Chromium at desktop and phone size, and in WebKit, Safari's engine. They serve the site on port 4173; set `GOPS_E2E_PORT` if that is taken.
 
-## GitHub Pages
-
-Every push to `main` runs the full quality workflow (lint, unit tests, build, relay tests, training tests and the desktop and phone browser tests) and then deploys the static app to https://lukams.github.io/GopsBot/. Pages is set to deploy from **GitHub Actions**.
-
-## Rules
-
-Each side bids Ace (1) through King (13) once. A diamond prize is revealed each round. The higher bid wins the current prize and any carried pot. Equal bids carry the pot forward (or, under "ties discard", throw it away). A pot tied on the final round is unawarded; awarded scores determine the match winner. Quick games use the same rules with 7 or 9 cards.
-
+Every push to `main` runs all the checks, and then publishes the site to GitHub Pages. [`CHANGELOG.md`](CHANGELOG.md) lists what changed.

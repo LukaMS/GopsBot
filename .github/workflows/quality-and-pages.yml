@@ -53,12 +53,12 @@ jobs:
           python -m pip install -r training/requirements.lock
       - name: Check training pipeline
         run: python -m pytest training/tests -q
-      - name: Install browser
+      - name: Install browsers
         working-directory: web
-        run: npx playwright install --with-deps chromium
-      - name: Run browser smoke test
+        run: npx playwright install --with-deps chromium webkit
+      - name: Run browser tests
         working-directory: web
-        run: npm run test:e2e -- --project=chromium --project=mobile-chromium
+        run: npm run test:e2e
 
   # Build and deploy run in separate jobs: deploy-pages sometimes can't find an artifact uploaded
   # moments earlier in the same job (actions/deploy-pages#458), and the job hand-off gives the

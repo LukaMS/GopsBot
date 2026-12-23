@@ -147,7 +147,7 @@
 .legend.carried::before { border: 1px dashed #dd9558; }
 .legend.discarded::before { border: 1px dashed rgba(247,243,233,.6); }
 
-/* Open hand: the prizes still to come, face up in the order they are dealt */
+/* Open order: the prizes still to come, face up in the order they are dealt */
 .prize-queue { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .prize-queue ol { margin: 0; padding: 0; display: flex; gap: 3px; list-style: none; }
 .queue-title, .queue-points { color: var(--felt-soft); font-size: .72rem; white-space: nowrap; }

@@ -3,6 +3,15 @@ import { useEffect, useEffectEvent, type RefObject } from 'react'
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
+ * The last button or link pressed. Safari doesn't focus a button that is clicked, and neither does
+ * VoiceOver on an iPhone, so there the focused element doesn't say what opened a dialog.
+ */
+let pressed: HTMLElement | null = null
+document.addEventListener('click', (event) => {
+  pressed = event.target instanceof Element ? event.target.closest<HTMLElement>('button, a') : null
+}, true)
+
+/**
  * Modal dialog behaviour: focus moves into the dialog, Tab stays inside it, Escape closes it,
  * and focus returns to whatever was focused before it opened.
  */
@@ -16,7 +25,7 @@ export function useDialog(
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previous = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : pressed
     const focusable = () => [...container.querySelectorAll<HTMLElement>(FOCUSABLE)]
     ;(initialFocusRef?.current ?? focusable()[0] ?? container).focus()
 

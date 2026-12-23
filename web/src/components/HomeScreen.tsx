@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { DAILY_TIER, dailyStats, dailySeed, siteLink } from '../game/daily'
 import type { Challenge } from '../game/challenge'
-import { FULL_DECK, type Difficulty } from '../game/engine'
+import type { Difficulty } from '../game/engine'
 import { playerBids, studiedMatches, tendencies } from '../game/habits'
 import { LADDER_PERSONAS, personaFor } from '../game/personas'
 import { isStandard, type Deal } from '../game/deal'
@@ -49,6 +49,7 @@ interface HomeScreenProps {
   readonly onOpenRoom: (room: string, open: Open, name: string) => void
   readonly onTutorial: () => void
   readonly onSettings: () => void
+  readonly onAbout: () => void
   readonly onReset: () => void
   /** The dialogs open over the page. */
   readonly children?: ReactNode
@@ -56,7 +57,7 @@ interface HomeScreenProps {
 
 export function HomeScreen({
   data, today, difficulty, rules, onDifficulty, onRules, loading, failed, resumable, challenge, friendSaved, online, watchSeats, onWatchSeats, onWatch,
-  onPlay, onGuided, onResume, onResign, onDismissChallenge, onRejoin, onOpenRoom, onTutorial, onSettings, onReset, children,
+  onPlay, onGuided, onResume, onResign, onDismissChallenge, onRejoin, onOpenRoom, onTutorial, onSettings, onAbout, onReset, children,
 }: HomeScreenProps) {
   const busy = loading !== null
   const rival = personaFor(difficulty)
@@ -182,7 +183,7 @@ export function HomeScreen({
       <section className="difficulty-section" id="rival" aria-labelledby="difficulty-title">
         <div className="section-heading">
           <div><p className="eyebrow">Choose your rival</p><h2 id="difficulty-title">Who’s across the table?</h2></div>
-          <p>Every rival taught itself the game, and each one beats the one before it.</p>
+          <p>Each rival beats the one before it. Most of them taught themselves the game.</p>
         </div>
         <div className="difficulty-grid">
           {LADDER_PERSONAS.map((item) => (
@@ -233,7 +234,7 @@ export function HomeScreen({
 
       <footer>
         <span>GOPS, the Game of Pure Strategy</span>
-        <span>{FULL_DECK} cards · 91 points · No hidden advantages</span>
+        <span className="footer-about">Version {__APP_VERSION__} <button type="button" onClick={onAbout}>About and privacy</button></span>
       </footer>
       {children}
     </main>

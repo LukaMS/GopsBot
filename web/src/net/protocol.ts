@@ -17,7 +17,6 @@ export const PROTOCOL_VERSION = 5
 
 /** The room's creator is the host; the friend who joins is the guest. */
 export type Seat = 'host' | 'guest'
-export const SEATS: readonly Seat[] = ['host', 'guest']
 
 export function otherSeat(seat: Seat): Seat {
   return seat === 'host' ? 'guest' : 'host'
@@ -62,8 +61,6 @@ export type Message =
   | { readonly type: 'claim' }
   /** After a match: this seat wants another. Both must send it. */
   | { readonly type: 'rematch' }
-
-export type MessageType = Message['type']
 
 /** One entry of a room's log. `seq` counts from 1 with no gaps; the transport, not the sender, sets everything but `body`. */
 export interface LogEntry {

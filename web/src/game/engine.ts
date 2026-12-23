@@ -95,10 +95,6 @@ export interface MatchState {
   readonly winner: MatchWinner | null
 }
 
-export interface PlayerAction {
-  readonly rank: Rank
-}
-
 function isRank(value: number): value is Rank {
   return Number.isInteger(value) && value >= 1 && value <= 13
 }

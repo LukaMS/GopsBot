@@ -86,9 +86,10 @@ test('the review grades the bids that counted and explains the bad ones', async 
 
 test('a player who matches the prize is told so, and nothing is blamed on them', async ({ page }) => {
   // The player bids the prize itself every round, and Sable one over it where it can.
+  await resume(page, 'expert', [[3, 4], [12, 13], [1, 2], [11, 12], [13, 1], [4, 5], [9, 10], [5, 6], [2, 3], [7, 8], [10, 11], [6, 7]])
+  // From here on: WebKit also reports the downloads that the reload cut off.
   const problems: string[] = []
   page.on('pageerror', (error) => problems.push(error.message))
-  await resume(page, 'expert', [[3, 4], [12, 13], [1, 2], [11, 12], [13, 1], [4, 5], [9, 10], [5, 6], [2, 3], [7, 8], [10, 11], [6, 7]])
   await playLastCard(page)
   const review = await startReview(page)
   // The match was decided after round 9.

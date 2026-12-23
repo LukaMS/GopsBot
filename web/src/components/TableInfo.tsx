@@ -90,11 +90,11 @@ export function PrizeStrip({ statuses, names, ties = 'carry' }: PrizeStripProps)
 }
 
 interface PrizeQueueProps {
-  /** The face-down prizes in the order they will be dealt (open hand, plan 6.7). */
+  /** The face-down prizes in the order they will be dealt (open order, plan 6.7). */
   readonly order: readonly Rank[]
 }
 
-/** Open hand: the prizes still to come, face up in the order they will be dealt, the next one first. */
+/** Open order: the prizes still to come, face up in the order they will be dealt, the next one first. */
 export function PrizeQueue({ order }: PrizeQueueProps) {
   const rankLabel = useRankLabel()
   const points = order.reduce((sum, rank) => sum + rank, 0)

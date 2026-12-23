@@ -364,7 +364,8 @@ test('two minutes after the friend has gone, the win can be claimed', async ({ b
   await expect(back.getByRole('button', { name: /^Rejoin match/ })).toHaveCount(0)
 })
 
-test('without a network the match says so, waits, and goes on by itself', async ({ browser, isMobile }) => {
+test('without a network the match says so, waits, and goes on by itself', async ({ browser, browserName, isMobile }) => {
+  test.skip(browserName === 'webkit', 'Playwright’s offline mode doesn’t cut WebSockets in WebKit')
   const { ana, ben } = await startSprint(browser, isMobile)
   await ana.context().setOffline(true)
   await cutConnection(ana)

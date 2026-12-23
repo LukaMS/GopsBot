@@ -28,6 +28,7 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile-chromium', use: { ...devices['iPhone 13'], browserName: 'chromium' } },
+    // WebKit, Safari's engine.
     { name: 'mobile', use: { ...devices['iPhone 13'] } },
   ],
 })

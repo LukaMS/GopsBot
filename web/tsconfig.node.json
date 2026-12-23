@@ -13,6 +13,6 @@
     "strict": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vite-plugin-offline.ts", "eslint.config.js", "playwright.config.ts"]
+  "include": ["vite.config.ts", "vite-plugin-offline.ts", "vite-plugin-licenses.ts", "eslint.config.js", "playwright.config.ts"]
 }
 

@@ -35,8 +35,6 @@ export interface Presence {
   readonly online: boolean
 }
 
-export type ConnectRoom = (room: string, seat: Seat, since?: number) => RoomTransport
-
 /** Delivers each entry exactly once and in order, holding any that arrive ahead of a gap. */
 export class OrderedInbox {
   private last: number

@@ -144,7 +144,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
 - **Verification:** against the exact solver, at least 95% of flagged errors are real; perfect play is never called an error; sound, loose and random play are told apart. The numbers go to `training/reports/coach-v4/`. The web checks and the e2e suite pass.
 - ✅ Done (2026-12-22). A bid is an error only if another card was better by 3 points or more both against perfect play and against what the rival had shown so far. The last seven cards are solved exactly (`web/src/bot/exact.ts`). 90 of 91 flagged errors at eight and nine cards were real; best play was blamed once in 96 matches, by the network's numbers. New: the rival's cards the player could have guessed, and how easily the player's could be. The old replay of the rival's odds is gone.
 
-#### [ ] P8.4 Release hardening
+#### [x] P8.4 Release hardening
 - **Goal:** the project can be handed to strangers: it survives errors and updates, says what it is, and its repository is tidy.
 - **Deps:** P8.3
 - **Files:** `web/`, `relay/README.md`, `.github/`, `README.md`, `LICENSE`, `CHANGELOG.md`, `docs/`, `package.json`
@@ -156,6 +156,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
   - **About and privacy:** what is stored, what an online match sends, the version.
   - **The project:** `App.tsx` split by screen, dead code and unused styles removed, the README for a visitor, a changelog, release 1.0.
 - **Verification:** the web checks, the relay's tests and the e2e suite pass, WebKit in CI included; the live site is checked after the deploy.
+- ✅ Built (2026-12-23): a crash page, an update notice, a page for visitors without JavaScript, "About and privacy" with the version and licences, WebKit in CI, `App.tsx` from 673 to 332 lines, a README for visitors, `relay/README.md` and `CHANGELOG.md`. No `LICENSE`: that is the owner's choice (P8.5). The live site can only be checked once this is shipped.
 
 ### Next — strong bots in the browser (Phase 2, plus 1.7)
 - [x] **2.0 [S]** **Keep the release candidates.** `training/runs/` is gitignored, so the only copies of the 13-card value net (`value-deck13/best.pt`, iteration 120, 1.8 MB) and the PPO picks (`ppo-deck13` updates 350 and 2000, `ppo-deck13-baseline` updates 825 and 1050, about 325 KB each) are on this machine. Copy them into a tracked `training/releases/` folder (add a `!training/releases/*.pt` exception to `.gitignore`) with a README giving each file's source run, update, SHA-256 and league numbers from `docs/PROGRESS.md`. *Done when:* a fresh clone can run `league` with `search:training/releases/<value net>.pt` and the PPO picks.
@@ -388,6 +389,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 | ✓ | ID | Task | Needs | Owner |
 |---|---|---|---|---|
 | [x] | P7.8 | Put the relay online: make a free Cloudflare account, run `npx wrangler login` and `npm run deploy` in `relay/`, set the repository variable `VITE_RELAY_URL` to the deployed address, ask Claude to redeploy the site, then play a match between two devices on the live site | P7.3, P7.9, P7.10 | YOU |
+| [ ] | P8.5 | Choose a licence for the code (MIT is common for a project like this) and ask Claude to add it. Without one nobody may reuse the code, although anyone can read it | – | You |
 
 ### Done — Phase 0: Foundations
 - [x] **0.1 [S]** Make an initial commit and rename `master` → `main` (or point CI at `master`). Stop tracking `.venv`/checkpoints (already in `.gitignore`; verify). *Done when:* `git log` shows the baseline and CI triggers on the right branch.
@@ -441,7 +443,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Done since:** P8.1, P8.2, P8.3. **Open:** P8.4.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Done since:** P8.1, P8.2, P8.3, P8.4. **Open:** nothing for Claude; P8.5 is the owner's.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 
