@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 async function openHome(page: Page) {
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
 }
 
@@ -31,19 +31,19 @@ test('a 9-card Expert match plays to the end on its own models, and stays out of
   // Echo plays full games only.
   await expect(page.locator('.adaptive-card')).toBeDisabled()
   await page.getByRole('button', { name: /Expert/ }).first().click()
-  await page.getByRole('button', { name: 'Play Expert · 9 cards' }).click()
+  await page.getByRole('button', { name: 'Play Sable · 9 cards' }).click()
   const shell = page.locator('main.game-shell')
   await expect(shell).toHaveAttribute('data-deck-size', '9', { timeout: 30000 })
   await expect(page.locator('.round-marker')).toContainText('of 9')
   await expect(page.locator('.human-hand [data-rank]')).toHaveCount(9)
   await playMatch(page, 9)
   await expect(shell).toHaveAttribute('data-bot-engine', 'exploit')
-  await expect(page.getByText(/9-card game complete/)).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText(/Match complete · Expert · 9 cards/)).toBeVisible({ timeout: 10000 })
   expect(await page.getByRole('textbox', { name: 'Challenge link' }).inputValue()).toContain('cards=9')
 
-  await page.getByRole('button', { name: 'Change difficulty' }).click()
+  await page.getByRole('button', { name: 'Change rival' }).click()
   await expect(page.locator('.quick-record')).toContainText('Quick games:')
-  await expect(page.locator('.record-grid')).toContainText('Wins0')
+  await expect(page.locator('.record-grid')).toHaveCount(0)
   // The length is remembered.
   await page.reload()
   await expect(page.getByRole('button', { name: /^Quick 9 cards/ })).toHaveAttribute('aria-pressed', 'true')
@@ -54,7 +54,7 @@ test('a 7-card match resumes after a reload on the same deck', async ({ page }) 
   await openHome(page)
   await page.getByRole('button', { name: /^Sprint 7 cards/ }).click()
   await page.getByRole('button', { name: /Beginner/ }).first().click()
-  await page.getByRole('button', { name: 'Play Beginner · 7 cards' }).click()
+  await page.getByRole('button', { name: 'Play Pip · 7 cards' }).click()
   const shell = page.locator('main.game-shell')
   await expect(shell).toHaveAttribute('data-deck-size', '7', { timeout: 30000 })
   await page.getByRole('button', { name: /^Bid .* of spades/ }).first().click()
@@ -70,7 +70,7 @@ test('a 7-card match resumes after a reload on the same deck', async ({ page }) 
 
 test('a quick challenge link deals the same short deal', async ({ page }) => {
   await page.goto('/?seed=42&tier=casual&cards=7')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await expect(page.getByText(/Challenge · Casual · 7 cards/)).toBeVisible()
   await page.getByRole('button', { name: 'Play this deal' }).click()
@@ -91,7 +91,7 @@ test('a quick-game win earns no achievement and isn’t in the rival table', asy
   await page.reload()
   await expect(page.locator('.quick-record')).toContainText('1 win, 0 losses, 0 draws')
   const record = page.locator('#statistics')
-  await expect(record.getByRole('heading', { name: '2 matches at the table.' })).toBeVisible()
+  await expect(record.getByRole('heading', { name: '2 matches played.' })).toBeVisible()
   await expect(record.locator('li', { hasText: 'Beat Juno' })).toContainText('Earned')
   await expect(record.locator('li', { hasText: 'Beat Mara' })).toContainText('Locked')
 })

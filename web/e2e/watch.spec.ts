@@ -7,7 +7,7 @@ const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
 
 async function openHome(page: Page) {
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
 }
 
@@ -60,7 +60,7 @@ test('two players of one tier are told apart, and Back to home works', async ({ 
   await expect(page.locator('.watch-player strong').first()).toHaveText('Sable (left)')
   await expect(page.locator('.watch-player strong').last()).toHaveText('Sable (right)')
   await page.getByRole('button', { name: 'Return to home' }).click()
-  await expect(page.getByRole('heading', { name: /Learn by watching/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Watch two rivals play.' })).toBeVisible()
 })
 
 test('a watched match meets WCAG AA', async ({ page }) => {

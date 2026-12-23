@@ -116,7 +116,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
 - **Verification:** the web checks and the e2e suite pass, with the new layout test at every size; screenshots looked at.
 - ✅ Done (2026-12-22). The table has its own stylesheet, `web/src/table.css`, which sizes the board from what is left once the hand has its place; sideways phones get two columns. The setting is `helpers` (off, and `countingAids` in old saves is ignored); an online table has neither helpers nor the ledger. `e2e/layout.spec.ts` measures eleven sizes.
 
-#### [ ] P8.2 Home, results and record: layout and wording
+#### [x] P8.2 Home, results and record: layout and wording
 - **Goal:** everything around the match reads and looks finished on a phone and on the web.
 - **Deps:** P8.1
 - **Files:** `web/src/`, `web/index.html`, `web/public/manifest.webmanifest`, `web/e2e/`, `docs/PROGRESS.md`
@@ -128,6 +128,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
   - **Results and record:** the score, the next step and the review first, then the rest.
   - **Wording:** one pass over every text: plain, short, the same word for the same thing everywhere, the rival's name instead of "Bot", nothing about versions or how the app is built.
 - **Verification:** as P8.1, with the layout test covering these screens.
+- ✅ Done (2026-12-22). Home and results are components of their own (`HomeScreen`, `ResultsScreen`, `RecordSection`) with `web/src/home.css`; `App.tsx` went from 1,000 to 700 lines. Phones have links to every section at the top of the screen and a home page half as long. Rivals go by their names everywhere. The layout test covers every screen.
 
 #### [ ] P8.3 A review of your bids that can be trusted
 - **Goal:** each bid gets one grade that is right as far as it can be checked, and that never blames the player for something they couldn't know.
@@ -439,7 +440,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Done since:** P8.1. **Open:** P8.2 → P8.3 → P8.4, in that order.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Done since:** P8.1, P8.2. **Open:** P8.3 → P8.4, in that order.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 

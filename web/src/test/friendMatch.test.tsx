@@ -180,7 +180,7 @@ describe('the table against a friend', () => {
     expect(friend.view.match?.history.slice(rounds).map((round) => round.botBid)).toEqual(hand)
     expect(screen.getByRole('heading', { name: 'Ben takes it.' })).toBeInTheDocument()
     const match = friend.view.match
-    expect(document.querySelector('.final-score')).toHaveTextContent(`You${match?.botScore}—Ben${match?.humanScore}`)
+    expect(document.querySelector('.final-score')).toHaveTextContent(`You${match?.botScore}–Ben${match?.humanScore}`)
   })
 
   it('stops without a winner when the friend breaks the rules', async () => {
@@ -232,7 +232,7 @@ describe('the lobby', () => {
     // The second pick comes before the first is back from the room.
     fireEvent.click(option(/^Quick/))
     expect(option(/^Quick/)).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(option(/^Open hand/))
+    fireEvent.click(option(/^Open order/))
     await settle(room)
     expect(friend.view).toMatchObject({ rules: { deckSize: 9, tieRule: 'carry', prizeOrder: 'open' }, ready: { me: false, rival: false } })
     expect(screen.getByText(/You changed the rules/)).toBeInTheDocument()
@@ -336,7 +336,7 @@ describe('a player who drops out', () => {
     expect(notice()).toHaveTextContent('Ben disconnected.')
     await pass(120_000)
     await press(room, 'Claim the win')
-    expect(screen.getByRole('heading', { name: 'You take it.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^You beat / })).toBeInTheDocument()
     expect(screen.getByText('Ben was gone for two minutes, and you claimed the win in round 1.')).toBeInTheDocument()
   })
 
@@ -352,7 +352,7 @@ describe('a player who drops out', () => {
     expect(screen.queryByRole('button', { name: 'Claim the win' })).toBeNull()
     await pass(120_000)
     await press(room, 'Claim the win')
-    expect(screen.getByRole('heading', { name: 'You take it.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^You beat / })).toBeInTheDocument()
   })
 
   it('goes on when the friend is back', async () => {
@@ -462,7 +462,7 @@ describe('after a match', () => {
   it('looks back on the match with the friend’s name in it', async () => {
     await playTwoRounds()
     const chart = document.querySelector('.score-chart')
-    expect(chart).toHaveTextContent(/You \d+Ben \d+Round 1 → 2/)
+    expect(chart).toHaveTextContent(/You \d+Ben \d+Points after each of 2 rounds/)
     expect(document.querySelector('.key-moments')).toHaveTextContent(/(You|Ben) took \d+ points in round/)
     const rounds = [...document.querySelectorAll('.round-recap tbody tr')]
     expect(rounds).toHaveLength(2)
@@ -502,7 +502,7 @@ describe('after a match', () => {
     const { room, friend } = await sitDown()
     act(() => friend.resign())
     await settle(room)
-    expect(screen.getByRole('heading', { name: 'You take it.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^You beat / })).toBeInTheDocument()
     for (const part of ['.score-chart', '.coach-review', '.round-recap']) expect(document.querySelector(part)).toBeNull()
     expect(onFinished).toHaveBeenCalledOnce()
   })
@@ -600,7 +600,7 @@ describe('after a match', () => {
     act(() => friend.resign())
     await settle(room)
     await end('spent')
-    expect(screen.getByRole('heading', { name: 'You take it.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^You beat / })).toBeInTheDocument()
     expect(screen.getByText(/^No rematch in this room\. It has seen as many moves/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Rematch/ })).toBeNull()
   })

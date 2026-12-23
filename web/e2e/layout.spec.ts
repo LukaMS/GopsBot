@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 
 /**
- * Every screen at the sizes people have (plan P8.1): small and large phones with the browser's bars
+ * Every screen at the sizes people have (plans P8.1 and P8.2): small and large phones with the browser's bars
  * on the screen, phones held sideways, a tablet and laptops. Each is measured rather than compared
  * with a picture, so a failure says what is wrong: a page that scrolls sideways, a control that is cut
  * off or lies over another, a touch target or text that is too small, or a table that doesn't fit.
@@ -16,6 +16,16 @@ const player = (extra: object = {}) => ({ schemaVersion: 1, tutorialSeen: true, 
 const saved = (bids: number[][], extra: object = {}) => ({ schemaVersion: 1, savedAt: '2026-12-22T00:00:00.000Z', difficulty: 'beginner', modelVersion: 'v2', seed: 42, bids, ...extra })
 // A win, a loss and two ties, so that the pot is carried.
 const FOUR_ROUNDS = [[9, 2], [2, 9], [5, 5], [6, 6]]
+// Every part of the record: all five rivals, a friend with a long name, habits and achievements.
+const TWELVE_ROUNDS = [[9, 2], [2, 9], [5, 5], [13, 11], [12, 12], [1, 3], [3, 1], [4, 4], [6, 7], [7, 6], [8, 8], [10, 10]]
+const TIERS = ['beginner', 'casual', 'skilled', 'expert', 'adaptive']
+const RECORD = player({
+  matches: Array.from({ length: 14 }, (_, index) => ({
+    id: `m${index}`, playedAt: `2026-12-${String(20 - index).padStart(2, '0')}T10:00:00.000Z`, difficulty: TIERS[index % 5], modelVersion: 'v2',
+    humanScore: index % 3 ? 52 : 38, botScore: index % 3 ? 39 : 53, result: index % 3 ? 'human' : 'bot', seed: 42 + index, bids: [...TWELVE_ROUNDS, [11, 13]],
+  })),
+  friendMatches: [{ id: 'a', playedAt: '2026-12-20T10:00:00.000Z', friend: 'Bartholomew Wins', humanScore: 20, botScore: 8, result: 'human', deckSize: 7, seed: 1 }],
+})
 
 test.describe.configure({ timeout: 120_000 })
 
@@ -102,6 +112,50 @@ for (const [touch, sizes] of [[true, PHONES], [false, LARGER]] as const) for (co
   test.describe(`${width}×${height}`, () => {
     test.beforeEach(({ isMobile }) => test.skip(isMobile !== touch, 'measured by the other project'))
 
+    test('the home page and its dialogs fit the screen', async ({ browser }) => {
+      const first = await visit(browser, size, touch)
+      await expect(first.getByRole('button', { name: 'Play a guided first match' })).toBeInViewport({ ratio: 1 })
+      // Every section is a tap away without scrolling.
+      for (const link of ['Rivals', 'Friends', 'Daily', 'Watch', 'Record']) await expect(first.getByRole('link', { name: link, exact: true })).toBeInViewport({ ratio: 1 })
+      await check(first, 'the home page on a first visit')
+      await first.getByRole('button', { name: 'How to play' }).click()
+      for (let step = 0; step < 3; step += 1) {
+        const next = first.getByRole('dialog').getByRole('button', { name: step < 2 ? 'Next' : 'Got it' })
+        await expect(next).toBeInViewport({ ratio: 1 })
+        await check(first, `step ${step + 1} of the rules`)
+        await next.click()
+      }
+      await first.getByRole('button', { name: 'Settings' }).click()
+      await check(first, 'the settings')
+      await first.context().close()
+
+      const page = await visit(browser, size, touch, { [PLAYER]: RECORD, [MATCH]: saved(FOUR_ROUNDS) })
+      await expect(page.getByTestId('achievements')).toBeVisible()
+      await check(page, 'the home page with a record')
+      await page.getByRole('button', { name: 'Resign' }).click()
+      await check(page, 'the question before resigning')
+      await page.context().close()
+    })
+
+    test('the results and watch mode fit the screen', async ({ browser }) => {
+      const page = await visit(browser, size, touch, { [PLAYER]: player(), [MATCH]: saved(TWELVE_ROUNDS) })
+      await resume(page)
+      await page.locator('.human-hand button').click()
+      await page.locator('.bid-button').click()
+      await expect(page.locator('.final-score')).toBeInViewport({ ratio: 1, timeout: 15_000 })
+      await page.getByRole('button', { name: 'Review my bids' }).click()
+      await expect(page.locator('.grade-counts')).toBeVisible({ timeout: 60_000 })
+      await page.getByText('Round by round').click()
+      await check(page, 'the results')
+      await page.context().close()
+
+      const watch = await visit(browser, size, touch, { [PLAYER]: player() })
+      await watch.getByRole('button', { name: /^Watch this match/ }).click()
+      await expect(watch.locator('.watch-commentary')).toBeVisible({ timeout: 50_000 })
+      await check(watch, 'watch mode')
+      await watch.context().close()
+    })
+
     test('a bot’s table fits the screen', async ({ browser }) => {
       // The fullest table: the helpers, a carried pot, and a hint above the hand.
       const page = await visit(browser, size, touch, { [PLAYER]: player({ settings: { revealSpeed: 'relaxed', helpers: true } }), [MATCH]: saved(FOUR_ROUNDS) })
@@ -119,7 +173,7 @@ for (const [touch, sizes] of [[true, PHONES], [false, LARGER]] as const) for (co
       // The variant with the most on the table, and its rules named beside the round.
       const open = await visit(browser, size, touch, { [PLAYER]: player(), [MATCH]: saved([], { tieRule: 'discard', prizeOrder: 'open' }) })
       await resume(open)
-      await check(open, 'an open hand', { table: true })
+      await check(open, 'an open order', { table: true })
       await open.context().close()
     })
 

@@ -104,8 +104,8 @@ export function SettingsDialog({ online = false, settings, onChange, onClose }: 
         <Toggle
           label="Table helpers"
           hint={online
-            ? 'Not available against a friend, so that you both play from memory. This switch is for matches against the bots.'
-            : 'Show the cards your rival still holds and which prizes are gone. Bots only: a match against a friend never shows them.'}
+            ? 'Not available against a friend, so that you both play from memory. This switch is for your other matches.'
+            : 'Show the cards your rival still holds and which prizes are gone. A match against a friend never shows them.'}
           checked={settings.helpers}
           onToggle={(helpers) => onChange({ helpers })}
         />

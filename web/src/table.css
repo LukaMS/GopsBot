@@ -187,7 +187,7 @@ button.playing-card:disabled { cursor: not-allowed; opacity: .72; }
 .key-hint kbd { padding: 1px 5px; border: 1px solid rgba(247,243,233,.4); border-radius: 4px; font-family: inherit; font-size: .7rem; }
 @media (hover: hover) and (pointer: fine) and (min-width: 921px) and (min-height: 700px) { .key-hint { display: block; } }
 .inline-error { margin-top: 8px; color: #ffc0ba; font-size: .8rem; text-align: center; }
-.inline-error button { min-height: 32px; margin-left: 5px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.inline-error button { min-height: 44px; margin-left: 5px; border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
 /* A note above the hand: a coach's tip, a hint, or news of the connection */
 .coach { width: min(560px, 100%); margin: 0 0 10px; padding: 8px 8px 8px 14px; display: flex; align-items: center; gap: 10px; border: 1px solid rgba(247,243,233,.4); border-radius: 10px; background: rgba(8,30,25,.55); color: var(--paper); font-size: .82rem; line-height: 1.45; text-align: left; }

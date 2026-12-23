@@ -8,50 +8,45 @@ interface TutorialProps {
 
 const steps = [
   {
-    eyebrow: 'Step 1 of 3',
-    title: 'A prize appears',
-    body: 'Each round reveals one diamond. Its rank is its point value. A tied prize joins the next one, so the stakes can grow quickly. (Pick “Ties discard” to have tied prizes thrown away instead, or “Open hand” to deal every prize face up, in order, before round 1.)',
+    title: 'A prize turns up',
+    body: 'Each round turns up one diamond. It’s worth its rank: 1 point for an Ace, 11 for a Jack, 13 for a King.',
   },
   {
-    eyebrow: 'Step 2 of 3',
-    title: 'Choose your bid',
-    body: 'You and the bot each have Ace through King. Every card can be used once, and both bids stay hidden until they are locked in.',
+    title: 'You both bid',
+    body: 'You and your rival hold the same cards, Ace to King. Pick one in secret. Both bids turn over together, and a card you’ve bid is gone for good.',
   },
   {
-    eyebrow: 'Step 3 of 3',
-    title: 'Read the rival',
-    body: 'The higher bid takes the entire pot. Track which cards are gone, protect your high cards, and finish with more points after 13 rounds.',
+    title: 'The higher bid wins',
+    body: 'The higher card takes the prize. After a tie, the prize stays and joins the next one. When the cards run out, whoever has more points wins.',
   },
 ]
 
+/** The rules in three steps. */
 export function Tutorial({ onClose }: TutorialProps) {
   const [step, setStep] = useState(0)
   const dialogRef = useRef<HTMLElement | null>(null)
   useDialog(dialogRef, onClose)
+  const last = step === steps.length - 1
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section ref={dialogRef} className="tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
-        <button className="icon-button modal-close" type="button" onClick={onClose} aria-label="Close tutorial">×</button>
+        <button className="icon-button modal-close" type="button" onClick={onClose} aria-label="Close">×</button>
         <div className="tutorial-visual" aria-hidden="true">
-          {step === 0 && <><PlayingCard rank={8} suit="diamond" /><span className="pot-chip">8 pts</span></>}
-          {step === 1 && <><PlayingCard rank={5} suit="spade" /><div className="card-back"><span>G</span></div></>}
-          {step === 2 && <div className="history-demo"><span>Played</span><strong>A · 7 · Q</strong><span>Still holding K</span></div>}
+          {step === 0 && <div className="tutorial-card"><PlayingCard rank={8} suit="diamond" /><span className="pot-chip">8 points</span></div>}
+          {step === 1 && <><PlayingCard rank={9} suit="spade" /><div className="card-back"><span>G</span></div></>}
+          {step === 2 && <><div className="tutorial-card"><PlayingCard rank={9} suit="spade" /><span className="pot-chip">+8 points</span></div><PlayingCard rank={6} suit="club" /></>}
         </div>
-        <p className="eyebrow">{steps[step].eyebrow}</p>
-        <h2 id="tutorial-title">{steps[step].title}</h2>
-        <p>{steps[step].body}</p>
+        <div className="tutorial-copy" aria-live="polite">
+          <p className="eyebrow">How to play · {step + 1} of {steps.length}</p>
+          <h2 id="tutorial-title">{steps[step].title}</h2>
+          <p>{steps[step].body}</p>
+          {last && <p className="tutorial-more">You can also play with 9 or 7 cards, lose tied prizes, or see every prize from the start.</p>}
+        </div>
         <div className="tutorial-footer">
-          <div className="step-dots" role="img" aria-label={`Tutorial step ${step + 1} of 3`}>
-            {steps.map((_, index) => <span key={index} className={index === step ? 'active' : ''} />)}
-          </div>
-          {step < steps.length - 1 ? (
-            <button className="primary-button" type="button" onClick={() => setStep(step + 1)}>Next lesson <span>→</span></button>
-          ) : (
-            <button className="primary-button" type="button" onClick={onClose}>Take a seat <span>→</span></button>
-          )}
+          {step > 0 && <button className="secondary-button" type="button" onClick={() => setStep(step - 1)}>Back</button>}
+          <button className="primary-button" type="button" onClick={() => (last ? onClose() : setStep(step + 1))}>{last ? 'Got it' : 'Next'}</button>
         </div>
       </section>
     </div>
   )
 }
-

@@ -1,7 +1,7 @@
 import type { FriendRow } from '../game/friends'
 
 function Count({ value, early }: { readonly value: number; readonly early: number }) {
-  return <td>{value}{early > 0 && <small>incl. {early} cut short</small>}</td>
+  return <td>{value}{early > 0 && <small>{early} cut short</small>}</td>
 }
 
 /** The record against each friend, by name (plan P7.6). Only shown once there is a match. */
@@ -34,7 +34,7 @@ export function FriendsRecord({ friends }: { readonly friends: readonly FriendRo
           ))}
         </tbody>
       </table>
-      <p className="record-note">Your last 100 online matches of any length, by the name each friend gave. A match is cut short when someone resigns or is gone for two minutes. They don’t count toward the wins and losses above, your rating or your achievements.</p>
+      <p className="record-note">Your last 100 online matches, by the name each friend gave. A match is cut short when someone resigns or is gone for two minutes. Friend matches don’t count toward your totals, rating or achievements.</p>
     </section>
   )
 }

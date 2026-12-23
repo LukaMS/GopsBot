@@ -7,10 +7,10 @@ test.describe.configure({ timeout: 90_000 })
 
 async function enterBeginnerTable(page: Page) {
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
-  await page.getByRole('button', { name: /Beginner Pip/i }).click()
-  await page.getByRole('button', { name: 'Play Beginner' }).click()
+  await page.getByRole('button', { name: /^Pip Beginner A friendly/ }).click()
+  await page.getByRole('button', { name: 'Play Pip' }).click()
   await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 50000 })
 }
 
@@ -21,13 +21,13 @@ async function waitForNextRound(page: Page, round: number) {
 
 test('the first screen links to the rival picker', async ({ page }) => {
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
 
-  const link = page.getByRole('link', { name: 'Choose your rival' })
+  const link = page.getByRole('link', { name: 'Rivals' })
   await expect(link).toBeInViewport()
   await link.click()
-  await expect(page.getByRole('heading', { name: 'How sharp should the table be?' })).toBeInViewport({ timeout: 5000 })
+  await expect(page.getByRole('heading', { name: 'Who’s across the table?' })).toBeInViewport({ timeout: 5000 })
 })
 
 test('a first visit offers a guided match against Beginner with tips for three rounds', async ({ page }) => {
@@ -53,8 +53,8 @@ test('a first visit offers a guided match against Beginner with tips for three r
 
   // The offer is gone after the first guided match, and the rules stay one click away.
   await page.getByRole('button', { name: 'Return to home' }).click()
-  await page.getByRole('button', { name: 'Forfeit', exact: true }).click()
-  await page.getByRole('alertdialog', { name: 'Forfeit this match?' }).getByRole('button', { name: 'Forfeit' }).click()
+  await page.getByRole('button', { name: 'Resign', exact: true }).click()
+  await page.getByRole('alertdialog', { name: 'Resign this match?' }).getByRole('button', { name: 'Resign' }).click()
   await expect(page.getByRole('button', { name: 'Play a guided first match' })).toHaveCount(0)
   await page.getByRole('button', { name: 'How to play' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
@@ -108,7 +108,7 @@ test('settings change the table immediately and persist', async ({ page }) => {
 
   // Numbers instead of faces, and the helpers on the table.
   await expect(page.getByRole('button', { name: /^Bid 13 of spades/ })).toBeVisible()
-  await expect(page.getByRole('img', { name: /^Pip's remaining cards: 1, 2/ })).toBeVisible()
+  await expect(page.getByRole('img', { name: /^Pip’s remaining cards: 1, 2/ })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Prize cards' })).toBeVisible()
 
   // Fast mode halves both the reveal beats and the card animations.
@@ -128,7 +128,7 @@ test('settings change the table immediately and persist', async ({ page }) => {
   await expect(page.getByRole('switch', { name: /Sound effects/ })).toBeChecked()
 })
 
-test('resumes after a reload and confirms before forfeiting', async ({ page }) => {
+test('resumes after a reload and confirms before resigning', async ({ page }) => {
   await enterBeginnerTable(page)
   for (const [index, key] of ['3', '9'].entries()) {
     await page.keyboard.press(key)
@@ -139,7 +139,7 @@ test('resumes after a reload and confirms before forfeiting', async ({ page }) =
 
   await page.reload()
   const banner = page.getByRole('region', { name: /Round 3 of 13/ })
-  await expect(banner).toContainText(`You ${scores[0]} — ${scores[1]} Bot`)
+  await expect(banner).toContainText(`you ${scores[0]}, Pip ${scores[1]}`)
   await banner.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.locator('.round-marker strong')).toHaveText('3')
   await expect(page.locator('main.game-shell')).toHaveAttribute('data-rounds-played', '2')
@@ -148,29 +148,29 @@ test('resumes after a reload and confirms before forfeiting', async ({ page }) =
   // Leaving keeps the match; starting a new one asks first.
   await page.getByRole('button', { name: 'Return to home' }).click()
   await expect(banner).toBeVisible()
-  await page.getByRole('button', { name: 'Play Beginner' }).click()
+  await page.getByRole('button', { name: 'Play Pip' }).click()
   const replace = page.getByRole('alertdialog', { name: 'Start a new match?' })
   await expect(replace).toBeVisible()
   await expect(replace.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(replace).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Play Beginner' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Play Pip' })).toBeFocused()
 
-  // If the new match can't load, nothing is forfeited: the saved match and the record stay as they were.
+  // If the new match can't load, nothing is resigned: the saved match and the record stay as they were.
   // (Beginner and the catalogue are already cached, so block a tier that hasn't been fetched yet.)
   await page.route('**/models/casual-v2.gmlp', (route) => route.abort())
-  await page.getByRole('button', { name: /Casual Juno/i }).click()
-  await page.getByRole('button', { name: 'Play Casual' }).click()
-  await replace.getByRole('button', { name: 'Forfeit and start' }).click()
-  await expect(page.getByText('The bot couldn’t take its seat.')).toBeVisible()
+  await page.getByRole('button', { name: /^Juno Casual Plays/ }).click()
+  await page.getByRole('button', { name: 'Play Juno' }).click()
+  await replace.getByRole('button', { name: 'Resign and start' }).click()
+  await expect(page.getByText('Juno couldn’t be loaded.')).toBeVisible()
   await expect(banner).toBeVisible()
-  await expect(page.locator('.record-grid')).toContainText('Losses0')
+  await expect(page.locator('.record-grid')).toHaveCount(0)
   await page.unroute('**/models/casual-v2.gmlp')
 
-  await banner.getByRole('button', { name: 'Forfeit' }).click()
-  await page.getByRole('alertdialog', { name: 'Forfeit this match?' }).getByRole('button', { name: 'Forfeit' }).click()
+  await banner.getByRole('button', { name: 'Resign' }).click()
+  await page.getByRole('alertdialog', { name: 'Resign this match?' }).getByRole('button', { name: 'Resign' }).click()
   await expect(banner).toBeHidden()
-  await expect(page.locator('.record-grid')).toContainText('Losses1incl. 1 forfeit')
+  await expect(page.locator('.record-grid')).toContainText('Losses11 resigned')
 })
 
 test('serves the icons and a small share image at an absolute URL', async ({ page, request }) => {
@@ -195,7 +195,7 @@ test('"Finish now" plays out a decided match and records the same winner', async
     localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
   })
   await page.reload()
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
@@ -204,7 +204,7 @@ test('"Finish now" plays out a decided match and records the same winner', async
   const finish = page.getByRole('button', { name: /Finish now/ })
   await finish.click()
 
-  await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('heading', { name: /^You beat / })).toBeVisible({ timeout: 15000 })
   const humanScore = Number(await page.locator('.final-score strong').first().textContent())
   expect(humanScore).toBeGreaterThanOrEqual(53)
   await expect(page.locator('.final-score strong').last()).toHaveText(/^\d+$/)
@@ -214,14 +214,14 @@ test('"Finish now" plays out a decided match and records the same winner', async
   expect(record[0].humanScore + record[0].botScore).toBeLessThanOrEqual(91)
   expect(await page.evaluate(() => localStorage.getItem('gops.match-in-progress.v1'))).toBeNull()
 
-  await page.getByRole('button', { name: 'Change difficulty' }).click()
+  await page.getByRole('button', { name: 'Change rival' }).click()
   await expect(page.locator('.record-grid')).toContainText('Wins1')
 })
 
 test('the record breaks results down by rival, with the streak and the last ten', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => {
-    // Newest first, as the app stores them: win vs Pip, win vs Sable, a forfeit loss to Pip, a draw vs Juno, a loss to Mara.
+    // Newest first, as the app stores them: win vs Pip, win vs Sable, a resigned match against Pip, a draw vs Juno, a loss to Mara.
     const match = (id: number, result: string, difficulty: string, forfeit = false) => ({
       id: String(id), playedAt: new Date().toISOString(), difficulty, modelVersion: 'test',
       humanScore: result === 'human' ? 46 : 20, botScore: result === 'human' ? 20 : 46, result, ...(forfeit ? { forfeit: true } : {}),
@@ -247,13 +247,13 @@ test('the record breaks results down by rival, with the streak and the last ten'
   const rows = page.locator('.tier-table tbody tr')
   await expect(rows).toHaveCount(4)
   await expect(rows.nth(0)).toContainText('Pip')
-  await expect(rows.nth(0)).toContainText('1 forfeit')
+  await expect(rows.nth(0)).toContainText('1 resigned')
   await expect(rows.nth(0)).toContainText('50%')
   await expect(rows.nth(1)).toContainText('0%')
   await expect(rows.nth(3)).toContainText('100%')
 
   // Five matches are enough for a rating, and it names a tier.
-  await expect(page.getByTestId('rating')).toContainText(/You play at about (Beginner|Casual|Skilled|Expert) level/)
+  await expect(page.getByTestId('rating')).toContainText(/You play at about (Pip|Juno|Mara|Sable)’s level/)
 })
 
 test('the results page recaps the match and offers a rematch, the next tier and the picker', async ({ page }) => {
@@ -264,12 +264,12 @@ test('the results page recaps the match and offers a rematch, the next tier and 
     localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
   })
   await page.reload()
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   await page.getByRole('button', { name: /Finish now/ }).click()
-  await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('heading', { name: /^You beat / })).toBeVisible({ timeout: 15000 })
 
   await expect(page.getByRole('img', { name: /Score after each round/ })).toBeVisible()
   // A first win on a fresh record unlocks the first-win and Beat Pip badges (plan 6.10).
@@ -283,9 +283,9 @@ test('the results page recaps the match and offers a rematch, the next tier and 
   await expect(page.locator('.round-recap tbody tr')).toHaveCount(13)
 
   // A win offers the next tier; a rematch deals the same seed again.
-  await expect(page.getByRole('button', { name: /Try Casual/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Take on Juno/ })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Challenge link' })).toHaveValue(/\?seed=42&tier=beginner$/)
-  await page.getByRole('button', { name: 'Rematch same deal' }).click()
+  await page.getByRole('button', { name: 'Replay this deal' }).click()
   await expect(page.locator('.round-marker strong')).toHaveText('1', { timeout: 50000 })
   await expect(page.locator('.bot-zone .rival-name')).toHaveText('Pip')
   // The match is saved after the first bid; its seed shows it is the same deal.
@@ -314,7 +314,7 @@ test('the results page leaves out badges the record had already earned before th
   await page.getByRole('button', { name: /Resume match/ }).click()
   await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
   await page.getByRole('button', { name: /Finish now/ }).click()
-  await expect(page.getByRole('heading', { name: 'Well played.' })).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('heading', { name: /^You beat / })).toBeVisible({ timeout: 15000 })
 
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.player-data.v1') ?? 'null').achievements as Array<{ id: string }>)
   expect(stored.map((unlock) => unlock.id)).toEqual(expect.arrayContaining(['first-win', 'beat-beginner']))
@@ -324,7 +324,7 @@ test('the results page leaves out badges the record had already earned before th
 
 test('a challenge link offers the friend\'s deal and plays it with the same seed', async ({ page }) => {
   await page.goto('/?seed=42&tier=casual')
-  await expect(page.getByRole('heading', { name: /Juno is waiting/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /dares you to beat Juno/ })).toBeVisible()
   await page.getByRole('button', { name: 'Play this deal' }).click()
   await expect(page.locator('.round-marker strong')).toHaveText('1', { timeout: 50000 })
   await expect(page.locator('.bot-zone .rival-name')).toHaveText('Juno')
@@ -338,11 +338,11 @@ test('a challenge link offers the friend\'s deal and plays it with the same seed
   expect(new URL(page.url()).search).toBe('')
 })
 
-test('"Not now" dismisses a challenge and asks before forfeiting a saved match', async ({ page }) => {
+test('"Not now" dismisses a challenge and asks before resigning a saved match', async ({ page }) => {
   await page.goto('/?seed=7&tier=beginner')
-  await expect(page.getByRole('heading', { name: /Pip is waiting/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /dares you to beat Pip/ })).toBeVisible()
   await page.getByRole('button', { name: 'Not now' }).click()
-  await expect(page.getByRole('heading', { name: /Pip is waiting/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /dares you to beat Pip/ })).toHaveCount(0)
   expect(new URL(page.url()).search).toBe('')
 
   // With a match in progress, the challenge waits behind the usual confirmation.
@@ -362,9 +362,9 @@ test('"Not now" dismisses a challenge and asks before forfeiting a saved match',
 test('the daily deal is the same seed for everyone, played once, shared as an emoji grid', async ({ page }) => {
   const today = dailyKey()
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
-  await expect(page.getByRole('heading', { name: 'Today’s deal is the same for everyone.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'One deal a day, the same for everyone.' })).toBeVisible()
   await page.getByRole('button', { name: 'Play today’s deal' }).click()
   await expect(page.locator('.bot-zone .rival-name')).toHaveText('Sable', { timeout: 50000 })
   await page.keyboard.press('5')
@@ -406,21 +406,21 @@ test('the daily deal is the same seed for everyone, played once, shared as an em
   expect(record[0].rounds).toHaveLength(13)
 
   // Once played, the home card shows the result and no second try.
-  await page.getByRole('button', { name: 'Change difficulty' }).click()
+  await page.getByRole('button', { name: 'Change rival' }).click()
   await expect(page.getByRole('button', { name: 'Play today’s deal' })).toHaveCount(0)
   await expect(page.locator('#daily')).toContainText('Streak: 1 day in a row')
   await expect(page.locator('#daily').getByRole('textbox', { name: 'Result to share' })).toHaveValue(shareText)
 })
 
-test('forfeiting a daily deal records it as played', async ({ page }) => {
+test('resigning a daily deal records it as played', async ({ page }) => {
   const today = dailyKey()
   await page.goto('/')
   await page.evaluate((key) => {
     localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'expert', modelVersion: 'test', seed: 5, bids: [[13, 1]], daily: key }))
   }, today)
   await page.reload()
-  await page.getByRole('button', { name: 'Forfeit', exact: true }).click()
-  await page.getByRole('alertdialog', { name: 'Forfeit this match?' }).getByRole('button', { name: 'Forfeit' }).click()
+  await page.getByRole('button', { name: 'Resign', exact: true }).click()
+  await page.getByRole('alertdialog', { name: 'Resign this match?' }).getByRole('button', { name: 'Resign' }).click()
   await expect(page.locator('#daily')).toContainText('You left today’s deal unfinished')
   await expect(page.getByRole('button', { name: 'Play today’s deal' })).toHaveCount(0)
 })

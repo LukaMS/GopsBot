@@ -65,19 +65,19 @@ export function DailyCard({ date, rivalName, played, inProgress, stats, loading,
       <div className="daily-copy">
         <p className="eyebrow">Daily Deal · {dailyLabel(date)}</p>
         <h2 id="daily-title">
-          {!played ? 'Today’s deal is the same for everyone.' : played.forfeit ? `You left today’s deal unfinished, ${played.humanScore}–${played.botScore}.` : `You ${verdict(played)} today’s deal, ${played.humanScore}–${played.botScore}.`}
+          {!played ? 'One deal a day, the same for everyone.' : played.forfeit ? `You left today’s deal unfinished, ${played.humanScore}–${played.botScore}.` : `You ${verdict(played)} today’s deal, ${played.humanScore}–${played.botScore}.`}
         </h2>
         <p>
           {played
             ? `A new deal arrives at midnight. Streak: ${streak} (best ${stats.bestStreak}). Won ${stats.wins} of ${stats.played}.`
-            : `One match against ${rivalName}, with the same prize order as every other player today. You get one try.${stats.played > 0 ? ` Streak: ${streak}.` : ''}`}
+            : `Play ${rivalName} for the same prizes, in the same order, as everyone else today. You get one try.${stats.played > 0 ? ` Streak: ${streak}.` : ''}`}
         </p>
-        {!played && (
-          <button className="primary-button" type="button" onClick={onPlay} disabled={loading}>
-            {loading ? 'Loading rival…' : inProgress ? 'Resume today’s deal' : 'Play today’s deal'} <span>→</span>
-          </button>
-        )}
       </div>
+      {!played && (
+        <button className="primary-button" type="button" onClick={onPlay} disabled={loading}>
+          {loading ? 'Loading…' : inProgress ? 'Resume today’s deal' : 'Play today’s deal'} <span aria-hidden="true">→</span>
+        </button>
+      )}
       {played && <DailyShare result={played} rivalName={rivalName} link={link} />}
     </section>
   )

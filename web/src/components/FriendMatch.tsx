@@ -5,6 +5,7 @@ import type { Settings } from '../game/storage'
 import { FriendSession } from '../net/friendSession'
 import { SeatProblem, type FriendLink, type TakeSeat } from '../net/localRoom'
 import { endedProblem } from '../net/onlineRoom'
+import { variantNote } from '../game/ruleChoices'
 import { CLAIM_AFTER_MS, otherSeat, type MatchRules, type Seat } from '../net/protocol'
 import { matchFor, type FaultCode, type GameResult, type LocalView } from '../net/session'
 import type { RoomEnd } from '../net/transport'
@@ -48,10 +49,6 @@ interface FriendMatchProps {
 }
 
 const SEAT_NAMES: Readonly<Record<Seat, string>> = { host: 'Player 1', guest: 'Player 2' }
-
-function rulesLine({ deckSize, tieRule, prizeOrder }: MatchRules): string {
-  return `${deckSize} cards · ${prizeOrder === 'open' ? 'open hand' : 'hidden order'} · ties ${tieRule}`
-}
 
 function faultText(code: FaultCode, online: boolean): string {
   if (code === 'version') return `The two of you are running different versions of the game. Reload ${online ? 'the page on both devices' : 'both tabs'} and start again.`
@@ -287,8 +284,8 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
     const closed = roomEnd ?? (session.hasRoom ? null : 'spent')
     return (
       <FriendCard
-        eyebrow={`Friend match · ${rulesLine(view.rules)}`}
-        title={result === 'draw' ? 'An even table.' : result === 'win' ? 'You take it.' : `${friend} takes it.`}
+        eyebrow={`Friend match${variantNote(view.rules)}`}
+        title={result === 'draw' ? 'An even table.' : result === 'win' ? `You beat ${friend}.` : `${friend} takes it.`}
         action={(
           <>
             {!closed && <button className="primary-button" type="button" disabled={rematch.me} onClick={() => session.rematch()}>Rematch <span aria-hidden="true">↻</span></button>}
@@ -301,11 +298,11 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
         {by === 'claim' && <p className="results-copy">{result === 'win' ? `${friend} was gone for two minutes, and you claimed the win in round ${match.round}.` : `You were gone for two minutes, and ${friend} claimed the win in round ${match.round}.`}</p>}
         <div className="final-score">
           <div><span>You</span><strong>{match.humanScore}</strong></div>
-          <span>—</span>
+          <span aria-hidden="true">–</span>
           <div><span className="seat-name">{friend}</span><strong>{match.botScore}</strong></div>
         </div>
-        {match.phase === 'complete' && match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
-        {discarded > 0 && <p className="unclaimed-note">Ties discarded {discarded} {discarded === 1 ? 'point' : 'points'}.</p>}
+        {match.phase === 'complete' && match.carriedPot > 0 && <p className="unclaimed-note">The last round was tied, so nobody won its {match.carriedPot} {match.carriedPot === 1 ? 'point' : 'points'}.</p>}
+        {discarded > 0 && <p className="unclaimed-note">{discarded} {discarded === 1 ? 'point was' : 'points were'} lost to ties.</p>}
         <p className="rematch-status" role="status">
           {closed ? `No rematch in this room. ${endedProblem(closed).message}`
             : offline ? 'You’re offline. Reconnecting automatically.'
@@ -314,7 +311,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
                 : rematch.rival ? `${friend} wants a rematch.`
                   : 'A rematch keeps the same rules.'}
         </p>
-        <p className="results-rival">{onFinished ? 'Saved under “Friends” in your record. It doesn’t count toward your rating or achievements.' : 'Matches between two tabs aren’t saved in your record.'}</p>
+        <p className="results-rival">{onFinished ? 'Saved under Friends in your record.' : 'Matches between two tabs aren’t saved in your record.'}</p>
       </FriendCard>
     )
   }

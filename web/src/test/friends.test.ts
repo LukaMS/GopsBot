@@ -35,7 +35,7 @@ describe('a friend match in the record', () => {
     for (const field of ['by', 'deckSize', 'tieRule', 'prizeOrder']) expect(field in summary).toBe(false)
   })
 
-  it('replays an open hand from its seed', () => {
+  it('replays an open order from its seed', () => {
     const summary = friendSummary('K7MW3P', 'guest', 'Ana', RESULT)
     expect('prizes' in summary).toBe(false)
     const state = replayFriendMatch(summary)

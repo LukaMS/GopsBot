@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 async function enter(page: Page, tier: string) {
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: new RegExp(tier) }).first().click()
   await page.getByRole('button', { name: `Play ${tier}` }).click()
@@ -22,11 +22,11 @@ async function playRound(page: Page, round: number) {
   }
 }
 
-for (const tier of ['Casual', 'Skilled']) {
+for (const tier of ['Juno', 'Mara']) {
   test(`${tier} plays by its policy network`, async ({ page }) => {
     await enter(page, tier)
     // The coach's hint is offered on Beginner and Casual only (plan 6.1).
-    await expect(page.getByRole('button', { name: 'Hint', exact: true })).toHaveCount(tier === 'Casual' ? 1 : 0)
+    await expect(page.getByRole('button', { name: 'Hint', exact: true })).toHaveCount(tier === 'Juno' ? 1 : 0)
     for (let round = 1; round <= 2; round += 1) {
       await playRound(page, round)
       await expect(page.locator('main.game-shell')).toHaveAttribute('data-bot-engine', 'policy')
@@ -38,7 +38,7 @@ test('Expert plays a full match by search with exploitation', async ({ page }) =
   test.setTimeout(90_000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  await enter(page, 'Expert')
+  await enter(page, 'Sable')
   const shell = page.locator('main.game-shell')
   for (let round = 1; round <= 13; round += 1) {
     await playRound(page, round)

@@ -29,8 +29,8 @@ describe('dialogs', () => {
 
   it('keeps Tab focus inside the tutorial', () => {
     render(<Tutorial onClose={() => {}} />)
-    const close = screen.getByRole('button', { name: 'Close tutorial' })
-    const next = screen.getByRole('button', { name: /next lesson/i })
+    const close = screen.getByRole('button', { name: 'Close' })
+    const next = screen.getByRole('button', { name: 'Next' })
     expect(close).toHaveFocus()
     next.focus()
     fireEvent.keyDown(document, { key: 'Tab' })
@@ -44,14 +44,14 @@ describe('dialogs', () => {
     const onCancel = vi.fn()
     const onSecondary = vi.fn()
     render(
-      <ConfirmDialog title="Start a new match?" confirmLabel="Forfeit and start" onConfirm={onConfirm} onCancel={onCancel} secondary={{ label: 'Resume instead', onClick: onSecondary }}>
+      <ConfirmDialog title="Start a new match?" confirmLabel="Resign and start" onConfirm={onConfirm} onCancel={onCancel} secondary={{ label: 'Resume instead', onClick: onSecondary }}>
         <p>Details</p>
       </ConfirmDialog>,
     )
     expect(screen.getByRole('alertdialog', { name: 'Start a new match?' })).toHaveAccessibleDescription('Details')
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
     fireEvent.click(screen.getByRole('button', { name: 'Resume instead' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Forfeit and start' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Resign and start' }))
     fireEvent.keyDown(document, { key: 'Escape' })
     expect([onSecondary, onConfirm, onCancel].map((mock) => mock.mock.calls.length)).toEqual([1, 1, 1])
   })

@@ -42,7 +42,7 @@ test('Echo studies the saved bids, plays a full match, and the habits card follo
 
   await card.click()
   await expect(card).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Play Adaptive' }).click()
+  await page.getByRole('button', { name: 'Play Echo' }).click()
   await expect(page.locator('.bot-zone .rival-name')).toHaveText(/Echo/, { timeout: 30000 })
   const shell = page.locator('main.game-shell')
   for (let round = 1; round <= 13; round += 1) {
@@ -57,9 +57,9 @@ test('Echo studies the saved bids, plays a full match, and the habits card follo
   await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 60000 })
   await expect(review).toContainText('graded against the bids Echo was making')
 
-  await page.getByRole('button', { name: 'Change difficulty' }).click()
+  await page.getByRole('button', { name: 'Change rival' }).click()
   await expect(page.locator('.adaptive-card')).toContainText(/from 3 matches/)
-  await expect(page.locator('.tier-table, .record-detail').getByText('Echo').first()).toBeVisible()
+  await expect(page.locator('.tier-table').getByText('Echo').first()).toBeVisible()
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('gops.player-data.v1')!).matches[0])
   expect(stored).toMatchObject({ difficulty: 'adaptive', modelVersion: expect.stringMatching(/-adaptive$/) })
   expect(stored.bids).toHaveLength(13)

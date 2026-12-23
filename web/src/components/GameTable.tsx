@@ -202,7 +202,7 @@ export function GameTable({
   const deck = match.deckSize
   const discard = match.tieRule === 'discard'
   const open = match.prizeOrder === 'open'
-  const ruleChips = [open && 'Open hand', discard && 'Ties discard'].filter((chip): chip is string => Boolean(chip))
+  const ruleChips = [open && 'Open order', discard && 'Ties discard'].filter((chip): chip is string => Boolean(chip))
   // Open hand: the prizes after the one on the table. While a round resolves the next prize isn't dealt yet, so it leads the queue.
   const queue = result && match.currentPrize !== null ? [match.currentPrize, ...match.remainingPrizes] : match.remainingPrizes
   const statuses = prizeStatuses(shownHistory, result ? (flipping ? result.prize : null) : match.currentPrize, match.phase === 'complete' && !flipping, deck)

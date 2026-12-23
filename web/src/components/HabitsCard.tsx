@@ -4,11 +4,11 @@ import { MIN_TENDENCY_BIDS, PROFILE_MATCHES, type Tendencies } from '../game/hab
 import { CardLabelContext } from './cardLabels'
 
 const WIDTH = 320
-const HEIGHT = 220
+const HEIGHT = 236
 const LEFT = 30
 const RIGHT = 10
 const TOP = 10
-const BOTTOM = 30
+const BOTTOM = 46
 
 const x = (prize: number) => LEFT + ((prize - 1) / 12) * (WIDTH - LEFT - RIGHT)
 const y = (card: number) => HEIGHT - BOTTOM - ((card - 1) / 12) * (HEIGHT - TOP - BOTTOM)
@@ -33,7 +33,7 @@ export function HabitsCard({ tendencies, matches, rivalName }: { readonly tenden
       <div className="habits-card" data-testid="habits">
         <p className="record-label">Your habits</p>
         <p className="record-value">Not enough bids yet</p>
-        <p className="record-note">Finish a couple of matches and your bids against each prize appear here. Matches saved before this version didn’t keep their bids.</p>
+        <p className="record-note">Finish a couple of matches and your average bid for each prize appears here.</p>
       </div>
     )
   }
@@ -62,17 +62,17 @@ export function HabitsCard({ tendencies, matches, rivalName }: { readonly tenden
               <circle className="habits-dot" cx={x(item.prize)} cy={y(item.mean!)} r={4.5} />
             </g>
           ))}
-          <text className="habits-axis" x={WIDTH - RIGHT} y={HEIGHT - 2} textAnchor="end">Prize →</text>
+          <text className="habits-axis" x={(LEFT + WIDTH - RIGHT) / 2} y={HEIGHT - 6} textAnchor="middle">Prize</text>
         </svg>
         <figcaption>
-          Across: the prize. Up: the card you bid. Dots are your average bid, bars run from your lowest bid to your highest,
-          and the <span className="habits-key" aria-hidden="true" /> dashed line is where the bid equals the prize.
+          Each dot is the card you bid on average for that prize. The bar runs from your lowest bid to your highest.
+          On the <span className="habits-key" aria-hidden="true" /> dashed line, the bid equals the prize.
         </figcaption>
       </figure>
       <ul className="habits-notes">
         <li>{offsetSentence(tendencies.meanOffset)}</li>
         {tendencies.lowOnSmall !== null && <li>On prizes of 4 or less, you play one of your three lowest cards {percent(tendencies.lowOnSmall)} of the time.</li>}
-        <li>{rivalName} studies these bids: your last {matches} {matches === 1 ? 'match' : 'matches'} (at most {PROFILE_MATCHES}), recent ones counting more.</li>
+        <li>{rivalName} studies these bids, from your last {matches === 1 ? 'match' : `${matches} matches`}{matches === PROFILE_MATCHES ? ', the most it remembers' : ''}. Recent ones count more.</li>
       </ul>
       <details className="habits-table">
         <summary>Show as a table</summary>

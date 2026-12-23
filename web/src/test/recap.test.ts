@@ -49,6 +49,6 @@ describe('recap', () => {
 
   it('describes each round in words', () => {
     const state = play([[5, 2], [1, 9], [3, 3]])
-    expect(state.history.map(roundOutcome)).toEqual(['You +3', 'Bot +12', 'Tie · 1 carried'])
+    expect(state.history.map((round) => roundOutcome(round, 'Pip'))).toEqual(['You +3', 'Pip +12', 'Tie · 1 carried'])
   })
 })

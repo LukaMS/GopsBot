@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import '@fontsource-variable/bricolage-grotesque'
 import '@fontsource-variable/manrope'
 import './styles.css'
+import './home.css'
 import './table.css'
 import { App } from './App'
 

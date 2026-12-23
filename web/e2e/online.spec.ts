@@ -176,7 +176,7 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
 
   await ben.getByRole('button', { name: 'Resign' }).click()
   await ben.getByRole('alertdialog').getByRole('button', { name: 'Resign' }).click()
-  await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
+  await expect(ana.getByRole('heading', { name: /^You beat / })).toBeVisible()
   await expect(ben.getByRole('heading', { name: 'Ana takes it.' })).toBeVisible()
   expect((await friendRecord(ana)).map(({ result, by }) => [result, by])).toEqual([['human', 'resign'], [anas.result, undefined]])
   await ben.getByRole('button', { name: 'Leave' }).click()
@@ -184,9 +184,9 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
   await expect(ana.getByText('Ben isn’t connected right now.')).toBeVisible()
   const row = ben.getByRole('region', { name: 'Friends' }).getByRole('row', { name: /^Ana/ })
   await expect(row.getByRole('cell').first()).toHaveText('2')
-  await expect(row).toContainText('incl. 1 cut short')
-  await expect(ben.getByRole('heading', { name: '2 matches at the table.' })).toBeVisible()
-  await expect(ben.locator('.record-grid dd')).toHaveText(['0', '0', '0', '—'])
+  await expect(row).toContainText('1 cut short')
+  await expect(ben.getByRole('heading', { name: '2 matches played.' })).toBeVisible()
+  await expect(ben.locator('.record-grid')).toHaveCount(0)
   await expectNoViolations(ben)
   // The name is kept for the next room, and the match left no mark on the bot record.
   await expect(ben.getByLabel('Your name')).toHaveValue('Ben')
@@ -196,19 +196,19 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
 test('a code typed in small letters joins, and the host can come back to their own room', async ({ browser, isMobile }) => {
   const ana = await visitor(browser, isMobile)
   const { code } = await createRoom(ana, 'Ana')
-  await option(ana, /^Open hand/).click()
+  await option(ana, /^Open order/).click()
   await ana.getByRole('button', { name: 'Leave' }).click()
   await ana.getByLabel('Or join with a code').fill(code)
   await ana.getByRole('button', { name: 'Join', exact: true }).click()
   await expect(ana.getByRole('heading', { name: 'One seat is free.' })).toBeVisible()
-  await expect(option(ana, /^Open hand/)).toHaveAttribute('aria-pressed', 'true')
+  await expect(option(ana, /^Open order/)).toHaveAttribute('aria-pressed', 'true')
 
   const ben = await visitor(browser, isMobile)
   await ben.getByLabel('Or join with a code').fill(`${code.slice(0, 3)} ${code.slice(3)}`.toLowerCase())
   await ben.getByLabel('Or join with a code').press('Enter')
   // Ben gave no name, so he goes by his seat.
   await expect(ana.getByRole('heading', { name: 'Player 2 is here.' })).toBeVisible()
-  await expect(ben.getByRole('region', { name: 'Rules' })).toContainText('Open hand')
+  await expect(ben.getByRole('region', { name: 'Rules' })).toContainText('Open order')
 })
 
 /** Two players in a 7-card match, both just dealt. */
@@ -305,7 +305,7 @@ test('a closed page shows the friend a banner, and the match waits for its playe
   // Ben opens the game again, without the link.
   const back = await context.newPage()
   await back.goto('/')
-  await expect(back.getByRole('heading', { name: /^Round 2 of 7 · You \d+ — \d+ Ana$/ })).toBeVisible()
+  await expect(back.getByRole('heading', { name: /^Round 2 of 7: you \d+, Ana \d+$/ })).toBeVisible()
   await expect(back.getByText(`Room ${code}`)).toBeVisible()
   await expectNoViolations(back)
   await back.getByRole('button', { name: /^Rejoin match/ }).click()
@@ -355,7 +355,7 @@ test('two minutes after the friend has gone, the win can be claimed', async ({ b
   // Two seconds of the relay's time are more than the two minutes, at a hundred times the speed.
   await ana.waitForTimeout(2_000)
   await ana.getByRole('button', { name: 'Claim the win' }).click()
-  await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
+  await expect(ana.getByRole('heading', { name: /^You beat / })).toBeVisible()
 
   const back = await context.newPage()
   await back.goto(link)

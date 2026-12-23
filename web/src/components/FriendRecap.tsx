@@ -38,14 +38,14 @@ export function FriendRecap({ mine, theirs, rules, friend, labels, analyze }: Fr
 
   return (
     <>
-      <ScoreChart match={mine} names={{ left: 'You', right: friend }} />
-      <KeyMoments match={mine} labels={labels} rival={friend} />
       <CoachReview review={review} rivalName={friend} perfect bidder={bidder}>
         <div className="review-sides" role="group" aria-label="Whose bids to review">
           <button type="button" aria-pressed={side === 'mine'} onClick={() => show('mine')}>Your bids</button>
           <button type="button" aria-label={`${friend}’s bids`} aria-pressed={side === 'theirs'} onClick={() => show('theirs')}><span className="seat-name">{friend}</span>’s bids</button>
         </div>
       </CoachReview>
+      <KeyMoments match={mine} labels={labels} rival={friend} />
+      <ScoreChart match={mine} rival={friend} />
       <RoundRecap match={mine} labels={labels} rival={friend} reviews={review.state.status === 'done' ? review.state.reviews : undefined} graded={bidder} />
     </>
   )

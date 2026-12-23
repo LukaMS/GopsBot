@@ -1,7 +1,7 @@
 {
   "name": "GOPS — Game of Pure Strategy",
   "short_name": "GOPS",
-  "description": "Thirteen cards. No luck in your hand. One self-trained rival.",
+  "description": "Play GOPS, the Game of Pure Strategy, in your browser: against rivals who taught themselves the game, or online with a friend.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -3,46 +3,33 @@ import type { PositionAnalysis } from './bot/analysis'
 import { loadManifest, modelFor, modelsFolder } from './bot/catalogue'
 import { BotClient } from './bot/client'
 import type { BotEngine, ModelEntry, RivalReplay } from './bot/types'
-import { AppMark } from './components/AppMark'
 import { CardLabelContext } from './components/cardLabels'
-import { ChallengeShare } from './components/ChallengeShare'
-import { CoachReview } from './components/CoachReview'
 import { useMatchReview } from './components/useMatchReview'
 import { useReveal } from './components/useReveal'
 import { ConfirmDialog } from './components/ConfirmDialog'
-import { DailyCard, DailyShare } from './components/DailyDeal'
 import { FriendInvite } from './components/FriendInvite'
 import { FriendMatch } from './components/FriendMatch'
-import { FriendSection } from './components/FriendSection'
-import { FriendsRecord } from './components/FriendsRecord'
 import { GameTable } from './components/GameTable'
+import { HomeScreen, type LoadTarget } from './components/HomeScreen'
 import { usePrefersReducedMotion } from './components/motion'
-import { RulePickers } from './components/RulePickers'
+import { ResultsScreen } from './components/ResultsScreen'
 import { SettingsDialog } from './components/SettingsDialog'
 import { Tutorial } from './components/Tutorial'
 import { WatchMode } from './components/WatchMode'
-import { WatchPicker } from './components/WatchPicker'
 import { coachTip } from './game/coach'
+import { dealtRules, isStandard, rulesOf, type Deal } from './game/deal'
 import { Crest } from './components/Crest'
-import { RecordDetail } from './components/RecordDetail'
-import { MatchUnlocks } from './components/AchievementList'
-import { KeyMoments, RoundRecap, ScoreChart } from './components/MatchRecap'
-import { nextTier } from './game/recap'
-import { LADDER_PERSONAS, personaFor } from './game/personas'
-import { playerBids, studiedMatches, tendencies, type PlayerBid } from './game/habits'
-import { HabitsCard } from './components/HabitsCard'
-import { achievementStatus, type AchievementStatus } from './game/achievements'
-import { estimateRating } from './game/rating'
-import { recordStats } from './game/stats'
-import { friendSummary, friendRows } from './game/friends'
-import { applyBidPair, createSeed, FULL_DECK, isDeckSize, rankLabel, STANDARD_ORDER, STANDARD_TIES, startMatch, type DeckSize, type Difficulty, type MatchState, type PrizeOrder, type Rank, type TieRule } from './game/engine'
+import { personaFor } from './game/personas'
+import { playerBids, type PlayerBid } from './game/habits'
+import { type AchievementStatus } from './game/achievements'
+import { friendSummary } from './game/friends'
+import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank } from './game/engine'
 import { encodeBotObservation, isObservationVersion, observationSize } from './game/observation'
 import {
   achievementsEarnedSince,
   clearMatchInProgress,
   clearPlayerData,
   fullGames,
-  isFullGame,
   leaveFriendRoom,
   loadFriendMatch,
   loadMatchInProgress,
@@ -65,8 +52,8 @@ import {
   type Settings,
 } from './game/storage'
 import { discardedPoints, matchOutlook } from './game/table'
-import { DAILY_TIER, dailyKey, dailyLabel, dailyResultOf, dailySeed, dailyStats, siteLink } from './game/daily'
-import { challengeUrl, parseChallenge, type Challenge } from './game/challenge'
+import { dailyKey, dailyResultOf } from './game/daily'
+import { parseChallenge, type Challenge } from './game/challenge'
 import { playerPosition, rivalRounds, suggestedBids } from './game/review'
 import type { SearchPosition } from './bot/search'
 import { parseFriendLink, takeLocalSeat, type FriendLink, type TakeSeat } from './net/localRoom'
@@ -77,41 +64,13 @@ import type { Open } from './net/relayTransport'
 
 type Screen = 'home' | 'game' | 'results' | 'watch' | 'invite' | 'friend'
 type LoadState = 'idle' | 'loading' | 'ready' | 'error'
-/**
- * Which deal to play: a challenge or a rematch. Without a seed, the match is dealt at random. A deal
- * with a seed is a full standard game unless it names a quick game's `deckSize`, a `tieRule` or a
- * `prizeOrder`; one without a seed takes the home screen's choices unless it names them.
- */
-type Deal = {
-  readonly seed?: number
-  readonly tier?: Difficulty
-  /** The date key, when this is the day's daily deal. */
-  readonly daily?: string
-  readonly deckSize?: DeckSize
-  readonly tieRule?: TieRule
-  readonly prizeOrder?: PrizeOrder
-}
-
-const ROUND_WORDS: Readonly<Record<DeckSize, string>> = { 13: 'thirteen', 9: 'nine', 7: 'seven' }
-
-/** A match's rules, with the standard ones filled in. */
-function rulesOf(state: MatchState): MatchRules {
-  return { deckSize: deckOf(state), tieRule: state.tieRule ?? STANDARD_TIES, prizeOrder: state.prizeOrder ?? STANDARD_ORDER }
-}
-
-function deckOf(state: MatchState): DeckSize {
-  return isDeckSize(state.deckSize) ? state.deckSize : FULL_DECK
-}
-
-/** Where a deal's tier files and manifest are served from. */
-function modelsBase(deckSize: DeckSize, tieRule: TieRule = STANDARD_TIES, prizeOrder: PrizeOrder = STANDARD_ORDER): string {
+/** Where the tier files and manifest for these rules are served from. */
+function modelsBase({ deckSize, tieRule, prizeOrder }: MatchRules): string {
   return `${import.meta.env.BASE_URL}${modelsFolder(deckSize, tieRule, prizeOrder)}`
 }
 
-/** The variants' note for headings: empty for the standard game. */
-function tieNote(tieRule: TieRule | undefined, prizeOrder?: PrizeOrder): string {
-  return `${prizeOrder === 'open' ? ' · open hand' : ''}${tieRule === 'discard' ? ' · ties discard' : ''}`
-}
+/** The rules as the bot's worker names them. */
+const engineRules = ({ deckSize, tieRule, prizeOrder }: MatchRules) => ({ deckSize, ties: tieRule, prizeOrder })
 
 /** Tiers where the player may ask the coach for a hint during play (plan 6.1). */
 const HINT_TIERS: ReadonlySet<Difficulty> = new Set(['beginner', 'casual'])
@@ -125,7 +84,7 @@ interface Hint {
 }
 
 /** Which confirmation is open on the home screen; `friend` also opens over an invitation. */
-type Confirm = 'forfeit' | 'replace' | 'reset' | 'friend' | null
+type Confirm = 'resign' | 'replace' | 'reset' | 'friend' | null
 
 /**
  * Inference takes a few milliseconds, which makes the bot feel mechanical. It "thinks" for a
@@ -144,10 +103,6 @@ const delay = (milliseconds: number) => new Promise<void>((resolve) => setTimeou
 function thinkingPause(difficulty: Difficulty): number {
   const [low, high] = THINKING_MS[difficulty]
   return low + Math.random() * (high - low)
-}
-
-function difficultyLabel(difficulty: Difficulty): string {
-  return personaFor(difficulty).tier
 }
 
 function roomLink(room: string, name: string | undefined, rules: MatchRules): FriendLink {
@@ -175,12 +130,10 @@ export function App() {
   const [challenge, setChallenge] = useState<Challenge | null>(() => parseChallenge(window.location.search))
   const [difficulty, setDifficulty] = useState<Difficulty>(challenge?.tier ?? initialData.preferredDifficulty)
   const rival = personaFor(difficulty)
-  /** The game length picked on the home screen. A challenge or a rematch can deal another length without changing it. */
-  const [deckSize, setDeckSize] = useState<DeckSize>(initialData.preferredDifficulty === 'adaptive' ? FULL_DECK : initialData.preferredDeckSize)
-  /** The tie rule picked on the home screen (plan 6.7); a challenge or a rematch keeps its own. */
-  const [tieRule, setTieRule] = useState<TieRule>(initialData.preferredDifficulty === 'adaptive' ? STANDARD_TIES : initialData.preferredTieRule)
-  /** Whether the prize order is face up (plan 6.7, open hand); a challenge or a rematch keeps its own. */
-  const [prizeOrder, setPrizeOrder] = useState<PrizeOrder>(initialData.preferredDifficulty === 'adaptive' ? STANDARD_ORDER : initialData.preferredPrizeOrder)
+  /** The rules picked on the home screen; a challenge or a rematch keeps its own. Echo plays the standard ones only. */
+  const [rules, setRules] = useState<MatchRules>(initialData.preferredDifficulty === 'adaptive'
+    ? STANDARD_RULES
+    : { deckSize: initialData.preferredDeckSize, tieRule: initialData.preferredTieRule, prizeOrder: initialData.preferredPrizeOrder })
   const [playerData, setPlayerData] = useState<PlayerData>(initialData)
   const [showTutorial, setShowTutorial] = useState(false)
   /** Watch mode (plan 6.6): who sits where. `run` changes for each new deal, which restarts the watched match. */
@@ -212,7 +165,7 @@ export function App() {
   /** Counts matches started this visit, so a hint never carries into the next match on the same deal. */
   const [matchNumber, setMatchNumber] = useState(0)
   /** Which home-screen action the current load (and any load error) belongs to. */
-  const [loadTarget, setLoadTarget] = useState<'new' | 'resume'>('new')
+  const [loadTarget, setLoadTarget] = useState<LoadTarget>('new')
   /** One client for the whole visit; it keeps its worker and loaded models between matches. */
   const botRef = useRef<BotClient>(new BotClient())
   /** Bumped whenever a match starts or is abandoned, so stale reveal timers do nothing. */
@@ -234,12 +187,12 @@ export function App() {
    * prize order, loaded next to whichever tier is playing. With `rivalMix` (the rival's chance of each of
    * its cards) the bids are also valued against what the rival actually played.
    */
-  async function coachAnalysis(position: SearchPosition, { deckSize: deck, tieRule: rule, prizeOrder: order }: MatchRules, rivalMix?: readonly number[]): Promise<PositionAnalysis> {
-    const base = modelsBase(deck, rule, order)
+  async function coachAnalysis(position: SearchPosition, played: MatchRules, rivalMix?: readonly number[]): Promise<PositionAnalysis> {
+    const base = modelsBase(played)
     const manifest = await loadManifest(`${base}manifest.json`)
     const entry = manifest.models.find((item) => item.difficulty === 'expert')
     if (!entry || (entry.engine !== 'search' && entry.engine !== 'exploit')) throw new Error('The coach is not available with these models.')
-    return botRef.current.analyze(`${base}${entry.file}`, entry.sha256, position, { deckSize: deck, ties: rule, prizeOrder: order }, rivalMix)
+    return botRef.current.analyze(`${base}${entry.file}`, entry.sha256, position, engineRules(played), rivalMix)
   }
 
   /**
@@ -250,13 +203,12 @@ export function App() {
    */
   async function rivalReplay(played: MatchState): Promise<RivalReplay> {
     if (!modelEntry || !isObservationVersion(modelEntry.observationVersion)) throw new Error('The rival\'s model is not loaded.')
-    const rules = { deckSize: deckOf(played), ties: played.tieRule ?? STANDARD_TIES, prizeOrder: played.prizeOrder ?? STANDARD_ORDER }
     const adaptive = modelEntry.engine === 'adaptive'
     return botRef.current.mixes(
-      `${modelsBase(rules.deckSize, rules.ties, rules.prizeOrder)}${modelEntry.file}`,
+      `${modelsBase(rulesOf(played))}${modelEntry.file}`,
       modelEntry.sha256,
       rivalRounds(played, modelEntry.observationVersion),
-      { rules, ...(adaptive ? { variant: 'adaptive' as const, lesson: lessonRef.current } : {}) },
+      { rules: engineRules(rulesOf(played)), ...(adaptive ? { variant: 'adaptive' as const, lesson: lessonRef.current } : {}) },
     )
   }
 
@@ -286,17 +238,17 @@ export function App() {
   useEffect(() => {
     if (screen !== 'home') return
     let cancelled = false
-    const base = modelsBase(deckSize, tieRule, prizeOrder)
+    const base = modelsBase(rules)
     void loadManifest(`${base}manifest.json`)
       .then((manifest) => {
         const model = modelFor(manifest, difficulty)
-        if (!cancelled && model) return botRef.current.preload(`${base}${model.entry.file}`, model.entry.sha256, model.variant, { deckSize, ties: tieRule, prizeOrder })
+        if (!cancelled && model) return botRef.current.preload(`${base}${model.entry.file}`, model.entry.sha256, model.variant, engineRules(rules))
       })
       .catch(() => undefined)
     return () => {
       cancelled = true
     }
-  }, [screen, difficulty, deckSize, tieRule, prizeOrder])
+  }, [screen, difficulty, rules])
 
   useEffect(() => {
     if (screen !== 'home' || !scrollTargetRef.current) return
@@ -316,96 +268,37 @@ export function App() {
     cancel()
   }
 
-  const firstRun = !playerData.coachSeen && playerData.matches.length === 0 && !resumable
-
-  // The record, rating, achievements and Echo's lessons are calibrated on the full game; quick games get a line of their own.
-  const full = useMemo(() => fullGames(playerData.matches), [playerData])
-  const totals = useMemo(() => recordStats(full), [full])
-  const quickTotals = useMemo(() => recordStats(playerData.matches.filter((item) => !isFullGame(item))), [playerData])
-  /** Every match in the record, against bots and friends. */
-  const played = playerData.matches.length + playerData.friendMatches.length
-  /** What the games outside the main record are: quick games, ties-discard games, open-hand games, or a mix. */
-  const variantLabel = useMemo(() => {
-    const others = playerData.matches.filter((item) => !isFullGame(item))
-    const kinds = [
-      others.some((item) => (item.deckSize ?? FULL_DECK) !== FULL_DECK) && 'quick',
-      others.some((item) => item.tieRule === 'discard') && 'ties-discard',
-      others.some((item) => item.prizeOrder === 'open') && 'open-hand',
-    ].filter((kind): kind is string => Boolean(kind))
-    const listed = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}` : kinds[0] ?? 'quick'
-    return `${listed.charAt(0).toUpperCase()}${listed.slice(1)} games`
-  }, [playerData])
-  const rating = useMemo(() => estimateRating(full), [full])
-  const friends = useMemo(() => friendRows(playerData.friendMatches), [playerData])
-  const today = dailyKey()
-  const dailyToday = playerData.daily.find((item) => item.date === today)
-  const dailyRecord = dailyStats(playerData.daily, today)
-  const achievements = useMemo(() => achievementStatus({ ...playerData, matches: full, today }), [playerData, full, today])
-  const habits = useMemo(() => {
-    const bids = playerBids(full)
-    return { bids, matches: studiedMatches(full), summary: tendencies(bids) }
-  }, [full])
-  const echo = personaFor('adaptive')
+  /** Another choice takes the message about the last one away. */
+  function dropLoadError() {
+    setLoadState((state) => (state === 'error' ? 'idle' : state))
+  }
 
   function selectDifficulty(next: Difficulty) {
     setDifficulty(next)
     setPlayerData(savePreference(next))
-    setError(null)
+    dropLoadError()
   }
 
-  /** Echo plays full games only, so a quick length moves an Echo selection to the Expert. */
-  function selectDeckSize(next: DeckSize) {
-    setDeckSize(next)
-    setPlayerData(saveDeckPreference(next))
-    if (next !== FULL_DECK && difficulty === 'adaptive') selectDifficulty('expert')
-    setError(null)
-  }
-
-  /** Echo plays the standard rule only, so "ties discard" moves an Echo selection to the Expert. */
-  function selectTieRule(next: TieRule) {
-    setTieRule(next)
-    setPlayerData(saveTieRulePreference(next))
-    if (next !== STANDARD_TIES && difficulty === 'adaptive') selectDifficulty('expert')
-    setError(null)
-  }
-
-  /** Echo plays a hidden order only, so open hand moves an Echo selection to the Expert. */
-  function selectPrizeOrder(next: PrizeOrder) {
-    setPrizeOrder(next)
-    setPlayerData(savePrizeOrderPreference(next))
-    if (next !== STANDARD_ORDER && difficulty === 'adaptive') selectDifficulty('expert')
-    setError(null)
-  }
-
+  /** Echo plays the standard full game only, so any other rule moves an Echo selection to the Expert. */
   function selectRules(picked: Partial<MatchRules>) {
-    if (picked.deckSize) selectDeckSize(picked.deckSize)
-    if (picked.tieRule) selectTieRule(picked.tieRule)
-    if (picked.prizeOrder) selectPrizeOrder(picked.prizeOrder)
+    const next = { ...rules, ...picked }
+    setRules(next)
+    if (picked.deckSize) setPlayerData(saveDeckPreference(picked.deckSize))
+    if (picked.tieRule) setPlayerData(saveTieRulePreference(picked.tieRule))
+    if (picked.prizeOrder) setPlayerData(savePrizeOrderPreference(picked.prizeOrder))
+    if (!isStandard(next) && difficulty === 'adaptive') selectDifficulty('expert')
+    dropLoadError()
   }
 
   /**
-   * Load the bot and enter the table, either with a fresh deal or a saved match.
-   * `forfeiting` is a saved match the player chose to give up; it is only recorded once the new
+   * Load the rival and enter the table, either with a fresh deal or a saved match.
+   * `resigning` is a saved match the player chose to give up; it is only recorded once the new
    * match has loaded, so a failed load leaves the saved match (and the record) untouched.
    */
-  async function startGame(resume?: SavedMatch, forfeiting?: SavedMatch, guided = false, replay?: Deal) {
-    const tier = guided ? 'beginner' : resume?.difficulty ?? replay?.tier ?? difficulty
-    const deck: DeckSize = resume
-      ? deckOf(resume.state)
-      : guided || replay?.daily
-        ? FULL_DECK
-        : replay?.deckSize ?? (replay?.seed !== undefined ? FULL_DECK : deckSize)
-    const rule: TieRule = resume
-      ? resume.state.tieRule ?? STANDARD_TIES
-      : guided || replay?.daily
-        ? STANDARD_TIES
-        : replay?.tieRule ?? (replay?.seed !== undefined ? STANDARD_TIES : tieRule)
-    const order: PrizeOrder = resume
-      ? resume.state.prizeOrder ?? STANDARD_ORDER
-      : guided || replay?.daily
-        ? STANDARD_ORDER
-        : replay?.prizeOrder ?? (replay?.seed !== undefined ? STANDARD_ORDER : prizeOrder)
-    const base = modelsBase(deck, rule, order)
+  async function startGame({ resume, resigning, guided = false, deal }: { readonly resume?: SavedMatch; readonly resigning?: SavedMatch; readonly guided?: boolean; readonly deal?: Deal }) {
+    const tier = guided ? 'beginner' : resume?.difficulty ?? deal?.tier ?? difficulty
+    const dealt = resume ? rulesOf(resume.state) : guided ? STANDARD_RULES : dealtRules(deal, rules)
+    const base = modelsBase(dealt)
     setError(null)
     setLoadTarget(resume ? 'resume' : 'new')
     setLoadState('loading')
@@ -414,13 +307,13 @@ export function App() {
     try {
       const manifest = await loadManifest(`${base}manifest.json`)
       const model = modelFor(manifest, tier)
-      if (!model) throw new Error(`No ${difficultyLabel(tier)} policy is listed in the ${deck === FULL_DECK ? '' : `${deck}-card `}${order === 'open' ? 'open-hand ' : ''}${rule === 'discard' ? 'ties-discard ' : ''}model catalogue.`)
+      if (!model) throw new Error(`No ${tier} model is listed in ${base}manifest.json.`)
       const { entry, variant } = model
       if (!isObservationVersion(entry.observationVersion) || entry.observationSize !== observationSize(entry.observationVersion)) {
         throw new Error('The selected policy uses an unsupported observation version.')
       }
-      await bot.initialize(`${base}${entry.file}`, entry.sha256, variant, { deckSize: deck, ties: rule, prizeOrder: order })
-      if (forfeiting) forfeitSavedMatch(forfeiting)
+      await bot.initialize(`${base}${entry.file}`, entry.sha256, variant, engineRules(dealt))
+      if (resigning) resignSavedMatch(resigning)
       // Echo starts every match from every full game saved so far, including a match just forfeited.
       lessonRef.current = variant === 'adaptive' ? playerBids(fullGames(loadPlayerData().matches)) : []
       if (variant === 'adaptive') await bot.learn(lessonRef.current)
@@ -431,22 +324,22 @@ export function App() {
       setCoaching(guided)
       setTipDismissed(0)
       setHint(null)
-      setDailyMatch(resume?.daily ?? replay?.daily ?? null)
+      setDailyMatch(resume?.daily ?? deal?.daily ?? null)
       setMatchNumber((count) => count + 1)
       if (guided) setPlayerData(markCoachSeen())
       // "Try next tier" makes that tier the default. A challenge (which has a seed) only sets this session's rival.
-      if (replay?.tier && replay.seed === undefined) setPlayerData(savePreference(tier))
-      setMatch(resume?.state ?? startMatch(replay?.seed ?? createSeed(), deck, rule, order))
+      if (deal?.tier && deal.seed === undefined) setPlayerData(savePreference(tier))
+      setMatch(resume?.state ?? startMatch(deal?.seed ?? createSeed(), dealt.deckSize, dealt.tieRule, dealt.prizeOrder))
       setResumable(null)
       setLastInferenceMs(null)
       setLastEngine(null)
       setLoadState('ready')
       setScreen('game')
-      if (replay?.seed !== undefined && !replay.daily) dismissChallenge()
+      if (deal?.seed !== undefined && !deal.daily) dismissChallenge()
       sound('deal')
     } catch (caught) {
       setLoadState('error')
-      setError(caught instanceof Error ? caught.message : 'The bot could not be loaded.')
+      console.error('A match could not start:', caught)
     }
   }
 
@@ -481,7 +374,8 @@ export function App() {
     } catch (caught) {
       if (matchTokenRef.current !== token) return
       setThinking(false)
-      setError(caught instanceof Error ? caught.message : 'The bot could not choose a bid.')
+      console.error('The rival could not bid:', caught)
+      setError(`${rival.name} couldn’t bid.`)
     }
   }
 
@@ -514,7 +408,8 @@ export function App() {
       if (matchTokenRef.current !== token) return
       setMatch(state)
       setThinking(false)
-      setError(caught instanceof Error ? caught.message : 'The bot could not choose a bid.')
+      console.error('The rival could not bid:', caught)
+      setError(`${rival.name} couldn’t bid.`)
     }
   }
 
@@ -524,7 +419,7 @@ export function App() {
       setPendingDeal(deal)
       setConfirm('replace')
     } else {
-      void startGame(undefined, undefined, false, deal)
+      void startGame({ deal })
     }
   }
 
@@ -547,7 +442,7 @@ export function App() {
     setMatchUnlocks({ match: finished, unlocks: achievementsEarnedSince(before, data) })
   }
 
-  function forfeitSavedMatch(saved: SavedMatch | null = resumable) {
+  function resignSavedMatch(saved: SavedMatch | null = resumable) {
     if (saved) {
       setPlayerData(recordForfeit(saved.state, saved.difficulty, saved.modelVersion))
       // An abandoned daily deal counts as played once a round has been bid, so it can't be retried for a better grid.
@@ -580,7 +475,7 @@ export function App() {
     if (name !== (settings.playerName ?? '')) updateSettings({ playerName: name || undefined })
     window.history.replaceState(null, '', roomUrl(window.location.href, room))
     window.scrollTo(0, 0)
-    setFriendTable({ link: roomLink(room, name, { deckSize, tieRule, prizeOrder }), takeSeat: takeOnlineSeat(room, open) })
+    setFriendTable({ link: roomLink(room, name, rules), takeSeat: takeOnlineSeat(room, open) })
     setScreen('friend')
   }
 
@@ -711,282 +606,89 @@ export function App() {
   }
 
   if (screen === 'results' && match) {
-    const won = match.winner === 'human'
-    const draw = match.winner === 'draw'
-    const deck = deckOf(match)
-    const quick = deck !== FULL_DECK
-    const rule = match.tieRule ?? STANDARD_TIES
-    const discard = rule === 'discard'
-    const order = match.prizeOrder ?? STANDARD_ORDER
-    const open = order === 'open'
-    const lost = discardedPoints(match.history)
-    const next = won ? nextTier(difficulty) : null
-    // Echo plays full standard games only, so a quick, ties-discard or open-hand ladder ends at the Expert.
-    const upNext = (quick || discard || open) && next === 'adaptive' ? null : next
-    const variant = { deckSize: deck, ...(discard ? { tieRule: rule } : {}), ...(open ? { prizeOrder: order } : {}) }
-    const loading = loadState === 'loading'
-    const dailyDone = dailyMatch ? playerData.daily.find((item) => item.date === dailyMatch) : undefined
     return withLabels(
-      <main className="results-page">
-        <div className="results-card">
-          <Crest difficulty={difficulty} size={64} className="results-crest" />
-          <p className="eyebrow">{dailyMatch ? `Daily Deal · ${dailyLabel(dailyMatch)}` : quick ? `${deck}-card game complete` : 'Match complete'}{tieNote(rule, order)} · {difficultyLabel(difficulty)}</p>
-          <h1>{draw ? 'An even table.' : won ? 'Well played.' : `${rival.name} takes it.`}</h1>
-          <p className="results-rival">{rival.name} · {rival.style}</p>
-          <p className="results-copy">{draw ? 'Every awarded point balanced out.' : won ? `You read the table better across ${ROUND_WORDS[deck]} rounds.` : 'Look back at the moments below, adjust your timing, and deal again.'}</p>
-          <div className="final-score">
-            <div><span>You</span><strong>{match.humanScore}</strong></div>
-            <span>—</span>
-            <div><span>Bot</span><strong>{match.botScore}</strong></div>
-          </div>
-          {match.carriedPot > 0 && <p className="unclaimed-note">{match.carriedPot} points remained unclaimed after the final tie.</p>}
-          {lost > 0 && <p className="unclaimed-note">Ties discarded {lost} {lost === 1 ? 'point' : 'points'}.</p>}
-          {matchUnlocks?.match === match && matchUnlocks.unlocks.length > 0 && <MatchUnlocks unlocks={matchUnlocks.unlocks} />}
-          {dailyDone && <DailyShare result={dailyDone} rivalName={rival.name} link={siteLink(window.location.href)} />}
-          <div className="results-actions">
-            {upNext && (
-              <button className="primary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { tier: upNext, ...variant })} disabled={loading}>
-                {loading ? 'Loading rival…' : `Try ${upNext === 'adaptive' ? personaFor(upNext).name : personaFor(upNext).tier}`} <span>↑</span>
-              </button>
-            )}
-            <button className={upNext ? 'secondary-button' : 'primary-button'} type="button" onClick={() => void startGame(undefined, undefined, false, variant)} disabled={loading}>{loading ? 'Loading rival…' : 'Play again'} <span>↻</span></button>
-            <button className="secondary-button" type="button" onClick={() => void startGame(undefined, undefined, false, { seed: match.seed, ...variant })} disabled={loading}>Rematch same deal</button>
-            <button className="secondary-button" type="button" onClick={() => returnHome(true)}>Change difficulty</button>
-          </div>
-          <ChallengeShare url={challengeUrl(window.location.href, { seed: match.seed, tier: difficulty, ...(quick ? { deckSize: deck } : {}), ...(discard ? { tieRule: rule } : {}), ...(open ? { prizeOrder: order } : {}) })} rivalName={rival.name} />
-          {error && <div className="model-error" role="alert"><strong>Couldn’t load the rematch.</strong><span>{error}</span></div>}
-          <ScoreChart match={match} />
-          <KeyMoments match={match} labels={settings.cardLabels} />
-          <CoachReview review={review} rivalName={rival.name} />
-          <RoundRecap match={match} labels={settings.cardLabels} reviews={review.state.status === 'done' ? review.state.reviews : undefined} />
-        </div>
-      </main>
+      <ResultsScreen
+        match={match}
+        difficulty={difficulty}
+        daily={dailyMatch}
+        dailyResult={dailyMatch ? playerData.daily.find((item) => item.date === dailyMatch) : undefined}
+        unlocks={matchUnlocks?.match === match ? matchUnlocks.unlocks : []}
+        review={review}
+        labels={settings.cardLabels}
+        loading={loadState === 'loading'}
+        failed={loadState === 'error'}
+        onPlay={(deal) => void startGame({ deal })}
+        onHome={() => returnHome(true)}
+      />,
     )
   }
 
   return withLabels(
-    <main className="home-page">
-      <nav className="home-nav">
-        <a className="brand" href="#top" aria-label="GOPS home"><AppMark /><span>GOPS</span></a>
-        <div>
-          <button type="button" onClick={() => setShowTutorial(true)}>How to play</button>
-          <button type="button" onClick={() => setShowSettings(true)}>Settings</button>
-          {relayUrl() && <a href="#friend">Play a friend</a>}
-          <a href="#statistics">Your record</a>
-        </div>
-      </nav>
-
-      {challenge && (
-        <section className="resume-banner challenge-banner" aria-labelledby="challenge-banner-title">
-          <div className="resume-copy">
-            <p className="eyebrow">Challenge · {personaFor(challenge.tier).tier}{challenge.deckSize ? ` · ${challenge.deckSize} cards` : ''}{tieNote(challenge.tieRule, challenge.prizeOrder)}</p>
-            <h2 id="challenge-banner-title">{personaFor(challenge.tier).name} is waiting with a friend’s deal</h2>
-            <span>Deal {challenge.seed}. Same cards, same rival.</span>
-          </div>
-          <div className="resume-actions">
-            <button className="secondary-button" type="button" onClick={dismissChallenge}>Not now</button>
-            <button className="primary-button" type="button" onClick={() => requestNewGame({ seed: challenge.seed, tier: challenge.tier, ...(challenge.deckSize ? { deckSize: challenge.deckSize } : {}), ...(challenge.tieRule ? { tieRule: challenge.tieRule } : {}), ...(challenge.prizeOrder ? { prizeOrder: challenge.prizeOrder } : {}) })} disabled={loadState === 'loading'}>
-              {loadState === 'loading' && loadTarget === 'new' ? 'Loading rival…' : 'Play this deal'} <span>→</span>
-            </button>
-          </div>
-        </section>
-      )}
-
-      {resumable && (
-        <section className="resume-banner" aria-labelledby="resume-title">
-          <div className="resume-copy">
-            <p className="eyebrow">{resumable.state.deckSize === FULL_DECK ? 'Match' : `${resumable.state.deckSize}-card game`} in progress{tieNote(resumable.state.tieRule, resumable.state.prizeOrder)} · {difficultyLabel(resumable.difficulty)}</p>
-            <h2 id="resume-title">Round {resumable.state.round} of {resumable.state.deckSize} · You {resumable.state.humanScore} — {resumable.state.botScore} Bot</h2>
-            <span>Saved automatically on this device.</span>
-          </div>
-          <div className="resume-actions">
-            <button className="secondary-button" type="button" onClick={() => setConfirm('forfeit')} disabled={loadState === 'loading'}>Forfeit</button>
-            <button className="primary-button" type="button" onClick={() => void startGame(resumable)} disabled={loadState === 'loading'}>
-              {loadState === 'loading' && loadTarget === 'resume' ? 'Loading rival…' : 'Resume match'} <span>→</span>
-            </button>
-          </div>
-          {error && loadTarget === 'resume' && <div className="model-error" role="alert"><strong>Couldn’t resume.</strong><span>{error}</span></div>}
-        </section>
-      )}
-
-      {relayUrl() && friendSaved && (friendSaved.status === 'playing' || (friendSaved.status === 'lobby' && !friendSaved.left)) && (
-        <section className="resume-banner" aria-labelledby="rejoin-title">
-          <div className="resume-copy">
-            <p className="eyebrow">Friend {friendSaved.status === 'playing' ? 'match in progress' : 'room open'} · Room {friendSaved.room}</p>
-            <h2 id="rejoin-title">
-              {friendSaved.status === 'playing' && friendSaved.table
-                ? `Round ${friendSaved.table.round} of ${friendSaved.table.deckSize} · You ${friendSaved.table.mine} — ${friendSaved.table.theirs} ${friendSaved.friend || 'Your friend'}`
-                : friendSaved.friend ? `${friendSaved.friend} is in your room` : 'Your room is waiting for a friend'}
-            </h2>
-            <span>Your seat is saved on this device.</span>
-          </div>
-          <div className="resume-actions">
-            <button className="primary-button" type="button" onClick={() => rejoin(friendSaved)}>{friendSaved.status === 'playing' ? 'Rejoin match' : 'Back to the room'} <span>→</span></button>
-          </div>
-        </section>
-      )}
-
-      <section className="hero" id="top">
-        <div className="hero-copy">
-          <p className="eyebrow"><span /> Game of Pure Strategy</p>
-          <h1>Thirteen cards.<br /><em>Nothing</em> left to chance.</h1>
-          <p className="hero-lede">Read the prize. Read the opponent. Outbid a rival that learned the game by playing itself.</p>
-          {firstRun && (
-            <button className="primary-button hero-guided" type="button" onClick={() => void startGame(undefined, undefined, true)} disabled={loadState === 'loading'}>
-              {loadState === 'loading' && loadTarget === 'new' ? 'Loading Pip…' : 'Play a guided first match'} <span>→</span>
-            </button>
-          )}
-          <a className={`${firstRun ? 'secondary-button' : 'primary-button'} hero-rival`} href="#rival">Choose your rival <span>↓</span></a>
-          <button className="text-button" type="button" onClick={() => setShowTutorial(true)}>Learn the game <span>↗</span></button>
-        </div>
-        <div className="hero-table" aria-hidden="true">
-          <div className="orbit orbit-one" />
-          <div className="orbit orbit-two" />
-          <div className="hero-card hero-card-left"><span>A</span><b>♠</b></div>
-          <div className="hero-card hero-card-main"><span>9</span><b>♦</b><small>PRIZE</small></div>
-          <div className="hero-card hero-card-right"><span>K</span><b>♠</b></div>
-          <span className="hero-caption">Every bid changes<br />what comes next.</span>
-        </div>
-      </section>
-
-      <DailyCard
-        date={today}
-        rivalName={personaFor(DAILY_TIER).name}
-        played={dailyToday ?? null}
-        inProgress={resumable?.daily === today}
-        stats={dailyRecord}
-        loading={loadState === 'loading'}
-        onPlay={() => (resumable?.daily === today ? void startGame(resumable) : requestNewGame({ seed: dailySeed(today), tier: DAILY_TIER, daily: today }))}
-        link={siteLink(window.location.href)}
-      />
-
-      <section className="difficulty-section" id="rival" aria-labelledby="difficulty-title">
-        <div className="section-heading">
-          <div><p className="eyebrow">Choose your rival</p><h2 id="difficulty-title">How sharp should the table be?</h2></div>
-          <p>Each level plays its own style, and each one beats the level below it in head-to-head testing.</p>
-        </div>
-        <div className="difficulty-grid">
-          {LADDER_PERSONAS.map((item) => (
-            <button
-              className={`difficulty-card ${difficulty === item.id ? 'selected' : ''}`}
-              type="button"
-              key={item.id}
-              onClick={() => selectDifficulty(item.id)}
-              aria-pressed={difficulty === item.id}
-            >
-              <span className="difficulty-number">{item.number}</span>
-              <span className={`difficulty-signal ${item.id}`}><Crest difficulty={item.id} size={44} /><span className="signal-bars" aria-hidden="true"><i /><i /><i /><i /></span></span>
-              <strong>{item.tier}</strong>
-              <span className="difficulty-name">{item.name}</span>
-              <span className="difficulty-detail">{item.detail}</span>
-              <span className="difficulty-accent">{item.style}</span>
-              <span className="selection-check">✓</span>
-            </button>
-          ))}
-          <button
-            className={`difficulty-card adaptive-card ${difficulty === echo.id ? 'selected' : ''}`}
-            type="button"
-            onClick={() => selectDifficulty(echo.id)}
-            aria-pressed={difficulty === echo.id}
-            disabled={deckSize !== FULL_DECK || tieRule !== STANDARD_TIES || prizeOrder !== STANDARD_ORDER}
-          >
-            <Crest difficulty={echo.id} size={44} />
-            <span className="adaptive-copy">
-              <span className="difficulty-number">{echo.number} · Off the ladder</span>
-              <strong>{echo.tier} <span className="difficulty-name">{echo.name}</span></strong>
-              <span className="difficulty-detail">{echo.detail}</span>
-              <span className="difficulty-accent">{echo.style}</span>
-            </span>
-            <span className="adaptive-status">
-              {deckSize !== FULL_DECK || tieRule !== STANDARD_TIES || prizeOrder !== STANDARD_ORDER ? 'Plays the standard full game only' : habits.bids.length === 0 ? 'Hasn’t seen you play yet' : `Has studied ${habits.bids.length} of your bids from ${habits.matches} ${habits.matches === 1 ? 'match' : 'matches'}`}
-            </span>
-            <span className="selection-check">✓</span>
-          </button>
-        </div>
-        <RulePickers rules={{ deckSize, tieRule, prizeOrder }} onChange={selectRules} />
-        <div className="start-row">
-          <div><span className="privacy-dot" /> Runs privately in your browser</div>
-          <button className="start-button" type="button" onClick={() => requestNewGame()} disabled={loadState === 'loading'}>
-            <span>{loadState === 'loading' && loadTarget === 'new' ? 'Loading the table' : `Play ${difficultyLabel(difficulty)}${deckSize === FULL_DECK ? '' : ` · ${deckSize} cards`}${tieNote(tieRule, prizeOrder)}`}</span><b>{loadState === 'loading' && loadTarget === 'new' ? '···' : '→'}</b>
-          </button>
-        </div>
-        {error && loadTarget === 'new' && <div className="model-error" role="alert"><strong>The bot couldn’t take its seat.</strong><span>{error}</span><button type="button" onClick={() => requestNewGame()}>Retry</button></div>}
-      </section>
-
-      {/* Without a relay there is nobody to play against, so nothing is offered; a room's link still says why. */}
-      {relayUrl() && <FriendSection playerName={settings.playerName ?? ''} onOpen={openRoom} />}
-
-      <WatchPicker left={watchSeats.left} right={watchSeats.right} onChange={(left, right) => setWatchSeats({ left, right })} onWatch={() => { setWatchRun((count) => count + 1); setScreen('watch') }} />
-
-      <section className="record-section" id="statistics">
-        <div>
-          <p className="eyebrow">Your record · This device</p>
-          <h2>{played === 0 ? 'The ledger is clean.' : `${played} ${played === 1 ? 'match' : 'matches'} at the table.`}</h2>
-          <p>{played === 0 ? 'Your results stay in this browser and appear here after your first game.' : 'No account, no cloud profile, and no tracking. These results belong to this browser.'}</p>
-          {quickTotals.games > 0 && (
-            <p className="quick-record">
-              <strong>{variantLabel}:</strong> {quickTotals.wins} {quickTotals.wins === 1 ? 'win' : 'wins'}, {quickTotals.losses} {quickTotals.losses === 1 ? 'loss' : 'losses'}, {quickTotals.draws} {quickTotals.draws === 1 ? 'draw' : 'draws'}.
-              {' '}The record, rating and achievements count the standard full game only: 13 cards, ties carried, prizes hidden.
-            </p>
-          )}
-          {friends.length > 0 && (
-            <p className="quick-record"><strong>Friends:</strong> {playerData.friendMatches.length} {playerData.friendMatches.length === 1 ? 'match' : 'matches'}, listed by name below and not counted in the record.</p>
-          )}
-        </div>
-        <dl className="record-grid">
-          <div><dt>Wins</dt><dd>{totals.wins}</dd></div>
-          <div><dt>Losses</dt><dd>{totals.losses}{totals.forfeits > 0 && <small>incl. {totals.forfeits} {totals.forfeits === 1 ? 'forfeit' : 'forfeits'}</small>}</dd></div>
-          <div><dt>Draws</dt><dd>{totals.draws}</dd></div>
-          <div><dt>Win rate</dt><dd>{totals.winRate === null ? '—' : `${Math.round(totals.winRate * 100)}%`}</dd></div>
-        </dl>
-        {totals.games > 0 && <RecordDetail stats={totals} rating={rating} achievements={achievements} />}
-        {totals.games > 0 && <HabitsCard tendencies={habits.summary} matches={habits.matches} rivalName={echo.name} />}
-        {friends.length > 0 && <FriendsRecord friends={friends} />}
-        {(played > 0 || resumable) && <button className="reset-button" type="button" onClick={() => setConfirm('reset')} disabled={loadState === 'loading'}>Reset local data</button>}
-      </section>
-
-      <footer>
-        <span>Built for quiet rivalries.</span>
-        <span>13 cards · 91 points · 0 hidden advantages</span>
-      </footer>
+    <HomeScreen
+      data={playerData}
+      today={dailyKey()}
+      difficulty={difficulty}
+      rules={rules}
+      onDifficulty={selectDifficulty}
+      onRules={selectRules}
+      loading={loadState === 'loading' ? loadTarget : null}
+      failed={loadState === 'error' ? loadTarget : null}
+      resumable={resumable}
+      challenge={challenge}
+      friendSaved={friendSaved}
+      online={Boolean(relayUrl())}
+      watchSeats={watchSeats}
+      onWatchSeats={(left, right) => setWatchSeats({ left, right })}
+      onWatch={() => { setWatchRun((count) => count + 1); setScreen('watch') }}
+      onPlay={requestNewGame}
+      onGuided={() => void startGame({ guided: true })}
+      onResume={() => { if (resumable) void startGame({ resume: resumable }) }}
+      onResign={() => setConfirm('resign')}
+      onDismissChallenge={dismissChallenge}
+      onRejoin={rejoin}
+      onOpenRoom={openRoom}
+      onTutorial={() => setShowTutorial(true)}
+      onSettings={() => setShowSettings(true)}
+      onReset={() => setConfirm('reset')}
+    >
       {showTutorial && <Tutorial onClose={closeTutorial} />}
       {showSettings && <SettingsDialog settings={settings} onChange={updateSettings} onClose={() => setShowSettings(false)} />}
       {confirm === 'replace' && resumable && (
         <ConfirmDialog
           title="Start a new match?"
-          confirmLabel="Forfeit and start"
-          secondary={{ label: 'Resume instead', onClick: () => { setConfirm(null); void startGame(resumable) } }}
-          onConfirm={() => { setConfirm(null); void startGame(undefined, resumable, false, pendingDeal) }}
+          confirmLabel="Resign and start"
+          secondary={{ label: 'Resume instead', onClick: () => { setConfirm(null); void startGame({ resume: resumable }) } }}
+          onConfirm={() => { setConfirm(null); void startGame({ resigning: resumable, deal: pendingDeal }) }}
           onCancel={() => setConfirm(null)}
           tone="danger"
         >
-          <p>You have a {difficultyLabel(resumable.difficulty)} match in progress (round {resumable.state.round}, {resumable.state.humanScore}–{resumable.state.botScore}). Starting a new one forfeits it{resumable.state.history.length > 0 ? ', and it counts as a loss' : ''}.</p>
+          <p>Your match against {personaFor(resumable.difficulty).name} is in round {resumable.state.round}, at {resumable.state.humanScore}–{resumable.state.botScore}. Starting a new one resigns it{resumable.state.history.length > 0 ? ', and it counts as a loss' : ''}.</p>
         </ConfirmDialog>
       )}
-      {confirm === 'forfeit' && resumable && (
+      {confirm === 'resign' && resumable && (
         <ConfirmDialog
-          title="Forfeit this match?"
-          confirmLabel="Forfeit"
-          onConfirm={() => { setConfirm(null); forfeitSavedMatch() }}
+          title="Resign this match?"
+          confirmLabel="Resign"
+          onConfirm={() => { setConfirm(null); resignSavedMatch() }}
           onCancel={() => setConfirm(null)}
-          cancelLabel="Keep playing later"
+          cancelLabel="Keep the match"
           tone="danger"
         >
-          <p>{resumable.state.history.length > 0 ? 'The match is recorded as a loss in your local record.' : 'No rounds have been played, so nothing is recorded.'}</p>
+          <p>{resumable.state.history.length > 0 ? 'It counts as a loss in your record.' : 'No round has been played, so nothing is recorded.'}</p>
         </ConfirmDialog>
       )}
       {rejoinDialog}
       {confirm === 'reset' && (
         <ConfirmDialog
-          title="Reset local data?"
-          confirmLabel="Reset everything"
+          title="Erase all data?"
+          confirmLabel="Erase everything"
           onConfirm={() => { setConfirm(null); resetStats() }}
           onCancel={() => setConfirm(null)}
           tone="danger"
         >
-          <p>This clears your match history, preferences and any match in progress on this device. It can’t be undone.</p>
+          <p>This erases your record, your settings and any match in progress from this browser. It can’t be undone.</p>
         </ConfirmDialog>
       )}
-    </main>
+    </HomeScreen>,
   )
 }

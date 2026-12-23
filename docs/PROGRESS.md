@@ -7,7 +7,7 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
 - **Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, 3.1–3.10 (all of Phase 3), 4.1, 4.2, 4.3, 4.4, 4.5, 5.1–5.5, 6.4, 6.8, 6.1, 6.3, 6.2, 6.9, 6.6, 6.5, 6.10, 6.11, 6.7 (variants: quick games, ties discard, open hand), 6.12 (discard ladders calibrated), 6.13 (variant models load on demand), 6.14 (the coach grades against the rival faced), 6.15 (the coach marks flat rounds and says how readable the player was), 7.1 (the friend-match protocol and session), P7.2 (the table against a friend, between two tabs of one browser), P7.3 (online rooms: the relay and its client; not deployed yet), P7.4 (the lobby, invite links and rematches), P7.5 (a friend match survives reloads and drop-outs), P7.6 (friend matches have a full results page, a coach's review and a record of their own), P7.7 (a friend match draws its prizes round by round, so neither browser knows the order), P7.9 (a room holds 2,000 messages), P7.10 (the relay vouches for a claimed win), P7.8 (the relay is online, and the user played a match between two devices).
 - **Second review on 2026-12-12** (see its log entry and §2b of the plan): the open tasks were reordered so strong bots reach the browser first, 1.7 was rewritten and moved after 2.3, and 2.0, 2.6, 5.4 and 5.5 were added. Five storage and loading bugs were fixed.
 - **The browser now ships the 2.3 tiers** (persona Beginner, PPO-mix Casual and Skilled, exploiting-search Expert); each beats the one below about 0.75 head to head.
-- **Next:** Phase 8, the release (added 2026-12-22): P8.1 the table on every screen and fair online play, P8.2 home, results and wording, P8.3 the review of the bids, P8.4 release hardening. The findings behind them are at the top of Phase 8 in the plan.
+- **Next:** Phase 8, the release (added 2026-12-22). P8.1 (the table on every screen, fair online play) and P8.2 (home, results and wording) are done; P8.3 the review of the bids and P8.4 release hardening are open. The findings behind them are at the top of Phase 8 in the plan.
 - In §3 of the plan the open tasks are listed in execution order, in the format of `CONTROL_CENTER.md` since 2026-12-21; §5 has the order at a glance and the memory the heavy commands need.
 - **Pushed:** everything up to 7.1 (`8f3d615`) is live. From 2026-12-21 finished work ships by itself (`scripts/ship.mjs`), so `origin/main` is the current state. `main` is the GitHub default branch; the old `master` (the init commit only) was deleted on 2026-12-16.
 - **Repo:** `origin` = https://github.com/LukaMS/GopsBot. Every push to `main` runs CI and deploys to GitHub Pages at https://lukams.github.io/GopsBot/.
@@ -28,6 +28,15 @@ The task list and order live in [`IMPROVEMENT_PLAN.md`](IMPROVEMENT_PLAN.md). Th
   - A PPO rollout of 1,024 games now runs at about **14k games/s** (it was 1.2k). Torch policy sampling is now the bottleneck, not the env.
 
 ## Log
+
+### P8.2 Home, results and record: layout and wording (2026-12-22)
+
+- **Files:** `App.tsx` keeps the state; `HomeScreen`, `RecordSection` and `ResultsScreen` draw it. The home page's styles are in `web/src/home.css`. `game/deal.ts` says which rules a deal is played with, which was worked out in four places before. The three rules picked on the home screen are one value (`rules`).
+- **Phones:** the links to Rivals, Friends, Daily, Watch and Record are in the first screen and stay at the top while the page scrolls. The home page is about half as long as it was (rivals in rows, achievements in two columns, no round table). A phone held sideways has its own layout.
+- **Results:** score, one sentence, what to do next, then the review. Links to share and the round table come last.
+- **Words:** a rival is called by name, with the level beside it ("Pip, Beginner"; "Play Pip"). "Forfeit" is now "Resign" everywhere, "Open hand" is "Open order" (the code and the bots' files still say `open` and `open-hand`), and an error says what to do; the technical reason goes to the console.
+- **The record's numbers are hidden until there is a full game,** so a player of quick games sees only the line about those.
+- **Tests:** `e2e/layout.spec.ts` now also covers the home page (first visit and full record), the rules, the settings, the results with a review, and watch mode, at all eleven sizes.
 
 ### P8.1 The table on every screen, and fair online play (2026-12-22)
 

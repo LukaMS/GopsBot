@@ -8,6 +8,7 @@ import { carriedPrizes, matchOutlook, pointsInPlay, prizeStatuses } from '../gam
 import { commentRound, introduceRound, seatNames, swapSides, type Seat } from '../game/watch'
 import { CardLabelContext, useRankLabel } from './cardLabels'
 import { Crest } from './Crest'
+import { LoadError } from './LoadError'
 import { ScoreChart } from './MatchRecap'
 import { PlayingCard } from './PlayingCard'
 import { PrizeStrip } from './TableInfo'
@@ -81,7 +82,7 @@ export function WatchMode({ left, right, onNewDeal, onExit }: WatchModeProps) {
         setStatus('ready')
       } catch (caught) {
         if (aliveRef.current !== token) return
-        setError(caught instanceof Error ? caught.message : 'The players could not be loaded.')
+        console.error('The match could not start:', caught)
         setStatus('error')
       }
     }
@@ -116,7 +117,8 @@ export function WatchMode({ left, right, onNewDeal, onExit }: WatchModeProps) {
     } catch (caught) {
       if (aliveRef.current !== token) return
       setPlaying(false)
-      setError(caught instanceof Error ? caught.message : 'A player could not choose a bid.')
+      console.error('A player could not bid:', caught)
+      setError('That round couldn’t be played. Start a new match to go on.')
     } finally {
       steppingRef.current = false
       if (aliveRef.current === token) setStepping(false)
@@ -150,7 +152,7 @@ export function WatchMode({ left, right, onNewDeal, onExit }: WatchModeProps) {
         <button className="brand-button" type="button" onClick={onExit} aria-label="Return to home"><span className="app-mark" aria-hidden="true"><span>G</span></span><span className="brand-name">GOPS</span></button>
         <div className="round-marker"><span className="round-count"><strong>{match.history.length}</strong> of 13 played</span></div>
         <div className="game-actions">
-          <span className="watch-tag">Bots only</span>
+          <span className="watch-tag">Watching</span>
         </div>
       </header>
 
@@ -175,7 +177,7 @@ export function WatchMode({ left, right, onNewDeal, onExit }: WatchModeProps) {
       <section className="watch-stage" aria-label="Current round">
         {status === 'loading' && <p className="watch-loading" role="status">Seating the players…</p>}
         {status === 'error' && (
-          <div className="model-error" role="alert"><strong>The players couldn’t take their seats.</strong><span>{error}</span><button type="button" onClick={onNewDeal}>Retry</button></div>
+          <LoadError name="This match" onRetry={onNewDeal} />
         )}
         {status === 'ready' && (
           <>
@@ -234,7 +236,7 @@ export function WatchMode({ left, right, onNewDeal, onExit }: WatchModeProps) {
         <section className="watch-summary" aria-labelledby="watch-summary-title">
           <p className="eyebrow">Match complete</p>
           <h2 id="watch-summary-title">{winnerName ? `${winnerName} wins ${Math.max(match.humanScore, match.botScore)}–${Math.min(match.humanScore, match.botScore)}.` : `An even table, ${match.humanScore}–${match.botScore}.`}</h2>
-          <ScoreChart match={match} names={names} />
+          <ScoreChart match={match} you={names.left} rival={names.right} />
           <div className="watch-controls">
             <button className="primary-button" type="button" onClick={onNewDeal}>Watch another deal</button>
             <button className="secondary-button" type="button" onClick={onExit}>Back to home</button>

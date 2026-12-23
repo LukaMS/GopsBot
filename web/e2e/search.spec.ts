@@ -26,10 +26,10 @@ test('a search bot plays a full match in the browser', async ({ page }) => {
   )
 
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /Expert/ }).first().click()
-  await page.getByRole('button', { name: 'Play Expert' }).click()
+  await page.getByRole('button', { name: 'Play Sable' }).click()
   await expect(page.locator('.bot-zone .rival-name')).toBeVisible({ timeout: 30000 })
 
   const table = page.locator('section.table')

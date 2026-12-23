@@ -32,14 +32,14 @@ export function WatchPicker({ left, right, onChange, onWatch }: WatchPickerProps
     <section className="watch-section" id="watch" aria-labelledby="watch-title">
       <div className="watch-section-copy">
         <p className="eyebrow">Watch mode</p>
-        <h2 id="watch-title">Learn by watching the table play.</h2>
-        <p>Two bots play a full match while a commentator explains each round: who won, what it cost, and what it means for the rounds ahead. Pause or step through at your own pace.</p>
+        <h2 id="watch-title">Watch two rivals play.</h2>
+        <p>A commentator explains each round as it happens: who won the prize, what it cost, and what it means for the rest. Pause, or step through at your own pace.</p>
       </div>
       <div className="watch-seats">
         <SeatChoice title="Left player" value={left} onPick={(tier) => onChange(tier, right)} />
         <SeatChoice title="Right player" value={right} onPick={(tier) => onChange(left, tier)} />
       </div>
-      <button className="primary-button watch-start" type="button" onClick={onWatch}>Watch this match <span>→</span></button>
+      <button className="primary-button watch-start" type="button" onClick={onWatch}>Watch this match <span aria-hidden="true">→</span></button>
     </section>
   )
 }

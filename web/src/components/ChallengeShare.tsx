@@ -6,9 +6,9 @@ export function ChallengeShare({ url, rivalName }: { readonly url: string; reado
     <section className="challenge-share" aria-labelledby="challenge-title">
       <div>
         <p className="eyebrow" id="challenge-title">Challenge a friend</p>
-        <p>Anyone with this link plays the same deal against {rivalName}.</p>
+        <p>Whoever opens this link plays the same deal against {rivalName}.</p>
       </div>
-      <CopyLink url={url} label="Challenge link" />
+      <CopyLink url={url} label="Challenge link" shareText={`Can you beat ${rivalName} on this deal?`} />
     </section>
   )
 }

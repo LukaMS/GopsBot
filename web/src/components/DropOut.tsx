@@ -37,7 +37,7 @@ export function SelfOffline({ friend, resigning, onExit }: SelfOfflineProps) {
     <aside className="coach drop-out" aria-label="Connection">
       <p role="alert">
         <strong>You’re offline.</strong>{' '}
-        {resigning ? `You resigned, and ${friend} will hear of it when the connection is back.` : 'Reconnecting automatically. Your match is saved, and the bots play offline.'}
+        {resigning ? `You resigned, and ${friend} will hear of it when the connection is back.` : 'Reconnecting automatically. Your match is saved, and you can play the other rivals offline.'}
       </p>
       <div><button type="button" onClick={onExit}>Back to home</button></div>
     </aside>

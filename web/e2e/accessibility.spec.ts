@@ -39,7 +39,7 @@ test('meets WCAG AA on the home page, in dialogs and at the table', async ({ pag
   await page.getByRole('button', { name: 'How to play' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await expectNoViolations(page)
-  await page.getByRole('button', { name: 'Close tutorial' }).click()
+  await page.getByRole('button', { name: 'Close' }).click()
 
   await page.getByRole('button', { name: 'Settings' }).first().click()
   await expectNoViolations(page)
@@ -154,7 +154,7 @@ test('meets WCAG AA with Echo selected and the habits card showing', async ({ pa
 
 test('meets WCAG AA with a quick game chosen and at a 7-card table (plan 6.7)', async ({ page }) => {
   await page.goto('/')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /^Sprint 7 cards/ }).click()
   await expectNoViolations(page)

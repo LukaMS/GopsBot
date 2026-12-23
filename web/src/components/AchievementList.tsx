@@ -19,13 +19,13 @@ export function AchievementList({ achievements }: { achievements: readonly Achie
               <p className="achievement-title">{item.title}</p>
               <p className="achievement-note">{item.description}</p>
             </div>
-            <span className="achievement-status">
+            {/* Without a date, the mark says it to those who see it. */}
+            <span className={item.earned && item.earnedAt ? 'achievement-status' : 'sr-only'}>
               {item.earned ? (item.earnedAt ? earnedDate(item.earnedAt) : 'Earned') : 'Locked'}
             </span>
           </li>
         ))}
       </ul>
-      <p className="record-note">Clean sheet, final pot and big pot count matches played in this version or later.</p>
     </div>
   )
 }

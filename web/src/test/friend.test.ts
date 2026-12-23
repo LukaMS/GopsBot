@@ -699,7 +699,7 @@ describe('the prizes of a hidden order', () => {
     expect(host.view.phase).toBe('finished')
   })
 
-  it('leave an open hand on the joint seed, face up from the start', async () => {
+  it('leave an open order on the joint seed, face up from the start', async () => {
     const { host, guest } = await startPair({ ...SPRINT, prizeOrder: 'open' })
     const deal = startMatch(host.shared.seed as number, 7, 'carry', 'open')
     expect(host.view.match).toEqual(deal)

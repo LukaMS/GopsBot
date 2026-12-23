@@ -57,7 +57,7 @@ export function nextTier(difficulty: Difficulty): Difficulty | null {
 }
 
 /** The plain-language outcome of one round, from the player's side. */
-export function roundOutcome(round: RoundResult): string {
+export function roundOutcome(round: RoundResult, rival: string): string {
   if (round.winner === 'tie') return round.carriedAfter > 0 ? `Tie · ${round.carriedAfter} carried` : `Tie · ${round.potValue} discarded`
-  return `${round.winner === 'human' ? 'You' : 'Bot'} +${round.awarded}`
+  return `${round.winner === 'human' ? 'You' : rival} +${round.awarded}`
 }

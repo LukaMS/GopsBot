@@ -8,14 +8,16 @@ const WIDTH = 300
 const HEIGHT = 120
 const PAD = 6
 
-/** Cumulative score of both sides over the match's rounds. You are a solid line, the bot a dashed one. */
-export function ScoreChart({ match, names = { left: 'You', right: 'Bot' } }: { readonly match: MatchState; readonly names?: { readonly left: string; readonly right: string } }) {
+/** Cumulative score of both sides over the match's rounds. The player is a solid line, the rival a dashed one. */
+export function ScoreChart({ match, rival, you = 'You' }: { readonly match: MatchState; readonly rival: string; readonly you?: string }) {
+  // One round is a single step, which says less than the score does.
+  if (match.history.length < 2) return null
   const { human, bot } = scoreSeries(match.history)
   const top = Math.max(1, ...human, ...bot)
   const x = (index: number) => PAD + (index / (human.length - 1)) * (WIDTH - PAD * 2)
   const y = (value: number) => HEIGHT - PAD - (value / top) * (HEIGHT - PAD * 2)
   const path = (series: readonly number[]) => series.map((value, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(1)} ${y(value).toFixed(1)}`).join(' ')
-  const label = `Score after each round. ${names.left} finished on ${match.humanScore}, ${names.right} on ${match.botScore}.`
+  const label = `Score after each round. ${you} finished on ${match.humanScore}, ${rival} on ${match.botScore}.`
   return (
     <figure className="score-chart">
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={label} preserveAspectRatio="none">
@@ -24,16 +26,16 @@ export function ScoreChart({ match, names = { left: 'You', right: 'Bot' } }: { r
         <path className="chart-line human" d={path(human)} />
       </svg>
       <figcaption>
-        <span className="chart-key human"><i aria-hidden="true" />{names.left} {match.humanScore}</span>
-        <span className="chart-key bot"><i aria-hidden="true" />{names.right} {match.botScore}</span>
-        <span className="chart-axis">Round 1 → {match.history.length} · up to {top} points</span>
+        <span className="chart-key human"><i aria-hidden="true" />{you} {match.humanScore}</span>
+        <span className="chart-key bot"><i aria-hidden="true" /><span className="seat-name">{rival}</span> {match.botScore}</span>
+        <span className="chart-axis">Points after each of {match.history.length} rounds</span>
       </figcaption>
     </figure>
   )
 }
 
 /** The moments worth remembering: the biggest pot, the longest carry, and a card spent too freely. */
-export function KeyMoments({ match, labels, rival = 'The bot' }: { readonly match: MatchState; readonly labels: CardLabelStyle; readonly rival?: string }) {
+export function KeyMoments({ match, labels, rival }: { readonly match: MatchState; readonly labels: CardLabelStyle; readonly rival: string }) {
   const moments = keyMoments(match.history)
   const name = (rank: Rank) => rankLabel(rank, labels)
   const items: { title: string; text: string }[] = []
@@ -52,7 +54,7 @@ export function KeyMoments({ match, labels, rival = 'The bot' }: { readonly matc
   }
   if (moments.mostWasteful) {
     const round = moments.mostWasteful
-    items.push({ title: 'Most generous bid', text: `In round ${round.round} you spent ${name(round.humanBid)} to beat ${aCard(name(round.botBid))} for ${round.awarded} points. A smaller card would have won it too.` })
+    items.push({ title: 'Overpaid', text: `In round ${round.round} you spent ${name(round.humanBid)} to beat ${aCard(name(round.botBid))} for ${round.awarded} points. A lower card would have won it too.` })
   }
   if (items.length === 0) return null
   return (
@@ -69,15 +71,15 @@ interface RoundRecapProps {
   readonly match: MatchState
   readonly labels: CardLabelStyle
   readonly reviews?: readonly RoundReview[]
-  readonly rival?: string
+  readonly rival: string
   /** The friend whose bids `reviews` grades; without one they are the player's. */
   readonly graded?: string
 }
 
 /** Every round on one line: the prize, both bids, and who got the pot, plus the coach's grade once the review has run. */
 export function RoundRecap({ match, labels, reviews, rival, graded }: RoundRecapProps) {
-  // A friend's name is cut where it doesn't fit, so it can't push the table off a phone.
-  const other = rival === undefined ? 'Bot' : <span className="seat-name">{rival}</span>
+  // A name is cut where it doesn't fit, so it can't push the table off a phone.
+  const other = <span className="seat-name">{rival}</span>
   return (
     <details className="round-recap">
       <summary>Round by round</summary>
@@ -91,7 +93,7 @@ export function RoundRecap({ match, labels, reviews, rival, graded }: RoundRecap
               <td>{rankLabel(round.prize, labels)}{round.potValue > round.prize ? ` +${round.potValue - round.prize}` : ''}</td>
               <td className={round.winner === 'human' ? 'took' : undefined}>{rankLabel(round.humanBid, labels)}</td>
               <td className={round.winner === 'bot' ? 'took' : undefined}>{rankLabel(round.botBid, labels)}</td>
-              <td className="outcome">{round.winner === 'bot' ? <>{other} +{round.awarded}</> : roundOutcome(round)}</td>
+              <td className="outcome">{round.winner === 'bot' ? <>{other} +{round.awarded}</> : roundOutcome(round, rival)}</td>
               {reviews && <GradeCell review={reviews.find((review) => review.round === round.round)} />}
             </tr>
           ))}

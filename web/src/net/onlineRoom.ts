@@ -66,7 +66,7 @@ export function endedProblem(reason: RoomEnd | 'unreachable'): SeatProblem {
     case 'broken':
       return new SeatProblem('The match stopped.', 'The relay couldn’t read what this browser sent. Reload the page on both devices and start again.')
     case 'unreachable':
-      return new SeatProblem('No connection.', 'The room can’t be reached right now. Check your internet connection. This page keeps trying by itself, and the bots play offline.', true)
+      return new SeatProblem('No connection.', 'The room can’t be reached right now. Check your internet connection. This page keeps trying by itself, and you can play the other rivals offline.', true)
   }
 }
 

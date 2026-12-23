@@ -122,8 +122,8 @@ test('two tabs play a 7-card match to the same result', async ({ context, isMobi
   const [hers, his] = [await score(ana), await score(ben)]
   expect(hers.split('-').reverse().join('-')).toBe(his)
   const [mine, theirs] = hers.split('-').map(Number)
-  await expect(ana.getByRole('heading', { level: 1 })).toHaveText(mine === theirs ? 'An even table.' : mine > theirs ? 'You take it.' : 'Ben takes it.')
-  await expect(ben.getByRole('heading', { level: 1 })).toHaveText(mine === theirs ? 'An even table.' : mine > theirs ? 'Ana takes it.' : 'You take it.')
+  await expect(ana.getByRole('heading', { level: 1 })).toHaveText(mine === theirs ? 'An even table.' : mine > theirs ? /^You beat / : 'Ben takes it.')
+  await expect(ben.getByRole('heading', { level: 1 })).toHaveText(mine === theirs ? 'An even table.' : mine > theirs ? 'Ana takes it.' : /^You beat /)
   await expectNoViolations(ana)
 
   // No model was loaded, and the bot match and record are untouched, before and after going home.
@@ -168,7 +168,7 @@ test('a decided match is finished by one player while the other keeps choosing',
       await expect(ben.locator('.final-score')).toBeVisible()
     }
   }
-  await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
+  await expect(ana.getByRole('heading', { name: /^You beat / })).toBeVisible()
   expect((await score(ana)).split('-').reverse().join('-')).toBe(await score(ben))
   expect(errors).toEqual([])
 })
@@ -188,7 +188,7 @@ test('resigning asks first, a third tab finds no seat, and leaving frees one', a
   await ben.getByRole('button', { name: 'Resign' }).click()
   await question.getByRole('button', { name: 'Resign' }).click()
   await expect(ben.getByText('You resigned in round 1.')).toBeVisible()
-  await expect(ana.getByRole('heading', { name: 'You take it.' })).toBeVisible()
+  await expect(ana.getByRole('heading', { name: /^You beat / })).toBeVisible()
   await expect(ana.getByText('Ben resigned in round 1.')).toBeVisible()
 
   for (const page of [ana, ben]) await page.getByRole('button', { name: 'Leave' }).click()

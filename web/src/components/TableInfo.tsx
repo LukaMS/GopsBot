@@ -8,17 +8,17 @@ interface BotHandProps {
   readonly justPlayed?: Rank | null
   /** Cards in the deal: 13, or a quick game's 9 or 7. */
   readonly deckSize?: number
-  /** Whose cards they are: "Bot", or a friend's name. */
-  readonly owner?: string
+  /** Whose cards they are. */
+  readonly owner: string
 }
 
-/** The bot's bids in fixed rank order: played cards are public, so they fade to outlines. */
-export function BotHand({ remaining, justPlayed = null, deckSize = FULL_DECK, owner = 'Bot' }: BotHandProps) {
+/** The rival's cards in fixed rank order: played cards are public, so they fade to outlines. */
+export function BotHand({ remaining, justPlayed = null, deckSize = FULL_DECK, owner }: BotHandProps) {
   const rankLabel = useRankLabel()
   const held = new Set(remaining)
   const summary = remaining.length ? remaining.map(rankLabel).join(', ') : 'none'
   return (
-    <div className="bot-hand" role="img" aria-label={`${owner}'s remaining cards: ${summary}`}>
+    <div className="bot-hand" role="img" aria-label={`${owner}’s remaining cards: ${summary}`}>
       {deckRanks(deckSize).map((rank) => (
         <span
           key={rank}
@@ -32,12 +32,10 @@ export function BotHand({ remaining, justPlayed = null, deckSize = FULL_DECK, ow
   )
 }
 
-const PRIZE_STATUS_LABEL: Record<PrizeStatus, string> = {
+const PRIZE_STATUS_LABEL: Record<Exclude<PrizeStatus, 'human' | 'bot'>, string> = {
   upcoming: 'still to come',
   current: 'on the table',
   carried: 'in the carried pot',
-  human: 'won by you',
-  bot: 'won by the bot',
   unclaimed: 'left unclaimed',
   discarded: 'discarded after a tie',
 }
@@ -48,8 +46,7 @@ interface SideNames {
   readonly bot: string
 }
 
-function prizeStatusLabel(status: PrizeStatus, names?: SideNames): string {
-  if (!names) return PRIZE_STATUS_LABEL[status]
+function prizeStatusLabel(status: PrizeStatus, names: SideNames): string {
   if (status === 'human') return `won by ${names.human ?? 'you'}`
   if (status === 'bot') return `won by ${names.bot}`
   return PRIZE_STATUS_LABEL[status]
@@ -57,13 +54,12 @@ function prizeStatusLabel(status: PrizeStatus, names?: SideNames): string {
 
 interface PrizeStripProps {
   readonly statuses: ReadonlyMap<Rank, PrizeStatus>
-  /** The game says You and Bot, a friend match names the friend, and watch mode names both players. */
-  readonly names?: SideNames
+  readonly names: SideNames
   /** The deal's tie rule: the legend names the dashed slots "Carried" or "Discarded". */
   readonly ties?: TieRule
 }
 
-/** Every prize of the deal in rank order: filled if you took one, outlined if the bot did, dashed while carried. */
+/** Every prize of the deal in rank order: filled if you took one, outlined if the rival did, dashed while carried. */
 export function PrizeStrip({ statuses, names, ties = 'carry' }: PrizeStripProps) {
   const rankLabel = useRankLabel()
   // The statuses hold exactly the deal's prizes, in rank order (see `prizeStatuses`).
@@ -84,8 +80,8 @@ export function PrizeStrip({ statuses, names, ties = 'carry' }: PrizeStripProps)
         })}
       </ol>
       <p className="prize-legend">
-        <span className="legend human">{names?.human ?? 'You'}</span>
-        <span className="legend bot">{names?.bot ?? 'Bot'}</span>
+        <span className="legend human">{names.human ?? 'You'}</span>
+        <span className="legend bot">{names.bot}</span>
         {ties === 'discard' ? <span className="legend discarded">Discarded</span> : <span className="legend carried">Carried</span>}
         <span className="legend-upcoming">{upcoming.length ? `${upcoming.length} to come · ${upcomingPoints} pts` : 'No prizes left to deal'}</span>
       </p>

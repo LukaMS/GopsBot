@@ -196,7 +196,7 @@ describe('coming back to a room', () => {
   it('offers the match on the home screen, and forgets it once the room is gone', async () => {
     saveFriendMatch(saved)
     render(<App />)
-    expect(screen.getByRole('heading', { name: 'Round 3 of 7 · You 5 — 2 Ben' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Round 3 of 7: you 5, Ben 2' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /^Rejoin match/ }))
     await act(async () => {})
     await act(async () => sockets[0].onclose?.({ code: 4002 }))

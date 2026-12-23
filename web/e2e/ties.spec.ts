@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 async function openHome(page: Page, path = '/') {
   await page.goto(path)
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
 }
 
@@ -32,21 +32,21 @@ test('a 7-card Expert match under ties discard plays to the end, and stays out o
   // Echo plays the standard rule only.
   await expect(page.locator('.adaptive-card')).toBeDisabled()
   await page.getByRole('button', { name: /Expert/ }).first().click()
-  await page.getByRole('button', { name: 'Play Expert · 7 cards · ties discard' }).click()
+  await page.getByRole('button', { name: 'Play Sable · 7 cards · ties discard' }).click()
   const shell = page.locator('main.game-shell')
   await expect(shell).toHaveAttribute('data-tie-rule', 'discard', { timeout: 30000 })
   await expect(shell).toHaveAttribute('data-deck-size', '7')
   await expect(page.locator('.rule-chip')).toHaveText('Ties discard')
   await playMatch(page, 7)
   await expect(shell).toHaveAttribute('data-bot-engine', 'exploit')
-  await expect(page.getByText(/7-card game complete · ties discard/)).toBeVisible({ timeout: 10000 })
+  await expect(page.getByText(/Match complete · Expert · 7 cards · ties discard/)).toBeVisible({ timeout: 10000 })
   const link = await page.getByRole('textbox', { name: 'Challenge link' }).inputValue()
   expect(link).toContain('cards=7')
   expect(link).toContain('ties=discard')
 
-  await page.getByRole('button', { name: 'Change difficulty' }).click()
+  await page.getByRole('button', { name: 'Change rival' }).click()
   await expect(page.locator('.quick-record')).toContainText('Quick and ties-discard games:')
-  await expect(page.locator('.record-grid')).toContainText('Wins0')
+  await expect(page.locator('.record-grid')).toHaveCount(0)
   // The rule is remembered.
   await page.reload()
   await expect(page.getByRole('button', { name: /^Ties discard/ })).toHaveAttribute('aria-pressed', 'true')
@@ -64,7 +64,7 @@ test('a resumed discard match shows its lost tie: no carry, a struck prize and f
     }))
   })
   await page.reload()
-  await expect(page.getByText(/7-card game in progress · ties discard/)).toBeVisible()
+  await expect(page.getByText(/Match in progress · .* · 7 cards · ties discard/)).toBeVisible()
   await page.getByRole('button', { name: 'Resume match' }).click()
   const shell = page.locator('main.game-shell')
   await expect(shell).toHaveAttribute('data-tie-rule', 'discard', { timeout: 30000 })

@@ -92,7 +92,7 @@ describe('ties discard: rules (plan 6.7)', () => {
     }
     expect(carriedPrizes(state.history.slice(0, 2))).toEqual([])
     const tie = state.history.find((round) => round.winner === 'tie')!
-    expect(roundOutcome(tie)).toBe(`Tie · ${tie.potValue} discarded`)
+    expect(roundOutcome(tie, 'Pip')).toBe(`Tie · ${tie.potValue} discarded`)
     expect(keyMoments(state.history).longestCarry).toBeNull()
     // The standard rule still carries and stacks.
     const carried = applyBidPair(startMatch(42), 5, 5)

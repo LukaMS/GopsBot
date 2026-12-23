@@ -15,9 +15,9 @@ test('the app reopens offline once it has been visited', async ({ page, context 
   await context.setOffline(true)
   // A challenge link is still the same app.
   await page.goto('/?seed=123&tier=casual')
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
-  await expect(page.getByRole('link', { name: 'Choose your rival' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Rivals' })).toBeVisible()
 
   // The bot models are part of the offline copy too.
   const status = await page.evaluate(async () => (await fetch('models/manifest.json')).status)
@@ -44,7 +44,7 @@ test('a first visit precaches only the standard models; a variant folder is cach
   expect(before.filter((url) => /\/models\/[^/]+\//.test(url))).toEqual([])
 
   // Choosing the 9-card game loads its manifest; the worker then keeps the whole folder.
-  const closeTutorial = page.getByRole('button', { name: 'Close tutorial' })
+  const closeTutorial = page.getByRole('button', { name: 'Close' })
   if (await closeTutorial.isVisible()) await closeTutorial.click()
   await page.getByRole('button', { name: /^Quick 9 cards/ }).click()
   await page.getByRole('button', { name: /Expert/ }).first().click()

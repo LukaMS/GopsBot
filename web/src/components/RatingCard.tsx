@@ -17,7 +17,7 @@ export function RatingCard({ rating, matches }: { rating: Rating | null; matches
       <div className="rating-card">
         <p className="record-label">Your rating</p>
         <p className="record-value">Not enough matches yet</p>
-        <p className="record-note">Play {needed} more {needed === 1 ? 'match' : 'matches'} against any rival and your level appears here.</p>
+        <p className="record-note">Play {needed} more {needed === 1 ? 'match' : 'matches'} and your level appears here.</p>
       </div>
     )
   }
@@ -27,7 +27,7 @@ export function RatingCard({ rating, matches }: { rating: Rating | null; matches
       <p className="record-label">Your rating</p>
       <p className="record-value rating-headline">
         <span className="rating-number">{rating.elo}</span>
-        <span>You play at about {level.tier} level</span>
+        <span>You play at about {level.name}’s level</span>
       </p>
       <div className="rating-ladder" aria-hidden="true">
         <span className="rating-band" style={{ left: place(rating.low), width: `calc(${place(rating.high)} - ${place(rating.low)})` }} />
@@ -40,8 +40,8 @@ export function RatingCard({ rating, matches }: { rating: Rating | null; matches
         ))}
       </div>
       <p className="record-note">
-        Likely between {rating.low} and {rating.high}, from your last {rating.matches} {rating.matches === 1 ? 'match' : 'matches'}.
-        Pip, Juno, Mara and Sable sit at {TIER_LADDER.map((point) => point.elo).join(', ')}; a random bidder is 0.
+        Likely between {rating.low} and {rating.high}, going by your last {rating.matches} {rating.matches === 1 ? 'match' : 'matches'}.
+        For scale: {TIER_LADDER.map((point) => `${personaFor(point.tier).name} ${point.elo}`).join(', ')}.
       </p>
     </div>
   )

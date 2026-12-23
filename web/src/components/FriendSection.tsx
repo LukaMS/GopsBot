@@ -27,12 +27,12 @@ export function FriendSection({ playerName, onOpen }: FriendSectionProps) {
     <section className="friend-section" id="friend" aria-labelledby="friend-title">
       <div className="friend-section-copy">
         <p className="eyebrow">Play a friend</p>
-        <h2 id="friend-title">Put someone you know across the table.</h2>
-        <p>Open a private room and send your friend the link. You pick the rules, and nobody sees a bid until both are down. No account needed.</p>
+        <h2 id="friend-title">Play someone you know.</h2>
+        <p>Open a room and send your friend the link. Nobody sees a bid until both are down, and neither of you gets any helpers. No account needed.</p>
       </div>
       <div className="friend-forms">
         <NameField value={name} onChange={setName} />
-        <button className="primary-button" type="button" onClick={() => onOpen(newRoomCode(), 'create', name)}>Create a room <span>→</span></button>
+        <button className="primary-button" type="button" onClick={() => onOpen(newRoomCode(), 'create', name)}>Create a room <span aria-hidden="true">→</span></button>
         <form className="friend-field" onSubmit={join} noValidate>
           <label htmlFor={codeId}>Or join with a code</label>
           <div className="friend-code-entry">
@@ -40,7 +40,7 @@ export function FriendSection({ playerName, onOpen }: FriendSectionProps) {
               id={codeId}
               type="text"
               value={typed}
-              placeholder="K7MW3P"
+              placeholder="6 letters and digits"
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
