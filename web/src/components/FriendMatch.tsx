@@ -13,7 +13,7 @@ import { FriendCrest } from './Crest'
 import { FriendAway, SelfOffline } from './DropOut'
 import { FriendCard } from './FriendCard'
 import { FriendLobby } from './FriendLobby'
-import { FriendRecap, type AnalyzePosition } from './FriendRecap'
+import { FriendRecap, type ReviewBid } from './FriendRecap'
 import { GameTable } from './GameTable'
 import { useElapsed } from './useElapsed'
 import { useReveal } from './useReveal'
@@ -40,7 +40,7 @@ interface FriendMatchProps {
   readonly onRulesClosed: () => void
   readonly onExit: () => void
   /** Reads a position under a match's rules, for the coach's review. */
-  readonly analyze: AnalyzePosition
+  readonly reviewBid: ReviewBid
   /**
    * Keeps a finished match in the record. It is called as soon as the last bids are in, and again
    * for the same match after a reload. Without it, matches at this table aren't kept.
@@ -63,7 +63,7 @@ function faultText(code: FaultCode, online: boolean): string {
  * (plan P7.5), and a finished match goes to `onFinished` (plan P7.6), so the bot's saved match and
  * record are never touched.
  */
-export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRulesClosed, onExit, analyze, onFinished }: FriendMatchProps) {
+export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRulesClosed, onExit, reviewBid, onFinished }: FriendMatchProps) {
   const { reveal, play, skip, cancel, sound } = useReveal(settings)
   const [session, setSession] = useState<FriendSession | null>(null)
   const [table, setTable] = useState<Table | null>(null)
@@ -292,7 +292,7 @@ export function FriendMatch({ link, takeSeat, settings, onSettingsChange, onRule
             <button className="secondary-button" type="button" onClick={onExit}>Leave</button>
           </>
         )}
-        details={match.history.length > 0 && <FriendRecap key={view.game} mine={match} theirs={matchFor(session.shared, otherSeat(view.seat)) ?? match} rules={view.rules} friend={friend} labels={settings.cardLabels} analyze={analyze} />}
+        details={match.history.length > 0 && <FriendRecap key={view.game} mine={match} theirs={matchFor(session.shared, otherSeat(view.seat)) ?? match} rules={view.rules} friend={friend} labels={settings.cardLabels} reviewBid={reviewBid} />}
       >
         {by === 'resign' && <p className="results-copy">{result === 'win' ? friend : 'You'} resigned in round {match.round}.</p>}
         {by === 'claim' && <p className="results-copy">{result === 'win' ? `${friend} was gone for two minutes, and you claimed the win in round ${match.round}.` : `You were gone for two minutes, and ${friend} claimed the win in round ${match.round}.`}</p>}

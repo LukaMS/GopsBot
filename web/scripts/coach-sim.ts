@@ -1,24 +1,22 @@
-// The simulation behind bench-coach.mjs (plan 6.14): simulated players with fixed bidding styles
-// play seeded matches against the shipped rivals, and every match is reviewed the way the app does
-// it: the rival's rounds are replayed through a fresh engine for its mix, the Expert's search values
-// each bid against that mix and against perfect play, and `reviewRound` grades it.
-import { analyzePosition, type PositionAnalysis } from '../src/bot/analysis'
-import { AdaptiveEngine, createEngine, replayMixes, type BidMix, type TierEngine } from '../src/bot/engines'
+// The simulation behind bench-coach.mjs (plan P8.3): players with known ways of bidding play seeded
+// matches against the shipped rivals, and every match is reviewed the way the app does it. `check`
+// compares the coach's network rounds with the exact solver.
+import { analyzeBid, coachPayoff, judgeBid, type Evidence } from '../src/bot/analysis'
+import { AdaptiveEngine, createEngine, type BidMix, type TierEngine } from '../src/bot/engines'
+import { solveMatrixGame } from '../src/bot/matrixGame'
 import { parseMlp, type Mlp } from '../src/bot/mlp'
 import { sampleStrategy, searchStrategy } from '../src/bot/search'
 import { applyBidPair, startMatch, type MatchState, type Rank } from '../src/game/engine'
 import { playerBids, type BidRecord } from '../src/game/habits'
 import { encodeBotObservation } from '../src/game/observation'
-import { readPlayer, type PlayerRead } from '../src/game/readability'
-import { needsAnalysis, playerPosition, reviewPositions, reviewRound, rivalRounds, type Grade } from '../src/game/review'
+import { gradeFor, needsAnalysis, playerPosition, readPattern, reviewPositions, reviewRound, type Grade, type Pattern, type RoundReview } from '../src/game/review'
 
 type Random = () => number
 
-/** What a style may look at: the table, its own random stream, and the coach's view of the round (with the rival's mix). */
+/** What a way of bidding may look at: the table, its own random stream and the shipped tiers. */
 interface Turn {
   readonly state: MatchState
   readonly random: Random
-  readonly analysis: () => PositionAnalysis
 }
 type Style = (turn: Turn) => Rank
 
@@ -45,56 +43,51 @@ function nearest(hand: readonly Rank[], target: number, high = false): Rank {
 
 const sorted = (state: MatchState) => [...state.remainingHumanBids].sort((a, b) => a - b)
 
+/** The match from the other seat, for a player who bids with a rival's engine. */
+function mirrored(state: MatchState): MatchState {
+  return { ...state, humanScore: state.botScore, botScore: state.humanScore, remainingHumanBids: state.remainingBotBids, remainingBotBids: state.remainingHumanBids }
+}
+
 let coach: Mlp | null = null
+let mara: TierEngine | null = null
 
 export const STYLES: Record<string, Style> = {
-  /** Any card, equally likely. */
-  random: ({ state, random }) => sorted(state)[Math.floor(random() * state.remainingHumanBids.length)],
-  /** The card nearest the prize, every time. */
-  'match-prize': ({ state }) => nearest(sorted(state), state.currentPrize!),
-  /** One over the prize. */
-  'match-prize+1': ({ state }) => nearest(sorted(state), state.currentPrize! + 1, true),
-  /** The search bot's equilibrium mix: sound play that takes no notice of the rival. */
-  equilibrium: ({ state, random }) => {
+  /** Best play, as the search bot sees it: its network from one seat, and its own endgame solver. */
+  'best play': ({ state, random }) => {
     const { cards, strategy } = searchStrategy(coach!, playerPosition(state))
     return sampleStrategy(cards, strategy, random)
   },
-  /** The best reply to the mix the rival is about to play, as the coach values it. */
-  'best-reply': ({ analysis }) => {
-    const { cards, rival } = analysis()
-    let best = 0
-    rival!.bidValues.forEach((value, index) => { if (value > rival!.bidValues[best]) best = index })
-    return cards[best]
+  /** Mara's policy network: a strong player who doesn't search. */
+  strong: ({ state, random }) => {
+    const mix = mara!.distribution(encodeBotObservation(mirrored(state), 2), state.remainingHumanBids)
+    return sampleStrategy(mix.cards, mix.strategy, random)
   },
+  /** One of the three cards nearest the prize, the nearest most often: how many people play. */
+  loose: ({ state, random }) => {
+    const order = [...state.remainingHumanBids].sort((a, b) => Math.abs(a - state.currentPrize!) - Math.abs(b - state.currentPrize!) || a - b)
+    return order[Math.floor(random() * random() * Math.min(3, order.length))]
+  },
+  /** The card nearest the prize, every time. */
+  'match the prize': ({ state }) => nearest(sorted(state), state.currentPrize!),
+  /** Any card, equally likely. */
+  random: ({ state, random }) => sorted(state)[Math.floor(random() * state.remainingHumanBids.length)],
 }
 
 export const RIVALS = ['beginner', 'casual', 'skilled', 'expert', 'echo'] as const
 export type Rival = (typeof RIVALS)[number]
 
-export interface BidSample {
-  readonly round: number
-  /** Win chance given away against the rival's mix, and against perfect play. */
-  readonly loss: number
-  readonly perfectLoss: number
-  readonly grade: Grade
-  readonly perfectGrade: Grade
-  /** Cards in the hand, how many were within the Best limit of the best one, and whether that made the round flat (plan 6.15). */
-  readonly options: number
-  readonly fine: number
-  readonly flat: boolean
-}
-
 export interface GameSample {
   readonly game: number
   /** The player's result: 1 win, 0.5 draw, 0 loss. */
   readonly score: number
-  readonly margin: number
   /** The graded bids. */
-  readonly bids: readonly BidSample[]
-  /** Largest difference between a mix the rival played and the same round's mix in the review's replay. */
-  readonly replayDrift: number
-  /** What the rival's model made of the player (plan 6.15): the Expert and Echo; null for the other rivals. */
-  readonly read: PlayerRead | null
+  readonly bids: readonly { readonly round: number; readonly loss: number; readonly grade: Grade }[]
+  readonly pattern: Pattern | null
+  /**
+   * The missed reads: what each would have gained by the coach's numbers, and what it would really
+   * have gained against the mix the rival was playing in that round.
+   */
+  readonly reads: readonly { readonly told: number; readonly real: number }[]
 }
 
 /** The shipped 13-card files: the Beginner's persona JSON as text, the networks as base64. */
@@ -116,46 +109,93 @@ function rivalEngine(models: Models, rival: Rival): TierEngine {
   return createEngine(buffer(models[rival]))
 }
 
+function load(models: Models): Mlp {
+  coach = parseMlp(buffer(models.expert))
+  mara = createEngine(buffer(models.skilled))
+  return coach
+}
+
 /** Play `games` seeded matches of `styleName` against `rival` and review each. */
 export function simulate(models: Models, rival: Rival, styleName: string, games: number, seed: number): GameSample[] {
   const style = STYLES[styleName]
   if (!style) throw new Error(`Unknown style ${styleName}; try ${Object.keys(STYLES).join(', ')}.`)
   if (!RIVALS.includes(rival)) throw new Error(`Unknown rival ${rival}; try ${RIVALS.join(', ')}.`)
-  coach = parseMlp(buffer(models.expert))
+  const model = load(models)
   const engine = rivalEngine(models, rival)
   const history: BidRecord[] = []
-  const samples: GameSample[] = []
-  for (let game = 0; game < games; game += 1) {
+  return Array.from({ length: games }, (_, game) => {
     const dealSeed = (seed * 1_000_003 + game * 104_729) >>> 0
     const playerRandom = seeded(dealSeed ^ 0x5eed)
     const botRandom = seeded(dealSeed ^ 0xb07)
     // Echo starts each match from the earlier matches of the run, as it does in the app.
-    const lesson = engine instanceof AdaptiveEngine ? playerBids(history) : []
-    if (engine instanceof AdaptiveEngine) engine.learn(lesson)
+    if (engine instanceof AdaptiveEngine) engine.learn(playerBids(history))
     let state = startMatch(dealSeed)
     const played: BidMix[] = []
     while (state.phase !== 'complete') {
-      const now = state
-      const mix = engine.distribution(encodeBotObservation(now, 2), now.remainingBotBids)
+      const mix = engine.distribution(encodeBotObservation(state, 2), state.remainingBotBids)
       played.push(mix)
-      const answer = sampleStrategy(mix.cards, mix.strategy, botRandom)
-      const human = style({ state: now, random: playerRandom, analysis: () => analyzePosition(coach!, playerPosition(now), mix.strategy) })
-      state = applyBidPair(now, human, answer)
+      state = applyBidPair(state, style({ state, random: playerRandom }), sampleStrategy(mix.cards, mix.strategy, botRandom))
     }
     history.unshift({ seed: state.seed, bids: state.history.map((round) => [round.humanBid, round.botBid] as const) })
-
-    // The review, as the worker and `useMatchReview` run it.
-    const mixes = replayMixes(engine, rivalRounds(state, 2), lesson)
-    let replayDrift = 0
-    mixes.forEach((mix, index) => mix.strategy.forEach((weight, card) => { replayDrift = Math.max(replayDrift, Math.abs(weight - played[index].strategy[card])) }))
-    const bids: BidSample[] = []
+    const reviews: RoundReview[] = []
+    const reads: GameSample['reads'][number][] = []
+    let evidence: Evidence | undefined
     reviewPositions(state).forEach((entry, index) => {
       if (!needsAnalysis(entry)) return
-      const review = reviewRound(state.history[index], entry, analyzePosition(coach!, entry.position, mixes[index].strategy))
-      bids.push({ round: review.round, loss: review.loss, perfectLoss: review.perfectLoss, grade: review.grade, perfectGrade: review.perfectGrade, options: review.options, fine: review.fine, flat: review.flat })
+      const result = state.history[index]
+      const analysis = analyzeBid(model, entry.position, result.humanBid, result.botBid, evidence)
+      evidence = analysis.evidence
+      const review = reviewRound(result, entry, analysis)
+      reviews.push(review)
+      if (!review.missed) return
+      const hand = [...entry.position.own].sort((a, b) => a - b)
+      const { matrix } = coachPayoff(model, entry.position)
+      const worth = (card: Rank) => matrix[hand.indexOf(card)].reduce((sum, value, j) => sum + value * played[index].strategy[j], 0) / 2
+      reads.push({ told: review.missed.to - review.missed.from, real: worth(review.missed.card) - worth(result.humanBid) })
     })
-    const read = readPlayer(mixes.every((mix) => mix.belief) ? mixes.map((mix) => mix.belief!) : null, state)
-    samples.push({ game, score: state.winner === 'human' ? 1 : state.winner === 'draw' ? 0.5 : 0, margin: state.humanScore - state.botScore, bids, replayDrift, read })
-  }
-  return samples
+    return { game, score: state.winner === 'human' ? 1 : state.winner === 'draw' ? 0.5 : 0, bids: reviews.map(({ round, loss, grade }) => ({ round, loss, grade })), pattern: readPattern(reviews), reads }
+  })
 }
+
+export interface CheckedBid {
+  /** What the bid gave away by the network's numbers, and by the exact ones. */
+  readonly network: number
+  readonly exact: number
+  /** How often best play, solved exactly, makes this bid. */
+  readonly best: number
+}
+
+/**
+ * Every card of the hand in positions with `cards` cards each, judged once with the network's
+ * numbers and once with the exact ones. The positions come from loose, strong and random play.
+ */
+export function check(models: Models, cards: number, seconds: number, seed: number): CheckedBid[][] {
+  const model = load(models)
+  const engine = rivalEngine(models, 'skilled')
+  const styles = [STYLES.loose, STYLES.strong, STYLES.loose, STYLES.random]
+  const positions: CheckedBid[][] = []
+  const started = performance.now()
+  for (let game = 0; performance.now() - started < seconds * 1000; game += 1) {
+    const dealSeed = (seed * 1_000_003 + game * 104_729) >>> 0
+    const random = seeded(dealSeed ^ 0xc4ec)
+    let state = startMatch(dealSeed)
+    let evidence: Evidence | undefined
+    while (state.remainingHumanBids.length > cards) {
+      const mix = engine.distribution(encodeBotObservation(state, 2), state.remainingBotBids)
+      const answer = sampleStrategy(mix.cards, mix.strategy, random)
+      const bid = styles[game % styles.length]({ state, random })
+      evidence = judgeBid(model, playerPosition(state), bid, answer, evidence, 0).evidence
+      state = applyBidPair(state, bid, answer)
+    }
+    const position = playerPosition(state)
+    const left = position.prize + position.carried + position.unrevealed.reduce((sum, prize) => sum + prize, 0)
+    if (Math.abs(position.ownScore - position.rivalScore) > left) continue
+    const result = { ...startMatch(1).history[0], round: state.round, prize: state.currentPrize!, potValue: 0 }
+    const loss = (bid: Rank, exactCards: number) => reviewRound({ ...result, humanBid: bid }, { round: state.round, position, decided: false }, judgeBid(model, position, bid, position.rival[0], evidence, exactCards)).loss
+    const best = solveMatrixGame(coachPayoff(model, position, cards).matrix).row
+    positions.push([...position.own].sort((a, b) => a - b).map((bid, index) => ({ network: loss(bid, 0), exact: loss(bid, cards), best: Math.max(0, best[index]) })))
+  }
+  return positions
+}
+
+export { gradeFor }

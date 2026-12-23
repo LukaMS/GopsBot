@@ -43,11 +43,8 @@ class FakeWorker {
         this.onmessage?.({
           data: { type: 'analysis', requestId: message.requestId, analysis: { cards, best: cards.map(() => 1 / cards.length), bidValues: cards.map(() => 0.5), value: 0.5, source: 'network' as const } },
         } as unknown as MessageEvent<WorkerResponse>)
-      } else if (message.type === 'mixes') {
-        const mixes = message.rounds.map((round) => round.legalRanks.map(() => 1 / round.legalRanks.length))
-        // Echo keeps a model of the player, so its replay says what the model held in each round.
-        const beliefs = message.variant === 'adaptive' ? message.rounds.map(() => ({ value: 0.4, rank: 0.1, uniform: 0.1, equilibrium: 0.3, habit: 0.1 })) : undefined
-        this.onmessage?.({ data: { type: 'mixes', requestId: message.requestId, mixes, ...(beliefs ? { beliefs } : {}) } } as MessageEvent<WorkerResponse>)
+      } else if (message.type === 'review') {
+        this.onmessage?.({ data: { type: 'reviewed', requestId: message.requestId, analysis: { better: message.bid, evidence: { rival: [1], player: [2] } } } } as unknown as MessageEvent<WorkerResponse>)
       } else if (message.type === 'follow') {
         this.onmessage?.({ data: { type: 'followed', requestId: message.requestId } } as MessageEvent<WorkerResponse>)
       } else {
@@ -181,33 +178,18 @@ describe('BotClient', () => {
     expect(FakeWorker.instances[2].lessons).toEqual([])
   })
 
-  it('sends the rival\'s mix along with a position for the coach', async () => {
-    const bot = new BotClient()
-    const position = { round: 12, own: [4, 9], rival: [2, 13], unrevealed: [5], prize: 7, carried: 0, ownScore: 40, rivalScore: 35 } satisfies SearchPosition
-    await bot.analyze('/m/expert.gmlp', 'ee', position, undefined, [0.25, 0.75])
-    await bot.analyze('/m/expert.gmlp', 'ee', position)
-    const sent = FakeWorker.instances[0].requests.filter((request) => request.type === 'analyze')
-    expect(sent[0]).toMatchObject({ rivalMix: [0.25, 0.75] })
-    expect(sent[1]).not.toHaveProperty('rivalMix')
-  })
-
-  it('replays a rival\'s rounds for its mixes without switching the bot', async () => {
+  it('has a bid judged by another model without switching the bot', async () => {
     const bot = new BotClient()
     await bot.initialize('/m/a.gmlp', 'aa')
-    const rounds = [{ observation: [0, 1], legalRanks: [3, 5] as Rank[] }, { observation: [1, 0], legalRanks: [5] as Rank[] }]
-    // A rival that keeps no model of the player has no beliefs to report.
-    expect(await bot.mixes('/m/a.gmlp', 'aa', rounds)).toEqual({ mixes: [[0.5, 0.5], [1]], beliefs: null })
-    // Echo is replayed with its own engine and what it had learned; a model not yet in the worker is loaded first.
-    const bid = { hand: [1, 2] as Rank[], prize: 1 as Rank, carried: 0, unrevealed: [2] as Rank[], bid: 1 as Rank, weight: 1 }
-    const echo = await bot.mixes('/m/expert.gmlp', 'ee', rounds, { variant: 'adaptive', lesson: [bid] })
-    expect(echo.mixes).toEqual([[0.5, 0.5], [1]])
-    expect(echo.beliefs).toEqual([1, 2].map(() => ({ value: 0.4, rank: 0.1, uniform: 0.1, equilibrium: 0.3, habit: 0.1 })))
+    const position = { round: 12, own: [4, 9], rival: [2, 13], unrevealed: [5], prize: 7, carried: 0, ownScore: 40, rivalScore: 35 } satisfies SearchPosition
+    const first = await bot.review('/m/expert.gmlp', 'ee', { position, bid: 9, rivalBid: 2 })
+    expect(first.evidence).toEqual({ rival: [1], player: [2] })
+    // What was learned goes along with the next round.
+    await bot.review('/m/expert.gmlp', 'ee', { position, bid: 4, rivalBid: 13, evidence: first.evidence })
     const worker = FakeWorker.instances[0]
-    expect(worker.fetched).toEqual(['/m/a.gmlp', '/m/expert.gmlp'])
-    const sent = worker.requests.filter((request) => request.type === 'mixes')
-    expect(sent[0]).not.toHaveProperty('variant')
-    expect(sent[0]).not.toHaveProperty('lesson')
-    expect(sent[1]).toMatchObject({ modelUrl: '/m/expert.gmlp', variant: 'adaptive', lesson: [bid], rounds })
+    const sent = worker.requests.filter((request) => request.type === 'review')
+    expect(sent[0]).not.toHaveProperty('evidence')
+    expect(sent[1]).toMatchObject({ bid: 4, rivalBid: 13, evidence: first.evidence })
     await bot.choose(observation, [3, 5])
     expect(worker.requests.at(-1)).toMatchObject({ type: 'choose', modelUrl: '/m/a.gmlp' })
   })

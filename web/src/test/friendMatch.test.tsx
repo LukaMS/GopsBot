@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { FriendMatch } from '../components/FriendMatch'
 import { DEFAULT_SETTINGS, type Settings } from '../game/storage'
-import type { AnalyzePosition } from '../components/FriendRecap'
+import type { ReviewBid } from '../components/FriendRecap'
 import type { Rank } from '../game/engine'
 import type { GameResult } from '../net/session'
 import { FriendSession } from '../net/friendSession'
@@ -15,16 +15,15 @@ const FAST: Settings = { ...DEFAULT_SETTINGS, revealSpeed: 'fast', tapToPlay: fa
 
 const SPRINT: MatchRules = { ...STANDARD_RULES, deckSize: 7 }
 
-/** A coach that finds every hand's highest card best and its lowest a blunder. */
-const analyze = vi.fn<AnalyzePosition>(async ({ own }) => ({
-  cards: own as Rank[],
-  best: own.map((_, index) => (index === own.length - 1 ? 1 : 0)),
-  bidValues: own.map((_, index) => 0.2 + (0.4 * index) / Math.max(1, own.length - 1)),
-  value: 0.6,
-  source: 'network',
-}))
+/** A coach to whom every hand's highest card is worth 60% and its lowest 20%, whatever the rival does. */
+const reviewBid = vi.fn<ReviewBid>(async (_rules, { own, rival }, bid) => {
+  const worth = (card: Rank) => 0.2 + (0.4 * own.indexOf(card)) / Math.max(1, own.length - 1)
+  const better = own[own.length - 1] as Rank
+  const pair = { better: worth(better), bid: worth(bid) }
+  return { source: 'network', better, perfect: pair, expected: pair, reply: better, replyChance: 0.6, rivalCards: rival as Rank[], rivalMix: rival.map(() => 1 / rival.length), guess: better, follows: 0, evidence: { rival: [], player: [] } }
+})
 const onFinished = vi.fn<(room: string, seat: Seat, friend: string, result: GameResult) => void>()
-beforeEach(() => { analyze.mockClear(); onFinished.mockClear() })
+beforeEach(() => { reviewBid.mockClear(); onFinished.mockClear() })
 
 /** The player at the screen, in either seat of an in-memory room. `end` closes the room under them. */
 function openLobby(seat: Seat = 'host', room = new MemoryRoom(), rules = SPRINT, settings: Settings = FAST) {
@@ -32,7 +31,7 @@ function openLobby(seat: Seat = 'host', room = new MemoryRoom(), rules = SPRINT,
   let end: (reason: RoomEnd) => void = () => {}
   const ended = new Promise<RoomEnd>((resolve) => { end = resolve })
   const takeSeat = async () => ({ room: ROOM, seat, transport: Object.assign(room.connect(seat), { ended }), release: () => {} })
-  const { unmount } = render(<FriendMatch link={{ name: seat === 'host' ? 'Ana' : 'Ben', rules, room: ROOM }} takeSeat={takeSeat} settings={settings} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={onExit} analyze={analyze} onFinished={onFinished} />)
+  const { unmount } = render(<FriendMatch link={{ name: seat === 'host' ? 'Ana' : 'Ben', rules, room: ROOM }} takeSeat={takeSeat} settings={settings} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={onExit} reviewBid={reviewBid} onFinished={onFinished} />)
   return { room, onExit, unmount, end: (reason: RoomEnd) => act(async () => { end(reason); await room.settle() }) }
 }
 
@@ -192,7 +191,7 @@ describe('the table against a friend', () => {
   })
 
   it('says when both seats are taken', async () => {
-    render(<FriendMatch link={{ name: null, rules: STANDARD_RULES }} takeSeat={async () => null} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={() => {}} analyze={analyze} />)
+    render(<FriendMatch link={{ name: null, rules: STANDARD_RULES }} takeSeat={async () => null} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={() => {}} reviewBid={reviewBid} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('already sitting')
   })
 })
@@ -399,7 +398,7 @@ describe('a player who drops out', () => {
       room: ROOM, seat: 'host' as const, release: () => {},
       transport: Object.assign(room.connect('host'), { onConnection: (handler: (now: boolean) => void) => { connected = handler; return () => {} } }),
     })
-    render(<FriendMatch link={{ name: 'Ana', rules: SPRINT, room: ROOM }} takeSeat={takeSeat} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={onExit} analyze={analyze} />)
+    render(<FriendMatch link={{ name: 'Ana', rules: SPRINT, room: ROOM }} takeSeat={takeSeat} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={onExit} reviewBid={reviewBid} />)
     await settle(room)
     friend.ready()
     await press(room, 'Ready')
@@ -432,7 +431,7 @@ describe('a player who drops out', () => {
       if (attempts < 3) throw new SeatProblem('No connection.', 'Unreachable.', true)
       return { room: ROOM, seat: 'host' as const, transport: room.connect('host'), release: () => {} }
     }
-    render(<FriendMatch link={{ name: 'Ana', rules: SPRINT, room: ROOM }} takeSeat={takeSeat} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={() => {}} analyze={analyze} />)
+    render(<FriendMatch link={{ name: 'Ana', rules: SPRINT, room: ROOM }} takeSeat={takeSeat} settings={FAST} onSettingsChange={() => {}} onRulesClosed={() => {}} onExit={() => {}} reviewBid={reviewBid} />)
     await pass(1_000)
     expect(screen.getByRole('heading', { name: 'Taking a seat…' })).toBeInTheDocument()
     await pass(5_000)
@@ -472,30 +471,30 @@ describe('after a match', () => {
     expect(document.querySelector('.results-card')).not.toHaveTextContent(/\bbot\b/i)
   })
 
-  it('reviews either player’s bids against perfect play', async () => {
+  it('reviews either player’s bids', async () => {
     const { room } = await playTwoRounds()
     const review = screen.getByRole('region', { name: 'Coach’s review' })
-    expect(review).toHaveTextContent('grades each of your bids against perfect play')
-    expect(analyze).not.toHaveBeenCalled()
+    expect(review).toHaveTextContent('See which of your bids were good, and what would have been better.')
+    expect(reviewBid).not.toHaveBeenCalled()
     await press(room, 'Review my bids')
     expect(screen.getByRole('list', { name: 'Your bids by grade' })).toBeInTheDocument()
-    expect(review).toHaveTextContent('2 bids graded against perfect play.')
-    expect(review).toHaveTextContent(/You bid A on the .* giving away about 40% of your win chance/)
+    expect(review).toHaveTextContent('None of your 2 bids were good.')
+    expect(review).toHaveTextContent(/You bid A on the .* your chance to win went from 60% to 20%\. A 7 was better/)
     // Each position is read under the match's rules, with the reviewed player's own hand.
-    expect(analyze.mock.calls.map(([position]) => position.own)).toEqual([[1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 6, 7]])
-    expect(analyze.mock.calls.every(([, rules]) => JSON.stringify(rules) === JSON.stringify(SPRINT))).toBe(true)
+    expect(reviewBid.mock.calls.map(([, position]) => position.own)).toEqual([[1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 6, 7]])
+    expect(reviewBid.mock.calls.every(([rules]) => JSON.stringify(rules) === JSON.stringify(SPRINT))).toBe(true)
 
     await press(room, 'Ben’s bids')
     expect(screen.getByRole('button', { name: 'Ben’s bids' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('list', { name: 'Ben’s bids by grade' })).toBeInTheDocument()
-    expect(review).toHaveTextContent(/Ben bid 3 on the .* giving away about 27% of their win chance/)
-    expect(review).not.toHaveTextContent('your')
-    expect(analyze.mock.calls.slice(2).map(([position]) => position.own)).toEqual([[1, 2, 3, 4, 5, 6, 7], [1, 2, 4, 5, 6, 7]])
+    expect(review).toHaveTextContent(/Ben bid 3 on the .* their chance to win went from 60% to 33%/)
+    expect(review).not.toHaveTextContent('your bids')
+    expect(reviewBid.mock.calls.slice(2).map(([, position]) => position.own)).toEqual([[1, 2, 3, 4, 5, 6, 7], [1, 2, 4, 5, 6, 7]])
     expect(document.querySelector('.round-recap-note')).toHaveTextContent('The grades are for Ben’s bids.')
     // Both reviews are kept.
     await press(room, 'Your bids')
     expect(screen.getByRole('list', { name: 'Your bids by grade' })).toBeInTheDocument()
-    expect(analyze).toHaveBeenCalledTimes(4)
+    expect(reviewBid).toHaveBeenCalledTimes(4)
   })
 
   it('has nothing to look back on when no round was played', async () => {

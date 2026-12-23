@@ -147,11 +147,11 @@ test('a room from its link to the rematch, across a lost connection', async ({ b
   expect(anas.bids).toHaveLength(7)
   expect([anas.result, bens.result].sort()).toEqual(hers[0] === hers[1] ? ['draw', 'draw'] : ['bot', 'human'])
 
-  // The coach reviews either player's bids, against perfect play.
+  // The coach reviews either player's bids.
   const review = ana.getByRole('region', { name: 'Coach’s review' })
   await review.getByRole('button', { name: 'Review my bids' }).click()
   await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 30_000 })
-  await expect(review).toContainText('graded against perfect play')
+  await expect(review).toContainText('against what Ben had shown so far')
   await review.getByRole('button', { name: 'Ben’s bids' }).click()
   await expect(review.getByRole('list', { name: 'Ben’s bids by grade' })).toBeVisible({ timeout: 30_000 })
   await ana.getByText('Round by round').click()

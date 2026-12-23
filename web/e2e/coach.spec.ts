@@ -1,14 +1,33 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
-// Plans 6.1, 6.14 and 6.15: the coach grades the player's bids after a match, against the bids the
-// rival was actually making, marks the rounds that offered little choice, says what the Expert's
-// model made of the player, and gives hints on the two lower tiers.
+// The coach: hints on the two easier rivals, and the review of the bids after a match (plan P8.3).
 
-/** The tiles count the rounds with a real choice; the Bests in flat rounds are counted beside them. */
 async function gradedBids(review: Locator): Promise<number> {
-  const tiles = (await review.locator('.grade-counts strong').allTextContents()).map(Number)
-  const flat = Number(await review.locator('.grade-counts').getAttribute('data-flat'))
-  return tiles.reduce((total, count) => total + count, 0) + flat
+  return (await review.locator('.grade-counts strong').allTextContents()).map(Number).reduce((total, count) => total + count, 0)
+}
+
+/** Open the app with a match in progress, and take a seat again. */
+async function resume(page: Page, difficulty: string, bids: number[][], extra: object = {}) {
+  await page.goto('/')
+  await page.evaluate((match) => localStorage.setItem('gops.match-in-progress.v1', JSON.stringify(match)), {
+    schemaVersion: 1, savedAt: '2026-12-22T00:00:00.000Z', difficulty, modelVersion: 'test', seed: 42, bids, ...extra,
+  })
+  await page.reload()
+  await page.getByRole('button', { name: /Resume match/ }).click()
+  await expect(page.locator('.human-hand button').first()).toBeVisible({ timeout: 50000 })
+}
+
+async function playLastCard(page: Page) {
+  await page.getByRole('button', { name: /^Bid .* of spades/ }).first().click()
+  await page.getByRole('button', { name: /^Play / }).click()
+  await expect(page.locator('main.results-page')).toBeVisible({ timeout: 30000 })
+}
+
+async function startReview(page: Page): Promise<Locator> {
+  const review = page.locator('section.coach-review')
+  await review.getByRole('button', { name: 'Review my bids' }).click()
+  await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 60000 })
+  return review
 }
 
 // The coach loads the Expert's network next to the rival, which takes a while on a cold runner.
@@ -40,127 +59,61 @@ test('a hint on Beginner names best play\'s bids and marks them in the hand', as
   await expect(page.getByRole('button', { name: 'Hint', exact: true })).toBeEnabled()
 })
 
-test('the results page reviews the player\'s bids on demand', async ({ page }) => {
+test('the review grades the bids that counted and explains the bad ones', async ({ page }) => {
   // Seed 42, the first seven rounds won with 13 down to 7, then "Finish now": seven graded bids,
-  // five played after the result was settled and the last card.
-  await page.goto('/')
-  await page.evaluate(() => {
-    const bids = [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot])
-    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'beginner', modelVersion: 'test', seed: 42, bids }))
-  })
-  await page.reload()
-  const closeTutorial = page.getByRole('button', { name: 'Close' })
-  if (await closeTutorial.isVisible()) await closeTutorial.click()
-  await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
+  // five played after the match was decided and the last card.
+  await resume(page, 'beginner', [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot]))
   await page.getByRole('button', { name: /Finish now/ }).click()
   await expect(page.getByRole('heading', { name: /^You beat / })).toBeVisible({ timeout: 15000 })
+  await expect(page.locator('section.coach-review')).toContainText('See which of your bids were good, and what would have been better.')
 
-  const review = page.locator('section.coach-review')
-  await expect(review.getByRole('heading', { name: 'Coach’s review' })).toBeVisible()
-  await review.getByRole('button', { name: 'Review my bids' }).click()
-  await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 30000 })
-  // The bids are graded against what Pip was bidding, with the perfect-play grades beside them.
-  await expect(review).toContainText('7 bids graded against the bids Pip was making; 6 not graded (after the result was settled, the last card).')
-  await expect(review.locator('.grade-counts span')).toHaveText(['Best', 'Good', 'Inaccuracy', 'Missed chance', 'Mistake', 'Blunder'])
+  const review = await startReview(page)
+  await expect(review.locator('.grade-counts span')).toHaveText(['Good', 'Inaccuracy', 'Mistake', 'Blunder'])
   expect(await gradedBids(review)).toBe(7)
-  // Pip keeps no model of the player, so there is nothing to say about being read.
-  await expect(review.locator('.coach-read')).toHaveCount(0)
-  await expect(review.locator('.coach-review-perfect')).toContainText(/Against perfect play: \d+ (Best|Good|Inaccuracy|Mistake|Blunder)/)
-  // Spending the King on a 3 prize in round 1 is the kind of bid the coach flags, and it says why in terms of Pip.
-  const costly = review.getByRole('list', { name: 'Bids that cost the most' })
-  await expect(costly).toContainText('Round 1')
-  await expect(costly.locator('li').first()).toContainText(/You bid K on the 3 prize\. Pip.* takes the pot .* of your win chance/)
+  await expect(review).toContainText(/\d of your 7 bids were good\./)
+  await expect(review).toContainText('Bids after the match was decided, and the last card, aren’t graded.')
+  // The King on a 3 is the worst of them.
+  const errors = review.getByRole('list', { name: 'Bids that could have been better' })
+  await expect(errors.locator('li').first()).toContainText(/Round 1 · Blunder\s*You bid K on the 3 prize, and your chance to win went from 50% to \d+%\. An? \S+ was better/)
 
   await page.getByText('Round by round').click()
   const rows = page.locator('.round-recap tbody tr')
   await expect(rows).toHaveCount(13)
-  await expect(page.locator('.round-recap thead')).toContainText('Coach')
+  await expect(rows.nth(0).locator('td.grade')).toHaveText(/^Blunder\S+ was better$/)
   await expect(rows.nth(9).locator('td.grade')).toHaveText('Decided')
   await expect(rows.nth(12).locator('td.grade')).toHaveText('Last card')
-  // Every graded round says how much choice the hand offered.
-  await expect(rows.nth(0).locator('td.grade .grade-choice')).toHaveText(/^(\d+ of 13|all 13) cards fine$/)
-  await expect(rows.nth(9).locator('td.grade .grade-choice')).toHaveCount(0)
-  await expect(page.locator('.round-recap-note')).toContainText('A round is flat when at least two thirds were.')
 })
 
-test('a resumed match against the Expert is reviewed against the bids it was making', async ({ page }) => {
-  // The Expert reads the player as the match goes, so the resume brings it up to date with the seven
-  // rounds played, and the review replays all thirteen through an engine of its own.
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto('/')
-  await page.evaluate(() => {
-    const bids = [7, 1, 2, 3, 4, 5, 6].map((bot, index) => [13 - index, bot])
-    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'expert', modelVersion: 'test', seed: 42, bids }))
-  })
-  await page.reload()
-  const closeTutorial = page.getByRole('button', { name: 'Close' })
-  if (await closeTutorial.isVisible()) await closeTutorial.click()
-  await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('8', { timeout: 50000 })
-  await expect(page.locator('.bot-zone .rival-name')).toHaveText('Sable')
-  await page.getByRole('button', { name: /Finish now/ }).click()
-  await expect(page.getByRole('heading', { name: /^You beat / })).toBeVisible({ timeout: 30000 })
-  await expect(page.locator('main.results-page')).toBeVisible()
-
-  const review = page.locator('section.coach-review')
-  await expect(review).toContainText('grades each of your bids against what Sable was actually bidding')
-  await review.getByRole('button', { name: 'Review my bids' }).click()
-  await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 60000 })
-  await expect(review).toContainText('7 bids graded against the bids Sable was making')
-  await expect(review.locator('.grade-counts strong')).toHaveCount(6)
-  expect(await gradedBids(review)).toBe(7)
-  // Sable keeps a model of the player, so the review says what it made of these bids.
-  await expect(review.locator('.coach-read')).toContainText('How readable you were')
-  expect(errors).toEqual([])
-})
-
-test('a prize-matching match against the Expert is called readable, and its flat rounds are marked', async ({ page }) => {
-  // Seed 42: the player bids the prize itself every round and the rival one over it where it can
-  // (its Ace on the King). Twelve rounds are saved; the thirteenth is the forced last card.
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto('/')
-  await page.evaluate(() => {
-    const bids = [[3, 4], [12, 13], [1, 2], [11, 12], [13, 1], [4, 5], [9, 10], [5, 6], [2, 3], [7, 8], [10, 11], [6, 7]]
-    localStorage.setItem('gops.match-in-progress.v1', JSON.stringify({ schemaVersion: 1, savedAt: new Date().toISOString(), difficulty: 'expert', modelVersion: 'test', seed: 42, bids }))
-  })
-  await page.reload()
-  const closeTutorial = page.getByRole('button', { name: 'Close' })
-  if (await closeTutorial.isVisible()) await closeTutorial.click()
-  await page.getByRole('button', { name: /Resume match/ }).click()
-  await expect(page.locator('.round-marker strong')).toHaveText('13', { timeout: 50000 })
-  await page.getByRole('button', { name: /^Bid .* of spades/ }).first().click()
-  await page.getByRole('button', { name: /^Play / }).click()
-  await expect(page.locator('main.results-page')).toBeVisible({ timeout: 30000 })
-
-  const review = page.locator('section.coach-review')
-  await review.getByRole('button', { name: 'Review my bids' }).click()
-  await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 60000 })
-  // Nine bids are graded; the match was settled after round 9.
-  await expect(review).toContainText('9 bids graded against the bids Sable was making; 4 not graded (after the result was settled, the last card).')
+test('a player who matches the prize is told so, and nothing is blamed on them', async ({ page }) => {
+  // The player bids the prize itself every round, and Sable one over it where it can.
+  const problems: string[] = []
+  page.on('pageerror', (error) => problems.push(error.message))
+  await resume(page, 'expert', [[3, 4], [12, 13], [1, 2], [11, 12], [13, 1], [4, 5], [9, 10], [5, 6], [2, 3], [7, 8], [10, 11], [6, 7]])
+  await playLastCard(page)
+  const review = await startReview(page)
+  // The match was decided after round 9.
   expect(await gradedBids(review)).toBe(9)
+  const pattern = review.locator('.coach-pattern')
+  await expect(pattern).toContainText('You were easy to read.')
+  await expect(pattern).toContainText('All 9 bids were within one of the prize.')
+  // Sable changes how it bids as it reads the player, so nobody could have guessed its card.
+  await expect(review).not.toContainText('Where you could have guessed')
+  expect(problems).toEqual([])
+})
 
-  // What Sable's model made of the player, and from which round.
-  const read = review.locator('.coach-read')
-  await expect(read).toHaveAttribute('data-read', 'matcher')
-  await expect(read).toContainText('Sable read you as a prize-matcher by round 4.')
-  await expect(read).toContainText('After your first 3 bids it was at least 90% sure that your bids follow the prize')
-  await expect(read).toContainText('all 12 were within one of the prize')
+test('a rival that gives its card away is pointed out', async ({ page }) => {
+  // Mara bids the card nearest the prize every round, and the player near it.
+  await resume(page, 'skilled', [[4, 3], [13, 12], [2, 1], [10, 11], [12, 13], [3, 4], [7, 9], [6, 5], [8, 2], [5, 7], [9, 10], [11, 6]])
+  await playLastCard(page)
+  const review = await startReview(page)
+  const reads = review.locator('.coach-read').filter({ hasText: 'Where you could have guessed Mara’s card' })
+  await expect(reads.locator('li').first()).toContainText(/Round 5\. Mara was likely to bid K\. An A instead of the Q would have raised your chance to win from .*% to .*%\./)
+  expect(await reads.locator('li').count()).toBeLessThanOrEqual(3)
+})
 
-  // The rounds played well behind offered no real choice: they are flat, and left out of the tiles.
-  const flat = Number(await review.locator('.grade-counts').getAttribute('data-flat'))
-  expect(flat).toBeGreaterThanOrEqual(3)
-  await expect(review.locator('.coach-review-flat')).toContainText(`${flat} flat rounds: ${flat} more bids were Best in rounds where at least two thirds of your hand was as good as the best card.`)
-  await page.getByText('Round by round').click()
-  const rows = page.locator('.round-recap tbody tr')
-  await expect(rows.nth(5).locator('td.grade')).toHaveClass(/grade-flat/)
-  await expect(rows.nth(5).locator('td.grade')).toContainText('Best · flat')
-  await expect(rows.nth(5).locator('td.grade .grade-choice')).toHaveText('all 8 cards fine')
-  // Round 1 had a real choice: only a few of the thirteen cards were as good as the best.
-  await expect(rows.nth(0).locator('td.grade')).not.toHaveClass(/grade-flat/)
-  await expect(rows.nth(0).locator('td.grade .grade-choice')).toHaveText(/^\d of 13 cards fine$/)
-  await expect(page.locator('.round-recap td.grade-flat')).toHaveCount(flat)
-  expect(errors).toEqual([])
+test('a short open-order match with discarded ties is reviewed by its own rules', async ({ page }) => {
+  await resume(page, 'expert', [[7, 1], [1, 7], [2, 3], [3, 2], [4, 5], [5, 4]], { deckSize: 7, tieRule: 'discard', prizeOrder: 'open' })
+  await playLastCard(page)
+  const review = await startReview(page)
+  expect(await gradedBids(review)).toBeGreaterThan(0)
 })

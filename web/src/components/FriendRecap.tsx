@@ -1,13 +1,12 @@
 import { useState } from 'react'
-import type { PositionAnalysis } from '../bot/analysis'
-import type { SearchPosition } from '../bot/search'
 import type { CardLabelStyle, MatchState } from '../game/engine'
 import type { MatchRules } from '../net/protocol'
 import { CoachReview } from './CoachReview'
 import { KeyMoments, RoundRecap, ScoreChart } from './MatchRecap'
 import { useMatchReview, type Coach } from './useMatchReview'
 
-export type AnalyzePosition = (position: SearchPosition, rules: MatchRules) => Promise<PositionAnalysis>
+/** The coach's judgement of a bid made under these rules. */
+export type ReviewBid = (rules: MatchRules, ...bid: Parameters<Coach['review']>) => ReturnType<Coach['review']>
 
 interface FriendRecapProps {
   /** The match with the player in the engine's `human` seat, and the same match with the friend there. */
@@ -16,15 +15,15 @@ interface FriendRecapProps {
   readonly rules: MatchRules
   readonly friend: string
   readonly labels: CardLabelStyle
-  readonly analyze: AnalyzePosition
+  readonly reviewBid: ReviewBid
 }
 
 /**
  * A friend match looked back on (plan P7.6): the same chart, key moments, coach and round table as
  * after a bot's match. The coach can review either player's bids, one review for each.
  */
-export function FriendRecap({ mine, theirs, rules, friend, labels, analyze }: FriendRecapProps) {
-  const coach: Coach = { analyze: (position) => analyze(position, rules) }
+export function FriendRecap({ mine, theirs, rules, friend, labels, reviewBid }: FriendRecapProps) {
+  const coach: Coach = { review: (...bid) => reviewBid(rules, ...bid) }
   const [side, setSide] = useState<'mine' | 'theirs'>('mine')
   const reviews = { mine: useMatchReview(mine, coach), theirs: useMatchReview(theirs, coach) }
   const review = reviews[side]
@@ -38,7 +37,7 @@ export function FriendRecap({ mine, theirs, rules, friend, labels, analyze }: Fr
 
   return (
     <>
-      <CoachReview review={review} rivalName={friend} perfect bidder={bidder}>
+      <CoachReview review={review} rivalName={friend} bidder={bidder}>
         <div className="review-sides" role="group" aria-label="Whose bids to review">
           <button type="button" aria-pressed={side === 'mine'} onClick={() => show('mine')}>Your bids</button>
           <button type="button" aria-label={`${friend}’s bids`} aria-pressed={side === 'theirs'} onClick={() => show('theirs')}><span className="seat-name">{friend}</span>’s bids</button>

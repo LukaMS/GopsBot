@@ -99,7 +99,7 @@ export function RoundRecap({ match, labels, reviews, rival, graded }: RoundRecap
           ))}
         </tbody>
       </table>
-      {reviews && <p className="round-recap-note">{graded && `The grades are for ${graded}’s bids. `}“9 of 11 cards fine” means nine of the eleven cards in {graded ? `${graded}’s` : 'your'} hand were as good as the best one (within 0.5% of win chance). A round is flat when at least two thirds were.</p>}
+      {reviews && graded && <p className="round-recap-note">The grades are for {graded}’s bids.</p>}
     </details>
   )
 }

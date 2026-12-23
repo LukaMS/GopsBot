@@ -98,6 +98,8 @@ async function visit(browser: Browser, [width, height]: readonly [number, number
   }, store)
   const page = await context.newPage()
   await page.goto(url)
+  // The web fonts are wider than the fonts a page starts with, so nothing is measured before they are there.
+  await page.evaluate(() => Promise.all([...document.fonts].map((face) => face.load())))
   return page
 }
 

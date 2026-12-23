@@ -130,7 +130,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
 - **Verification:** as P8.1, with the layout test covering these screens.
 - ✅ Done (2026-12-22). Home and results are components of their own (`HomeScreen`, `ResultsScreen`, `RecordSection`) with `web/src/home.css`; `App.tsx` went from 1,000 to 700 lines. Phones have links to every section at the top of the screen and a home page half as long. Rivals go by their names everywhere. The layout test covers every screen.
 
-#### [ ] P8.3 A review of your bids that can be trusted
+#### [x] P8.3 A review of your bids that can be trusted
 - **Goal:** each bid gets one grade that is right as far as it can be checked, and that never blames the player for something they couldn't know.
 - **Deps:** P8.2
 - **Files:** `web/src/bot/`, `web/src/game/`, `web/src/components/`, `web/scripts/`, `web/src/test/`, `web/e2e/`, `training/reports/coach-v4/`, `docs/PROGRESS.md`
@@ -142,6 +142,7 @@ What the review found (every screen at nine sizes from 320×568 to 1920×1080, m
   - **Better numbers:** the exact solver as far as time allows, less noise in the network's rounds, and no grade finer than the numbers support.
   - **One grade and one list**, in plain words, with win chances as "from 62% to 48%".
 - **Verification:** against the exact solver, at least 95% of flagged errors are real; perfect play is never called an error; sound, loose and random play are told apart. The numbers go to `training/reports/coach-v4/`. The web checks and the e2e suite pass.
+- ✅ Done (2026-12-22). A bid is an error only if another card was better by 3 points or more both against perfect play and against what the rival had shown so far. The last seven cards are solved exactly (`web/src/bot/exact.ts`). 90 of 91 flagged errors at eight and nine cards were real; best play was blamed once in 96 matches, by the network's numbers. New: the rival's cards the player could have guessed, and how easily the player's could be. The old replay of the rival's odds is gone.
 
 #### [ ] P8.4 Release hardening
 - **Goal:** the project can be handed to strangers: it survives errors and updates, says what it is, and its repository is tidy.
@@ -440,7 +441,7 @@ Two players, each in their own browser, play a match in a private room. This is 
 
 ## 5. Execution order, models and memory
 
-**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Done since:** P8.1, P8.2. **Open:** P8.3 → P8.4, in that order.
+**Done:** 0.1–0.4, 1.1–1.8, 2.0–2.7, all of Phase 3, 4.1–4.5, 5.1–5.5, 6.1–6.15, 7.1 and P7.2–P7.10. See `docs/PROGRESS.md` for the log. **Done since:** P8.1, P8.2, P8.3. **Open:** P8.4.
 
 **Memory on this computer (16 GB, 16 threads).** Every open task is marked `high CPU, high memory`, so Control Center gives it the computer to itself. The code editing is light; the test runs are not:
 

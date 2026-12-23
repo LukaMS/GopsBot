@@ -51,11 +51,10 @@ test('Echo studies the saved bids, plays a full match, and the habits card follo
   }
   await expect(page.getByText(/Match complete/)).toBeVisible({ timeout: 10000 })
 
-  // The coach replays Echo from what it had learned when the match began (plan 6.14).
   const review = page.locator('section.coach-review')
   await review.getByRole('button', { name: 'Review my bids' }).click()
   await expect(review.getByRole('list', { name: 'Your bids by grade' })).toBeVisible({ timeout: 60000 })
-  await expect(review).toContainText('graded against the bids Echo was making')
+  await expect(review).toContainText('against what Echo had shown so far')
 
   await page.getByRole('button', { name: 'Change rival' }).click()
   await expect(page.locator('.adaptive-card')).toContainText(/from 3 matches/)

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
-import { analyzePosition } from './analysis'
-import { AdaptiveEngine, createEngine, followRounds, replayMixes, type TierEngine } from './engines'
+import { analyzeBid, analyzePosition } from './analysis'
+import { AdaptiveEngine, createEngine, followRounds, type TierEngine } from './engines'
 import type { EngineVariant, WorkerRequest, WorkerResponse } from './types'
 
 /**
@@ -44,19 +44,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       post({ type: 'learned', requestId: message.requestId, bids: adaptive.learn(message.bids)?.bids ?? 0 })
       return
     }
-    const engine = engines.get(message.type === 'analyze' ? message.modelUrl : engineKey(message.modelUrl, message.variant))
+    const engine = engines.get(message.type === 'analyze' || message.type === 'review' ? message.modelUrl : engineKey(message.modelUrl, message.variant))
     if (!engine) throw new Error('The bot model has not loaded.')
-    if (message.type === 'analyze') {
+    if (message.type === 'analyze' || message.type === 'review') {
       if (!engine.searchModel) throw new Error('The coach needs a search model.')
-      post({ type: 'analysis', requestId: message.requestId, analysis: analyzePosition(engine.searchModel, message.position, message.rivalMix) })
-      return
-    }
-    if (message.type === 'mixes') {
-      const replay = replayMixes(engine, message.rounds, message.lesson)
-      const mixes = replay.map((mix) => Array.from(mix.strategy))
-      // The Expert and Echo also say what their model of the player held in each round (plan 6.15).
-      const beliefs = replay.length > 0 && replay.every((mix) => mix.belief) ? replay.map((mix) => mix.belief!) : undefined
-      post({ type: 'mixes', requestId: message.requestId, mixes, ...(beliefs ? { beliefs } : {}) })
+      post(message.type === 'analyze'
+        ? { type: 'analysis', requestId: message.requestId, analysis: analyzePosition(engine.searchModel, message.position) }
+        : { type: 'reviewed', requestId: message.requestId, analysis: analyzeBid(engine.searchModel, message.position, message.bid, message.rivalBid, message.evidence) })
       return
     }
     if (message.type === 'follow') {

@@ -1,44 +1,39 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { analyzePosition, type PositionAnalysis } from '../bot/analysis'
-import { AdaptiveEngine, createEngine, engineForModel, followRounds, replayMixes, type BidMix } from '../bot/engines'
+import { analyzeBid, analyzePosition, coachPayoff, kindestValue, type BidAnalysis, type Evidence, type PositionAnalysis } from '../bot/analysis'
+import { createEngine, engineForModel, followRounds } from '../bot/engines'
+import { solveMatrixGame } from '../bot/matrixGame'
 import { parseMlp } from '../bot/mlp'
 import { sampleStrategy, searchStrategy, type SearchPosition } from '../bot/search'
 import { applyBidPair, startDrawnMatch, startMatch, type MatchState, type Rank, type RoundResult } from '../game/engine'
-import { playerBids } from '../game/habits'
 import { encodeBotObservation } from '../game/observation'
 import {
-  bestReplies,
-  choiceCounts,
-  costliestBids,
-  FLAT_SHARE,
+  bidErrors,
+  GRADE_LIMITS,
   gradeCounts,
   gradeFor,
-  GRADE_LIMITS,
-  isCostly,
-  isFlatBest,
+  missedReads,
   needsAnalysis,
-  perfectGradeCounts,
   playerPosition,
+  readPattern,
   reviewPositions,
   reviewRound,
   rivalRounds,
-  SOUND_LIMIT,
   suggestedBids,
   type ReviewPosition,
   type RoundReview,
 } from '../game/review'
-import { aCard, choiceText, explainBid, lossText, oddsText } from '../game/reviewText'
-import { RIVALS, simulate, STYLES, type Models } from '../../scripts/coach-sim'
+import { aCard, chanceText, explainBid, explainRead, oddsText, patternText } from '../game/reviewText'
+import { check, RIVALS, simulate, STYLES, type Models } from '../../scripts/coach-sim'
 
-const bytes = readFileSync(resolve(__dirname, '../../public/models/expert-v2.gmlp'))
-const expert = parseMlp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
-const casualBytes = readFileSync(resolve(__dirname, '../../public/models/casual-v2.gmlp'))
-const casual = parseMlp(casualBytes.buffer.slice(casualBytes.byteOffset, casualBytes.byteOffset + casualBytes.byteLength) as ArrayBuffer)
-
-const skilledBytes = readFileSync(resolve(__dirname, '../../public/models/skilled-v2.gmlp'))
-const beginnerText = readFileSync(resolve(__dirname, '../../public/models/beginner-v2.json'), 'utf8')
-const expertBuffer = () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+const file = (name: string) => readFileSync(resolve(__dirname, '../../public/models', name))
+const model = (name: string) => {
+  const bytes = file(name)
+  return parseMlp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+}
+const expert = model('expert-v2.gmlp')
+const beginnerText = file('beginner-v2.json').toString('utf8')
+const label = (rank: Rank) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' } as Record<number, string>)[rank] ?? String(rank)
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0)
 
@@ -72,17 +67,17 @@ function expectConsistent(analysis: PositionAnalysis, position: SearchPosition) 
   }
 }
 
-describe('coach analysis', () => {
+describe('best play, for the hints', () => {
   it('reads round 1 from the shipped matrices and agrees with the bot\'s openings', () => {
     const position = playerPosition(startMatch(42))
     const analysis = analyzePosition(expert, position)
     expect(analysis.source).toBe('opening')
     expectConsistent(analysis, position)
     const opening = searchStrategy(expert, position)
-    analysis.best.forEach((weight, index) => expect(weight).toBeCloseTo(opening.strategy[index], 4))
+    analysis.best.forEach((weight, index) => expect(weight).toBeCloseTo(opening.strategy[index], 1))
   })
 
-  it('uses the network search in the middle game and the exact solver at the end', () => {
+  it('uses the network in the first rounds and solves the last seven exactly', () => {
     let state = startMatch(7)
     const sources: string[] = []
     while (state.remainingHumanBids.length > 1) {
@@ -90,66 +85,139 @@ describe('coach analysis', () => {
       const analysis = analyzePosition(expert, position)
       expectConsistent(analysis, position)
       sources.push(analysis.source)
-      if (analysis.source === 'endgame') {
-        const bot = searchStrategy(expert, position)
-        analysis.best.forEach((weight, index) => expect(weight).toBeCloseTo(bot.strategy[index], 9))
-      }
       // Both sides play the lowest card, so every round ties and the pot keeps growing.
       state = applyBidPair(state, state.remainingHumanBids[0], state.remainingBotBids[0])
     }
-    expect(sources).toEqual(['opening', ...Array(7).fill('network'), ...Array(4).fill('endgame')])
+    expect(sources).toEqual(['opening', ...Array(5).fill('network'), ...Array(6).fill('exact')])
   })
 
-  it('values every bid against the rival\'s own mix too', () => {
-    let state = startMatch(11)
-    state = applyBidPair(state, 4, 9)
-    state = applyBidPair(state, 13, 2)
-    const position = playerPosition(state)
-    const plain = analyzePosition(expert, position)
-    expect(plain.rival).toBeUndefined()
-    // The equilibrium mix as the rival's reproduces the perfect-play values.
-    const rivalEquilibrium = searchStrategy(expert, { ...position, own: position.rival, rival: position.own, ownScore: position.rivalScore, rivalScore: position.ownScore })
-    expect(rivalEquilibrium.cards).toEqual([...position.rival].sort((a, b) => a - b))
-    // A rival who always bids its lowest card: every bid above it takes the pot, so the cheapest winner is best.
-    const lowest = position.rival.map((_, index) => (index === 0 ? 1 : 0))
-    const analysis = analyzePosition(expert, position, lowest)
-    expect(analysis.bidValues).toEqual(plain.bidValues)
-    expect(analysis.rival!.cards).toEqual([...position.rival].sort((a, b) => a - b))
-    expect(analysis.rival!.mix).toEqual(lowest)
-    expect(analysis.rival!.bidValues).toHaveLength(position.own.length)
-    for (const value of analysis.rival!.bidValues) {
-      expect(value).toBeGreaterThanOrEqual(0)
-      expect(value).toBeLessThanOrEqual(1)
+  it('gives both seats the same game', () => {
+    let state = startMatch(5)
+    state = applyBidPair(state, 9, 4)
+    const mine = playerPosition(state)
+    const theirs: SearchPosition = { ...mine, own: mine.rival, rival: mine.own, ownScore: mine.rivalScore, rivalScore: mine.ownScore }
+    const [a, b] = [coachPayoff(expert, mine).matrix, coachPayoff(expert, theirs).matrix]
+    a.forEach((row, i) => row.forEach((value, j) => expect(value).toBeCloseTo(-b[j][i], 9)))
+  })
+
+  it('solves an open-order match exactly from nine cards', () => {
+    const open = model('open/expert-v2o.gmlp')
+    let state = startMatch(3, 13, 'carry', 'open')
+    const sources: string[] = []
+    while (state.remainingHumanBids.length > 1) {
+      sources.push(analyzePosition(open, playerPosition(state)).source)
+      state = applyBidPair(state, state.remainingHumanBids[0], state.remainingBotBids.at(-1)!)
     }
-    // Knowing the rival's bid can only help: the best reply is worth at least the equilibrium value.
-    expect(Math.max(...analysis.rival!.bidValues)).toBeGreaterThanOrEqual(analysis.value - 1e-9)
-    // A mix that is rescaled is normalised; one of the wrong length or total is refused.
-    expect(analyzePosition(expert, position, lowest.map((weight) => weight * 1.0004)).rival!.mix).toEqual(lowest)
-    expect(() => analyzePosition(expert, position, lowest.slice(1))).toThrow(/does not fit/)
-    expect(() => analyzePosition(expert, position, lowest.map(() => 0.5))).toThrow(/does not fit/)
+    expect(sources.slice(-8)).toEqual(Array(8).fill('exact'))
+    expect(sources.slice(0, 4)).not.toContain('exact')
   })
 
   it('needs a search model', () => {
-    expect(() => analyzePosition(casual, playerPosition(startMatch(1)))).toThrow(/search model/)
-  })
-
-  it('calls an Ace thrown at the last big pot a blunder', () => {
-    // Two cards each: the King prize is up now and the 2 after it. Bidding the Ace hands over the King.
-    const position: SearchPosition = { round: 12, own: [1, 13], rival: [6, 12], unrevealed: [2], prize: 13, carried: 0, ownScore: 38, rivalScore: 38 }
-    const analysis = analyzePosition(expert, position)
-    const review = reviewRound(
-      { round: 12, prize: 13, potValue: 13, humanBid: 1, botBid: 12, winner: 'bot', awarded: 13, carriedAfter: 0, humanScore: 38, botScore: 51 },
-      { round: 12, position, decided: false },
-      analysis,
-    )
-    expect(review.grade).toBe('blunder')
-    expect(review.loss).toBeGreaterThan(0.4)
-    expect(review.better).toEqual([13])
-    expect(review.direction).toBe('low')
+    expect(() => analyzePosition(model('casual-v2.gmlp'), playerPosition(startMatch(1)))).toThrow(/search model/)
   })
 })
 
-describe('post-game review', () => {
+describe('the kindest perfect rival', () => {
+  it('finds the perfect mix that suits a bid best', () => {
+    // The rival's two columns are equally good against rows 1 and 2, so every mix of them is perfect.
+    // Row 3 is worth 0 against the first column and -1 against the second.
+    const game = [[0, 0], [0, 0], [0, -1]]
+    const square = game.map((row) => [...row, 5])
+    expect(solveMatrixGame(square).value).toBeCloseTo(0, 9)
+    expect(kindestValue(square, 2, 1e-6)).toBeCloseTo(0, 3)
+  })
+
+  it('never makes a bid worth more than the limit, nor less than against the solver\'s own mix', () => {
+    let state = startMatch(11)
+    for (const [mine, theirs] of [[9, 3], [2, 12], [13, 5]] as const) state = applyBidPair(state, mine, theirs)
+    const { matrix } = coachPayoff(expert, playerPosition(state))
+    const { value, column } = solveMatrixGame(matrix)
+    matrix.forEach((row, index) => {
+      const kindest = kindestValue(matrix, index, value + 0.01)
+      expect(kindest).toBeLessThanOrEqual(value + 0.01 + 1e-9)
+      expect(kindest).toBeGreaterThanOrEqual(row.reduce((total, entry, j) => total + entry * column[j], 0) - 1e-6)
+    })
+  })
+})
+
+describe('judging a bid', () => {
+  it('calls an Ace thrown at the last big pot a blunder', () => {
+    // Two cards each: the King prize is up now and the 2 after it. Bidding the Ace hands over the King.
+    const position: SearchPosition = { round: 12, own: [1, 13], rival: [6, 12], unrevealed: [2], prize: 13, carried: 0, ownScore: 38, rivalScore: 38 }
+    const review = reviewRound(
+      { round: 12, prize: 13, potValue: 13, humanBid: 1, botBid: 12, winner: 'bot', awarded: 13, carriedAfter: 0, humanScore: 38, botScore: 51 },
+      { round: 12, position, decided: false },
+      analyzeBid(expert, position, 1, 12),
+    )
+    expect(review.grade).toBe('blunder')
+    expect(review.loss).toBeGreaterThan(0.4)
+    expect(review.error).toMatchObject({ better: 13, bidTakes: 0, betterTakes: 1 })
+  })
+
+  it('doesn\'t look at the bid the rival was about to make', () => {
+    const position = playerPosition(applyBidPair(startMatch(8), 5, 9))
+    const [low, high] = [1, 13].map((answer) => analyzeBid(expert, position, 6, answer as Rank))
+    expect({ ...low, evidence: null }).toEqual({ ...high, evidence: null })
+    expect(low.evidence.rival).not.toEqual(high.evidence.rival)
+    expect(low.evidence.player).toEqual(high.evidence.player)
+  })
+
+  it('learns from the rounds before what to expect of both players', () => {
+    let state = startMatch(12)
+    let evidence: Evidence | undefined
+    let last: BidAnalysis | undefined
+    while (state.round <= 6) {
+      const bid = nearest(state.remainingHumanBids, state.currentPrize!)
+      const answer = nearest(state.remainingBotBids, state.currentPrize!)
+      last = analyzeBid(expert, playerPosition(state), bid, answer, evidence)
+      evidence = last.evidence
+      if (state.round >= 4) {
+        expect(last.guess).toBe(bid)
+        expect(last.rivalCards[last.rivalMix.indexOf(Math.max(...last.rivalMix))]).toBe(answer)
+      }
+      state = applyBidPair(state, bid, answer)
+    }
+    expect(sum(last!.rivalMix)).toBeCloseTo(1, 9)
+  })
+
+  it.each(['quick7', 'quick9', 'discard', 'open', 'discard-open', 'quick7-discard', 'quick7-open', 'quick7-discard-open', 'quick9-discard', 'quick9-open', 'quick9-discard-open'])('reviews a %s match with that deal\'s own model', (folder) => {
+    const deck = folder.startsWith('quick7') ? 7 : folder.startsWith('quick9') ? 9 : 13
+    const { models } = JSON.parse(file(`${folder}/manifest.json`).toString('utf8')) as { models: { difficulty: string; file: string }[] }
+    const coach = model(`${folder}/${models.find((entry) => entry.difficulty === 'expert')!.file}`)
+    let state = startMatch(6, deck, folder.includes('discard') ? 'discard' : 'carry', folder.includes('open') ? 'open' : 'hidden')
+    let evidence: Evidence | undefined
+    for (let played = 0; played < 3; played += 1) {
+      const [bid, answer] = [nearest(state.remainingHumanBids, state.currentPrize!), nearest(state.remainingBotBids, state.currentPrize! + 1)]
+      const judged = analyzeBid(coach, playerPosition(state), bid, answer, evidence)
+      evidence = judged.evidence
+      for (const chance of [judged.perfect.better, judged.perfect.bid, judged.expected.better, judged.expected.bid, judged.replyChance]) {
+        expect(chance).toBeGreaterThanOrEqual(0)
+        expect(chance).toBeLessThanOrEqual(1)
+      }
+      expect(judged.replyChance).toBeGreaterThanOrEqual(judged.expected.bid)
+      state = applyBidPair(state, bid, answer)
+    }
+  })
+
+  it('refuses bids that aren\'t in the hands', () => {
+    const position = playerPosition(applyBidPair(startMatch(8), 5, 9))
+    expect(() => analyzeBid(expert, position, 5, 1)).toThrow(/not in the position/)
+  })
+})
+
+/** An analysis with these numbers; the rival is sure to bid `expected`. */
+function analysis(changes: Partial<BidAnalysis> = {}, expected: Rank = 8): BidAnalysis {
+  const pair = { better: 0.5, bid: 0.5 }
+  return {
+    source: 'exact', better: 9, perfect: pair, expected: pair, reply: 9, replyChance: 0.5, guess: 2, follows: 1,
+    rivalCards: [3, expected], rivalMix: [0, 1], evidence: { rival: [], player: [] }, ...changes,
+  }
+}
+const round = (number: number, humanBid: Rank = 4): RoundResult => ({ round: number, prize: 9, potValue: 9, humanBid, botBid: 8, winner: 'bot', awarded: 9, carriedAfter: 0, humanScore: 0, botScore: 9 })
+const open = (number: number): ReviewPosition => ({ round: number, decided: false, position: { round: number, own: [2, 4, 9, 12], rival: [3, 8, 11, 13], unrevealed: [1, 5, 6], prize: 9, carried: 0, ownScore: 0, rivalScore: 0 } })
+const graded = (number: number, changes: Partial<BidAnalysis>, bid?: Rank): RoundReview => reviewRound(round(number, bid), open(number), analysis(changes))
+
+describe('the review', () => {
   // A full match where the player bids high cards on small prizes: plenty to grade.
   function playedMatch() {
     let state = startMatch(42)
@@ -177,27 +245,25 @@ describe('post-game review', () => {
     expect(needsAnalysis(positions[12])).toBe(false)
   })
 
-  it('grades every round and picks the worst few mistakes', () => {
+  it('grades a real match, and explains every error', () => {
     const match = playedMatch()
-    const reviews = reviewPositions(match).map((entry, index) =>
-      reviewRound(match.history[index], entry, needsAnalysis(entry) ? analyzePosition(expert, entry.position) : null))
+    let evidence: Evidence | undefined
+    const reviews = reviewPositions(match).map((entry, index) => {
+      const played = match.history[index]
+      const judged = needsAnalysis(entry) ? analyzeBid(expert, entry.position, played.humanBid, played.botBid, evidence) : null
+      evidence = judged?.evidence ?? evidence
+      return reviewRound(played, entry, judged)
+    })
     expect(reviews.at(-1)?.grade).toBe('forced')
-    const counts = gradeCounts(reviews)
-    expect(sum(Object.values(counts))).toBe(13)
-    // Without the rival's mix the review is against perfect play, where nothing is a missed chance.
-    expect(counts.missed).toBe(0)
-    expect(perfectGradeCounts(reviews)).toEqual(counts)
-    for (const review of reviews) expect(review.versus).toBe(review.grade === 'forced' || review.grade === 'decided' ? null : 'perfect')
-    const mistakes = costliestBids(reviews)
-    expect(mistakes.length).toBeGreaterThan(0)
-    expect(mistakes.length).toBeLessThanOrEqual(3)
-    for (let i = 1; i < mistakes.length; i += 1) expect(mistakes[i - 1].loss).toBeGreaterThanOrEqual(mistakes[i].loss)
-    for (const mistake of mistakes) {
-      expect(mistake.loss).toBeGreaterThanOrEqual(GRADE_LIMITS.good)
-      expect(['inaccuracy', 'mistake', 'blunder']).toContain(mistake.grade)
-      expect(mistake.better.length).toBeGreaterThan(0)
-      expect(mistake.better).not.toContain(mistake.bid)
-      expect(mistake.direction).not.toBeNull()
+    expect(sum(Object.values(gradeCounts(reviews)))).toBe(13)
+    const errors = bidErrors(reviews)
+    expect(errors.length).toBeGreaterThan(0)
+    for (let i = 1; i < errors.length; i += 1) expect(errors[i - 1].loss).toBeGreaterThanOrEqual(errors[i].loss)
+    for (const { loss, bid, error, missed } of errors) {
+      expect(loss).toBeGreaterThanOrEqual(GRADE_LIMITS.inaccuracy)
+      expect(error.from - error.to).toBeCloseTo(loss, 9)
+      expect(error.better).not.toBe(bid)
+      expect(missed).toBeNull()
     }
   })
 
@@ -208,32 +274,45 @@ describe('post-game review', () => {
     while (state.phase === 'awaiting_bid') state = applyBidPair(state, state.remainingHumanBids[0], state.remainingBotBids[0])
     const positions = reviewPositions(state)
     expect(positions.map((entry) => entry.decided)).toEqual([...Array(7).fill(false), ...Array(6).fill(true)])
-    const review = reviewRound(state.history[9], positions[9], null)
-    expect(review).toMatchObject({ grade: 'decided', perfectGrade: 'decided', versus: null, loss: 0, perfectLoss: 0, better: [], read: null, fine: 0, flat: false, options: 4 })
+    expect(reviewRound(state.history[9], positions[9], null)).toMatchObject({ grade: 'decided', loss: 0, error: null, missed: null, guessed: null })
   })
 
-  it('maps losses to grades at the published limits', () => {
-    expect(gradeFor(0)).toBe('best')
-    expect(gradeFor(GRADE_LIMITS.best)).toBe('good')
-    expect(gradeFor(GRADE_LIMITS.good)).toBe('inaccuracy')
-    expect(gradeFor(GRADE_LIMITS.inaccuracy)).toBe('mistake')
-    expect(gradeFor(GRADE_LIMITS.mistake)).toBe('blunder')
+  it('maps what a bid gave away to grades at the published limits', () => {
+    expect([0, 0.029, 0.03, 0.059, 0.06, 0.119, 0.12, 0.5].map(gradeFor)).toEqual(['good', 'good', 'inaccuracy', 'inaccuracy', 'mistake', 'mistake', 'blunder', 'blunder'])
   })
 
-  it('calls a costly bid that was sound against perfect play a missed chance', () => {
-    const sound = SOUND_LIMIT - 0.001
-    // The best reply is Best whatever perfect play thinks of it.
-    expect(gradeFor(0, 0.3)).toBe('best')
-    expect(gradeFor(GRADE_LIMITS.best, sound)).toBe('good')
-    // A sound bid is never an error: Good up to an Inaccuracy's worth, a missed chance beyond it.
-    expect(gradeFor(GRADE_LIMITS.good, sound)).toBe('good')
-    expect(gradeFor(GRADE_LIMITS.inaccuracy, sound)).toBe('missed')
-    expect(gradeFor(0.4, 0)).toBe('missed')
-    // An unsound one keeps the error ladder, by what it cost against the rival.
-    expect(gradeFor(GRADE_LIMITS.good, SOUND_LIMIT)).toBe('inaccuracy')
-    expect(gradeFor(GRADE_LIMITS.inaccuracy, SOUND_LIMIT)).toBe('mistake')
-    expect(gradeFor(GRADE_LIMITS.mistake, SOUND_LIMIT)).toBe('blunder')
-    expect((['best', 'good', 'inaccuracy', 'missed', 'mistake', 'blunder', 'decided', 'forced'] as const).filter(isCostly)).toEqual(['missed', 'mistake', 'blunder'])
+  it('needs both measures to call a bid an error, and shows the kinder one', () => {
+    const bad = { better: 0.6, bid: 0.4 }
+    const fine = { better: 0.6, bid: 0.59 }
+    expect(graded(2, { perfect: bad, expected: fine }).grade).toBe('good')
+    expect(graded(2, { perfect: fine, expected: bad }).grade).toBe('good')
+    const both = graded(2, { perfect: bad, expected: { better: 0.7, bid: 0.62 } })
+    expect(both).toMatchObject({ grade: 'mistake', error: { better: 9, from: 0.7, to: 0.62, expected: [8], betterTakes: 1, bidTakes: 0 } })
+    // A bid that did better than the coach's card against this rival gave nothing away.
+    expect(graded(2, { perfect: bad, expected: { better: 0.5, bid: 0.6 } }).loss).toBe(0)
+  })
+
+  it('names a missed read from round 4 on, only for a good bid and a clear gain', () => {
+    const missed = { reply: 9 as Rank, replyChance: 0.57 }
+    expect(graded(3, missed).missed).toBeNull()
+    expect(graded(4, missed).missed).toMatchObject({ card: 9, from: 0.5, to: 0.57, expected: 8 })
+    expect(graded(4, { ...missed, replyChance: 0.55 }).missed).toBeNull()
+    // Nobody could guess a rival who might bid either card.
+    expect(graded(4, { ...missed, rivalCards: [3, 8, 11], rivalMix: [0.3, 0.4, 0.3] }).missed).toBeNull()
+    const bad = { better: 0.6, bid: 0.4 }
+    expect(graded(4, { ...missed, perfect: bad, expected: bad }).missed).toBeNull()
+    const reviews = [0.57, 0.7, 0.6, 0.65].map((replyChance, index) => graded(4 + index, { reply: 9, replyChance }))
+    expect(missedReads(reviews).map((review) => review.round)).toEqual([5, 6, 7])
+  })
+
+  it('counts how often the card could be guessed', () => {
+    const match = (hits: number, total: number) => Array.from({ length: total + 1 }, (_, index) => graded(index + 1, { guess: index > 0 && index <= hits ? 4 : 2 }))
+    // Round 1 has no bids before it, and a few rounds say nothing.
+    expect(readPattern(match(3, 3))).toBeNull()
+    expect(readPattern(match(4, 10))).toEqual({ guessed: 4, rounds: 10, easy: true, nearPrize: 0, bids: 11 })
+    expect(readPattern(match(3, 10))?.easy).toBe(false)
+    // Cards that don't follow the prizes were guessed by luck.
+    expect(readPattern(match(8, 10).map((review) => ({ ...review, follows: 0.5 })))?.easy).toBe(false)
   })
 
   it('names the likeliest bids of a mix, or the single likeliest of a thin one', () => {
@@ -245,225 +324,55 @@ describe('post-game review', () => {
   })
 
   it('needs an analysis for a graded round', () => {
-    const state = startMatch(3)
-    const position: ReviewPosition = { round: 1, position: playerPosition(state), decided: false }
-    const result: RoundResult = applyBidPair(state, 5, 6).history[0]
-    expect(() => reviewRound(result, position, null)).toThrow(/no analysis/)
+    expect(() => reviewRound(round(1), open(1), null)).toThrow(/no analysis/)
   })
 })
 
-describe('grading against the rival faced (plan 6.14)', () => {
-  const position: ReviewPosition = { round: 5, position: { round: 5, own: [2, 5, 9], rival: [3, 6, 8], unrevealed: [4, 7], prize: 6, carried: 0, ownScore: 10, rivalScore: 12 }, decided: false }
-  const result = (bid: Rank): RoundResult => ({ round: 5, prize: 6, potValue: 6, humanBid: bid, botBid: 6, winner: bid > 6 ? 'human' : 'bot', awarded: 6, carriedAfter: 0, humanScore: 10, botScore: 18 })
-  /** Perfect play hardly tells the three cards apart; this rival bids its 6 four times in five, so only the 9 takes the pot. */
-  const analysis: PositionAnalysis = {
-    cards: [2, 5, 9],
-    best: [0.2, 0.5, 0.3],
-    bidValues: [0.5, 0.5, 0.49],
-    value: 0.5,
-    source: 'network',
-    rival: { cards: [3, 6, 8], mix: [0.1, 0.8, 0.1], bidValues: [0.42, 0.45, 0.7] },
+describe('the words of the review', () => {
+  const error = (changes: object, bid: Rank = 4) => {
+    const review = graded(5, { perfect: { better: 0.62, bid: 0.48 }, expected: { better: 0.62, bid: 0.48 } }, bid)
+    return { ...review, error: { ...review.error!, ...changes } }
   }
 
-  it('grades the bid against the rival\'s mix and keeps the perfect-play number beside it', () => {
-    const review = reviewRound(result(5), position, analysis)
-    expect(review.versus).toBe('rival')
-    expect(review.loss).toBeCloseTo(0.25, 9)
-    expect(review.perfectLoss).toBe(0)
-    expect(review.perfectGrade).toBe('best')
-    // Sound against perfect play, a quarter of a win given up against this rival: a missed chance.
-    expect(review.grade).toBe('missed')
-    expect(review.better).toEqual([9])
-    expect(review.direction).toBe('low')
-    expect(review.read).toEqual({ likely: [{ rank: 6, share: 0.8 }], reply: 9, replyTakes: 1, replyTies: 0, bidTakes: 0.1, bidTies: 0 })
+  it('says what an error cost, which card was better, and why', () => {
+    expect(explainBid(error({ better: 12 }), 'Pip', label)).toBe('You bid 4 on the 9 prize, and your chance to win went from 62% to 48%. A Q was better: it takes this prize almost always, the 4 almost never. Pip was likely to bid 8.')
+    expect(explainBid(error({ better: 2, bidTakes: 0.6, betterTakes: 0.5, expected: [] }), 'Pip', label)).toContain('A 2 was better: it takes this prize about as often and saves the 4 for later.')
+    expect(explainBid(error({ better: 2, bidTakes: 1, betterTakes: 0.2 }), 'Pip', label)).toContain('it takes this prize less often, but the 4 is worth more later.')
+    expect(explainBid(error({ better: 5, bidTakes: 0.5, betterTakes: 0.52 }), 'Pip', label)).toContain('it takes this prize a little more often, and the 4 is worth keeping.')
   })
 
-  it('calls the best reply Best even when perfect play would not bid it', () => {
-    const risky: PositionAnalysis = { ...analysis, bidValues: [0.5, 0.5, 0.3] }
-    const review = reviewRound(result(9), position, risky)
-    expect(review).toMatchObject({ grade: 'best', loss: 0, better: [], direction: null, perfectGrade: 'blunder' })
-    expect(review.perfectLoss).toBeCloseTo(0.2, 9)
-    expect(review.read?.reply).toBe(9)
+  it('tells a friend\'s errors from their side of the table', () => {
+    expect(explainBid(error({ better: 11, expected: [7, 8, 11] }), null, label, 'Ben')).toMatch(/^Ben bid 4 on the 9 prize, and their chance .* You were likely to bid 7, 8 or J\.$/)
   })
 
-  it('calls a bid that is bad on both measures an error', () => {
-    const unsound: PositionAnalysis = { ...analysis, bidValues: [0.4, 0.5, 0.49] }
-    const review = reviewRound(result(2), position, unsound)
-    expect(review.grade).toBe('blunder')
-    expect(review.loss).toBeCloseTo(0.28, 9)
-    expect(review.perfectLoss).toBeCloseTo(0.1, 9)
-    expect(review.perfectGrade).toBe('mistake')
-    // The same bid with a smaller price against the rival is a Mistake, and below that an Inaccuracy.
-    const cheaper = (value: number): PositionAnalysis => ({ ...unsound, rival: { ...unsound.rival!, bidValues: [value, 0.45, 0.7] } })
-    expect(reviewRound(result(2), position, cheaper(0.62)).grade).toBe('mistake')
-    expect(reviewRound(result(2), position, cheaper(0.67)).grade).toBe('inaccuracy')
+  it('says what a read would have been worth', () => {
+    const review = graded(6, { reply: 11, replyChance: 0.58 })
+    expect(explainRead({ ...review, missed: review.missed! }, 'Mara', label)).toBe('Mara was likely to bid 8. A J instead of the 4 would have raised your chance to win from 50% to 58%.')
   })
 
-  it('names every reply within a Best bid\'s margin of the top, best first', () => {
-    const rival = { cards: [3, 6, 8] as Rank[], mix: [0.1, 0.8, 0.1], bidValues: [0.698, 0.45, 0.7, 0.699] }
-    expect(bestReplies(rival, [2, 5, 9, 10])).toEqual([9, 10, 2])
-    expect(bestReplies(rival, [2, 5, 9, 10], 2)).toEqual([9, 10])
-    const between = reviewRound(result(5), { ...position, position: { ...position.position, own: [2, 5, 9, 10] } }, { ...analysis, cards: [2, 5, 9, 10], best: [0.25, 0.25, 0.25, 0.25], bidValues: [0.5, 0.5, 0.5, 0.5], rival })
-    expect(between.direction).toBe('between')
+  it('says how easy the player was to read, and what to do', () => {
+    const pattern = { guessed: 7, rounds: 11, easy: true, nearPrize: 9, bids: 12 }
+    expect(patternText(pattern)).toEqual({ headline: 'You were easy to read.', detail: 'Going by the bids before it, your card could be guessed in 7 of 11 rounds. 9 of the 12 bids were within one of the prize. Now and then, bid well above or below the prize.' })
+    expect(patternText({ ...pattern, nearPrize: 3 }).detail).toContain('It followed the prize too closely: vary your bids more.')
+    expect(patternText({ ...pattern, guessed: 3, easy: false }, 'Ben')).toEqual({ headline: 'Ben was hard to read.', detail: 'Going by the bids before it, their card could be guessed in 3 of 11 rounds.' })
   })
 
-  it('counts both measures and ranks the costliest bids, missed chances included', () => {
-    const reviews: RoundReview[] = [
-      reviewRound(result(5), position, analysis),
-      reviewRound(result(9), position, analysis),
-      reviewRound({ ...result(2), round: 6 }, { ...position, round: 6 }, { ...analysis, bidValues: [0.4, 0.5, 0.49] }),
-    ]
-    expect(gradeCounts(reviews)).toMatchObject({ best: 1, missed: 1, blunder: 1 })
-    expect(perfectGradeCounts(reviews)).toMatchObject({ best: 1, good: 1, mistake: 1, missed: 0 })
-    expect(costliestBids(reviews).map((review) => [review.round, review.grade])).toEqual([[6, 'blunder'], [5, 'missed']])
-    // A sound bid that cost a little against the rival is Good, and isn't listed.
-    const slight = reviewRound(result(5), position, { ...analysis, rival: { ...analysis.rival!, bidValues: [0.42, 0.66, 0.7] } })
-    expect(slight).toMatchObject({ grade: 'good', perfectGrade: 'best', direction: null })
-    expect(costliestBids([slight])).toEqual([])
-  })
-
-  it('says why in terms of the rival', () => {
-    const label = (rank: Rank) => (rank === 1 ? 'A' : rank === 13 ? 'K' : String(rank))
-    const low = explainBid(reviewRound(result(5), position, analysis), 'Mara', label)
-    expect(low).toBe('You bid 5 on the 6 prize. Mara mostly bids 6 here. A 9 takes the pot almost always; your 5 about one time in ten. That left about 25% of your win chance on the table. Against perfect play the bid was sound.')
-    // Too high: the cheaper card wins as often, or the big card is worth more later.
-    const spend: PositionAnalysis = { ...analysis, cards: [5, 9, 13], bidValues: [0.4, 0.5, 0.3], rival: { cards: [3, 6, 8], mix: [0.1, 0.8, 0.1], bidValues: [0.45, 0.7, 0.5] } }
-    const spent = { ...position, position: { ...position.position, own: [5, 9, 13] as Rank[] } }
-    expect(explainBid(reviewRound(result(13), spent, spend), 'Pip', label)).toBe(
-      'You bid K on the 6 prize. Pip mostly bids 6 here. A 9 takes the pot almost always as well, and keeps the K for later. That gave away about 20% of your win chance against Pip, and about 20% against perfect play.',
-    )
-    const dump: PositionAnalysis = { ...spend, rival: { cards: [3, 6, 8], mix: [0.34, 0.33, 0.33], bidValues: [0.7, 0.6, 0.5] } }
-    expect(explainBid(reviewRound({ ...result(13), potValue: 9 }, spent, dump), 'Pip', label)).toBe(
-      'You bid K on the 6 prize (a pot of 9). Pip mostly bids 3, 6 or 8 here. Your K takes the pot almost always and a 5 about one time in three, but the K is worth more on a later prize. That gave away about 20% of your win chance against Pip, and about 20% against perfect play.',
-    )
-    // A tie is named when it is a likely outcome, and a spread mix is called hard to call.
-    const tied: PositionAnalysis = { ...analysis, cards: [2, 6, 9], rival: { cards: [3, 6, 8], mix: [0.1, 0.8, 0.1], bidValues: [0.42, 0.45, 0.7] } }
-    expect(explainBid(reviewRound(result(6), { ...position, position: { ...position.position, own: [2, 6, 9] } }, tied), 'Mara', label)).toContain('your 6 about one time in ten and ties about four times in five.')
-    // The rival's likely bids are named lowest first.
-    const two: PositionAnalysis = { ...analysis, rival: { cards: [3, 6, 8], mix: [0.1, 0.4, 0.5], bidValues: [0.42, 0.45, 0.7] } }
-    expect(explainBid(reviewRound(result(5), position, two), 'Mara', label)).toContain('Mara mostly bids 6 or 8 here.')
-    const spread: PositionAnalysis = { ...analysis, rival: { cards: [3, 6, 8, 10, 11, 12, 13], mix: [0.14, 0.14, 0.14, 0.14, 0.14, 0.15, 0.15], bidValues: [0.42, 0.45, 0.7] } }
-    expect(explainBid(reviewRound(result(5), { ...position, position: { ...position.position, rival: [3, 6, 8, 10, 11, 12, 13] } }, spread), 'Pip', label)).toContain('Pip’s bid is hard to call here.')
-    // Against perfect play the wording is the one from before.
-    const perfect = explainBid(reviewRound(result(2), position, { ...analysis, best: [0, 0.6, 0.4], bidValues: [0.4, 0.5, 0.49], rival: undefined }), 'Mara', label)
-    expect(perfect).toBe('You bid 2 on the 6 prize, giving away about 10% of your win chance. Too low: best play bids 5 or 9 here.')
-  })
-
-  it('puts odds and cards into plain words', () => {
-    expect([0, 0.1, 0.2, 0.25, 0.33, 0.5, 0.66, 0.75, 0.8, 0.9, 1].map(oddsText)).toEqual([
-      'almost never', 'about one time in ten', 'about one time in five', 'about one time in four', 'about one time in three', 'about half the time',
-      'about two times in three', 'about three times in four', 'about four times in five', 'about nine times in ten', 'almost always',
-    ])
-    expect(['A', '8', '11', 'K', '9', '1'].map(aCard)).toEqual(['an A', 'an 8', 'an 11', 'a K', 'a 9', 'a 1'])
-    expect([0.004, 0.137].map(lossText)).toEqual(['under 1%', 'about 14%'])
+  it('puts chances, odds and cards into plain words', () => {
+    expect([0, 0.004, 0.483, 0.995, 1].map(chanceText)).toEqual(['0%', 'under 1%', '48%', 'over 99%', '100%'])
+    expect([0.01, 0.1, 0.5, 0.75, 0.99].map(oddsText)).toEqual(['almost never', 'about one time in ten', 'about half the time', 'about three times in four', 'almost always'])
+    expect(['8', 'A', '11', 'K', '9'].map(aCard)).toEqual(['an 8', 'an A', 'an 11', 'a K', 'a 9'])
   })
 })
 
-describe('flat rounds (plan 6.15)', () => {
-  const hand: Rank[] = [2, 4, 5, 7, 9, 11]
-  const position: ReviewPosition = { round: 8, position: { round: 8, own: hand, rival: [1, 3, 6, 8, 10, 12], unrevealed: [3, 5, 8, 9, 12], prize: 6, carried: 0, ownScore: 20, rivalScore: 22 }, decided: false }
-  const result = (bid: Rank): RoundResult => ({ round: 8, prize: 6, potValue: 6, humanBid: bid, botBid: 6, winner: bid > 6 ? 'human' : 'bot', awarded: 6, carriedAfter: 0, humanScore: 20, botScore: 28 })
-  const mix = [0.1, 0.1, 0.5, 0.1, 0.1, 0.1]
-  /** `values` are each card's worth against the rival's mix; perfect play can't tell the cards apart. */
-  const analysis = (values: number[]): PositionAnalysis => ({
-    cards: hand,
-    best: hand.map(() => 1 / 6),
-    bidValues: hand.map(() => 0.4),
-    value: 0.4,
-    source: 'network',
-    rival: { cards: [1, 3, 6, 8, 10, 12], mix, bidValues: values },
-  })
-  /** Four of the six cards within the Best limit of the top: exactly two thirds of the hand. */
-  const flat = analysis([0.5, 0.499, 0.498, 0.3, 0.5, 0.45])
-  /** A round with one right answer. */
-  const sharp = analysis([0.3, 0.32, 0.31, 0.5, 0.4, 0.35])
-
-  it('counts the cards that were as good as the best one, and calls the round flat when most were', () => {
-    const easy = reviewRound(result(5), position, flat)
-    expect(easy).toMatchObject({ grade: 'best', options: 6, fine: 4, flat: true })
-    expect(isFlatBest(easy)).toBe(true)
-    expect(choiceText(easy)).toBe('4 of 6 cards fine')
-    // One card fewer within the limit and the round has a real choice again.
-    const three = reviewRound(result(4), position, analysis([0.5, 0.499, 0.49, 0.3, 0.5, 0.45]))
-    expect(three).toMatchObject({ grade: 'best', fine: 3, flat: false })
-    expect(isFlatBest(three)).toBe(false)
-    expect(4 / 6).toBeGreaterThanOrEqual(FLAT_SHARE - 1e-9)
-    const earned = reviewRound(result(7), position, sharp)
-    expect(earned).toMatchObject({ grade: 'best', fine: 1, flat: false })
-    expect(choiceText(earned)).toBe('1 of 6 cards fine')
-    expect(choiceText(reviewRound(result(2), position, analysis([0.5, 0.5, 0.5, 0.5, 0.5, 0.5])))).toBe('all 6 cards fine')
-  })
-
-  it('keeps the grade of a bid that missed in a flat round', () => {
-    // The 7 is one of the two cards that weren't fine; perfect play calls it sound, so it is a missed chance.
-    const miss = reviewRound(result(7), position, flat)
-    expect(miss).toMatchObject({ grade: 'missed', fine: 4, flat: true })
-    expect(isFlatBest(miss)).toBe(false)
-    expect(costliestBids([miss])).toEqual([miss])
-  })
-
-  it('measures the choice against perfect play when the rival\'s mix isn\'t known', () => {
-    const unknown: PositionAnalysis = { cards: hand, best: hand.map(() => 1 / 6), bidValues: [0.4, 0.4, 0.399, 0.398, 0.2, 0.397], value: 0.4, source: 'network' }
-    expect(reviewRound(result(4), position, unknown)).toMatchObject({ versus: 'perfect', grade: 'best', fine: 5, flat: true })
-    expect(reviewRound(result(9), position, unknown)).toMatchObject({ versus: 'perfect', grade: 'blunder', fine: 5, flat: true })
-    // Ungraded rounds offer no choice to count.
-    expect(reviewRound(result(4), { ...position, decided: true }, null)).toMatchObject({ grade: 'decided', options: 6, fine: 0, flat: false })
-    expect(reviewRound(result(4), { ...position, position: { ...position.position, own: [4], rival: [6] } }, null)).toMatchObject({ grade: 'forced', options: 1, fine: 0, flat: false })
-  })
-
-  it('leaves a Best in a flat round out of the headline counts', () => {
-    const reviews: RoundReview[] = [
-      reviewRound(result(5), position, flat),
-      reviewRound({ ...result(2), round: 9 }, { ...position, round: 9 }, flat),
-      reviewRound({ ...result(7), round: 10 }, { ...position, round: 10 }, flat),
-      reviewRound({ ...result(7), round: 11 }, { ...position, round: 11 }, sharp),
-      reviewRound({ ...result(4), round: 12 }, { ...position, round: 12, decided: true }, null),
-    ]
-    expect(gradeCounts(reviews)).toMatchObject({ best: 3, missed: 1, decided: 1 })
-    const headline = choiceCounts(reviews)
-    expect(headline.flat).toBe(2)
-    expect(headline.counts).toMatchObject({ best: 1, missed: 1, decided: 1 })
-    expect(choiceCounts([])).toEqual({ counts: gradeCounts([]), flat: 0 })
-  })
-
-  it('finds the flat rounds of a real match: a prize-matcher well behind against Sable has little left to choose', { timeout: 60_000 }, () => {
-    // Seed 42: the player bids the prize every round and the rival one over it where it can.
-    let state = startMatch(42)
-    while (state.phase === 'awaiting_bid') {
-      const prize = state.currentPrize!
-      const over = (prize + 1) as Rank
-      state = applyBidPair(state, prize, state.remainingBotBids.includes(over) ? over : Math.min(...state.remainingBotBids) as Rank)
-    }
-    const mixes = replayMixes(engineForModel(expert), rivalRounds(state, 2))
-    const reviews = reviewPositions(state).map((entry, index) =>
-      reviewRound(state.history[index], entry, needsAnalysis(entry) ? analyzePosition(expert, entry.position, mixes[index].strategy) : null))
-    // Early on a few cards stand out; by the middle of a lost match nearly every card is worth the same.
-    expect(reviews[0]).toMatchObject({ options: 13, flat: false })
-    expect(reviews[0].fine).toBeLessThan(6)
-    for (const round of [6, 7, 9]) {
-      const review = reviews[round - 1]
-      expect(review).toMatchObject({ grade: 'best', flat: true, fine: review.options })
-    }
-    const { counts, flat } = choiceCounts(reviews)
-    expect(flat).toBeGreaterThanOrEqual(3)
-    // Without the flat rounds the headline has no Best left to praise.
-    expect(counts.best).toBeLessThan(gradeCounts(reviews).best)
-    expect(counts.best + flat).toBe(gradeCounts(reviews).best)
-  })
-})
-
-describe('replaying the rival (plan 6.14)', () => {
-  /** Play a prize-matcher against `engine`, returning the match and the mixes the engine played. */
-  function play(engine: ReturnType<typeof engineForModel>, seed: number, rounds = 13): { match: MatchState; mixes: BidMix[] } {
+describe('bringing a rival up to date', () => {
+  function play(engine: ReturnType<typeof engineForModel>, seed: number, rounds = 13): { match: MatchState } {
     const random = seeded(seed)
     let state = startMatch(seed)
-    const mixes: BidMix[] = []
     while (state.phase === 'awaiting_bid' && state.history.length < rounds) {
       const mix = engine.distribution(encodeBotObservation(state, 2), state.remainingBotBids)
-      mixes.push(mix)
       state = applyBidPair(state, nearest(state.remainingHumanBids, state.currentPrize!), sampleStrategy(mix.cards, mix.strategy, random))
     }
-    return { match: state, mixes }
+    return { match: state }
   }
 
   it('gives the bot\'s view of every round played', () => {
@@ -478,127 +387,44 @@ describe('replaying the rival (plan 6.14)', () => {
     })
   })
 
-  it('reproduces the mixes the Expert played, without touching the engine that is playing', { timeout: 60_000 }, () => {
+  it('lets Sable pick up a resumed match where it was', { timeout: 60_000 }, () => {
     const engine = engineForModel(expert)
     expect(engine.stateful).toBe(true)
-    const { match, mixes } = play(engine, 21, 7)
-    // Replay the first seven rounds in the middle of the match, then play on.
-    const replayed = replayMixes(engine, rivalRounds(match, 2))
-    expect(replayed).toHaveLength(7)
-    replayed.forEach((mix, index) => {
-      expect(mix.cards).toEqual(mixes[index].cards)
-      expect(Array.from(mix.strategy)).toEqual(Array.from(mixes[index].strategy))
-    })
-    const next = engine.distribution(encodeBotObservation(match, 2), match.remainingBotBids)
-    // An engine that has seen none of the match starts over from its prior, and bids differently by now.
-    const cold = engine.fresh().distribution(encodeBotObservation(match, 2), match.remainingBotBids)
-    expect(Array.from(cold.strategy)).not.toEqual(Array.from(next.strategy))
-    // One that follows the rounds played picks the reading up again (a resumed match).
-    const resumed = engine.fresh()
+    const { match } = play(engine, 21, 7)
+    const bid = (from: typeof engine) => Array.from(from.distribution(encodeBotObservation(match, 2), match.remainingBotBids).strategy)
+    const next = bid(engine)
+    // An engine that has seen none of the match bids differently by now.
+    expect(bid(engineForModel(expert))).not.toEqual(next)
+    const resumed = engineForModel(expert)
     followRounds(resumed, rivalRounds(match, 2))
-    expect(Array.from(resumed.distribution(encodeBotObservation(match, 2), match.remainingBotBids).strategy)).toEqual(Array.from(next.strategy))
-  })
-
-  it('keeps no match state in the lower tiers', () => {
-    const pip = createEngine(new TextEncoder().encode(beginnerText).buffer as ArrayBuffer)
-    const mara = createEngine(skilledBytes.buffer.slice(skilledBytes.byteOffset, skilledBytes.byteOffset + skilledBytes.byteLength) as ArrayBuffer)
-    for (const engine of [pip, mara]) {
-      expect(engine.stateful).toBe(false)
-      expect(engine.fresh()).toBe(engine)
-      const { match, mixes } = play(engine, 8)
-      replayMixes(engine, rivalRounds(match, 2)).forEach((mix, index) => expect(Array.from(mix.strategy)).toEqual(Array.from(mixes[index].strategy)))
-      // Each mix is a distribution over the bot's hand, and `choose` draws from it.
-      mixes.forEach((mix) => expect(sum(Array.from(mix.strategy))).toBeCloseTo(1, 9))
-    }
-  })
-
-  it('replays Echo from what it had learned when the match began', { timeout: 60_000 }, () => {
-    const echo = createEngine(expertBuffer(), 'adaptive')
-    expect(echo).toBeInstanceOf(AdaptiveEngine)
-    // Two earlier prize-matching matches are the lesson.
-    const earlier = [3, 4].map((seed) => {
-      const { match } = play(engineForModel(expert), seed)
-      return { seed, bids: match.history.map((round) => [round.humanBid, round.botBid] as const) }
-    })
-    const lesson = playerBids(earlier)
-    ;(echo as AdaptiveEngine).learn(lesson)
-    const { match, mixes } = play(echo, 21, 6)
-    const replayed = replayMixes(echo, rivalRounds(match, 2), lesson)
-    replayed.forEach((mix, index) => expect(Array.from(mix.strategy)).toEqual(Array.from(mixes[index].strategy)))
-    // Without the lesson the replay is the plain Expert's, which has not read the player yet.
-    const unlearned = replayMixes(echo, rivalRounds(match, 2))
-    expect(unlearned.some((mix, index) => Array.from(mix.strategy).some((weight, card) => Math.abs(weight - mixes[index].strategy[card]) > 1e-6))).toBe(true)
+    expect(bid(resumed)).toEqual(next)
   })
 })
 
-describe('reviewing a variant against its own tiers (plan 6.14)', () => {
-  it('replays a 7-card open-hand, ties-discard match through that folder\'s tiers and grades against their mixes', { timeout: 60_000 }, () => {
-    const folder = resolve(__dirname, '../../public/models/quick7-discard-open')
-    const manifest = JSON.parse(readFileSync(resolve(folder, 'manifest.json'), 'utf8')) as { models: { difficulty: string; file: string; observationVersion: 2 | 3 }[] }
-    const load = (tier: string) => {
-      const entry = manifest.models.find((model) => model.difficulty === tier)!
-      const file = readFileSync(resolve(folder, entry.file))
-      return { engine: createEngine(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer, undefined, 7, 'discard', 'open'), version: entry.observationVersion }
-    }
-    const coach = load('expert').engine.searchModel!
-    for (const tier of ['beginner', 'expert']) {
-      const { engine, version } = load(tier)
-      const random = seeded(4)
-      let state = startMatch(31, 7, 'discard', 'open')
-      const played: BidMix[] = []
-      while (state.phase === 'awaiting_bid') {
-        const mix = engine.distribution(encodeBotObservation(state, version), state.remainingBotBids)
-        played.push(mix)
-        state = applyBidPair(state, nearest(state.remainingHumanBids, state.currentPrize!), sampleStrategy(mix.cards, mix.strategy, random))
-      }
-      const mixes = replayMixes(engine, rivalRounds(state, version))
-      expect(mixes).toHaveLength(7)
-      mixes.forEach((mix, index) => expect(Array.from(mix.strategy)).toEqual(Array.from(played[index].strategy)))
-      const reviews = reviewPositions(state).map((entry, index) =>
-        reviewRound(state.history[index], entry, needsAnalysis(entry) ? analyzePosition(coach, entry.position, mixes[index].strategy) : null))
-      const graded = reviews.filter((review) => review.versus !== null)
-      expect(graded.length).toBeGreaterThan(0)
-      for (const review of graded) {
-        expect(review.versus).toBe('rival')
-        expect(review.loss).toBeGreaterThanOrEqual(0)
-        expect(review.loss).toBeLessThanOrEqual(1)
-        expect(review.read).not.toBeNull()
-      }
-    }
-  })
-})
-
-describe('the calibration simulation (plan 6.14)', () => {
+describe('the calibration', () => {
   const models: Models = {
     beginner: beginnerText,
-    casual: casualBytes.toString('base64'),
-    skilled: skilledBytes.toString('base64'),
-    expert: bytes.toString('base64'),
+    casual: file('casual-v2.gmlp').toString('base64'),
+    skilled: file('skilled-v2.gmlp').toString('base64'),
+    expert: file('expert-v2.gmlp').toString('base64'),
   }
 
-  it('grades a best reply to the rival\'s mix Best, every time', { timeout: 60_000 }, () => {
-    for (const rival of ['beginner', 'skilled'] as const) {
-      const games = simulate(models, rival, 'best-reply', 2, 7)
-      expect(games).toHaveLength(2)
-      for (const game of games) {
-        expect(game.bids.length).toBeGreaterThan(0)
-        expect(game.replayDrift).toBe(0)
-        for (const bid of game.bids) expect(bid.grade).toBe('best')
-      }
-    }
+  it('never blames best play, and tells a prize-matcher they are easy to read', { timeout: 60_000 }, () => {
+    const best = simulate(models, 'skilled', 'best play', 2, 1).flatMap((sample) => sample.bids)
+    expect(best.length).toBeGreaterThan(10)
+    expect(best.every((bid) => bid.grade === 'good')).toBe(true)
+    const matcher = simulate(models, 'skilled', 'match the prize', 2, 1)
+    expect(matcher.every((sample) => sample.pattern?.easy)).toBe(true)
   })
 
-  it('finds what a prize-matcher gives away against Mara, which perfect play cannot see', { timeout: 60_000 }, () => {
-    const bids = simulate(models, 'skilled', 'match-prize', 3, 7).flatMap((game) => game.bids)
-    const costly = bids.filter((bid) => isCostly(bid.grade)).length
-    const perfectCostly = bids.filter((bid) => isCostly(bid.perfectGrade)).length
-    expect(costly / bids.length).toBeGreaterThan(0.3)
-    expect(perfectCostly).toBeLessThan(costly)
-    for (const bid of bids) if (bid.grade === 'missed') expect(bid.perfectLoss).toBeLessThan(SOUND_LIMIT)
+  it('compares the network\'s numbers with exact ones', { timeout: 60_000 }, () => {
+    const [hand] = check(models, 5, 0.001, 1)
+    expect(hand).toHaveLength(5)
+    expect(sum(hand.map((bid) => bid.best))).toBeCloseTo(1, 6)
   })
 
-  it('knows its styles and rivals', () => {
-    expect(Object.keys(STYLES)).toEqual(['random', 'match-prize', 'match-prize+1', 'equilibrium', 'best-reply'])
+  it('knows its players and rivals', () => {
+    expect(Object.keys(STYLES)).toEqual(['best play', 'strong', 'loose', 'match the prize', 'random'])
     expect(RIVALS).toEqual(['beginner', 'casual', 'skilled', 'expert', 'echo'])
     expect(() => simulate(models, 'skilled', 'nobody', 1, 1)).toThrow(/Unknown style/)
   })

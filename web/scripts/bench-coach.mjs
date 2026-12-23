@@ -1,17 +1,12 @@
-// How does the coach grade different kinds of player (plan 6.14)? Simulated players with fixed
-// styles play seeded matches against the shipped rivals, and each match is reviewed as the app
-// reviews it: every bid against the mix the rival actually played, with the loss against perfect
-// play beside it.
+// Can the coach's review be trusted (plan P8.3)?
 //
-//   node scripts/bench-coach.mjs [--rivals beginner,skilled] [--styles random,match-prize] [--games 30] [--seed 1] [--json out.json] [--markdown out.md]
+//   node scripts/bench-coach.mjs [--rivals beginner,skilled] [--styles "best play,random"] [--games 30] [--seed 1] [--markdown out.md]
+//   node scripts/bench-coach.mjs --check 7,8 [--seconds 50] [--seed 1] [--markdown out.md]
 //
-// Prints, per rival and style: the player's score, the share of graded bids with each grade, the
-// share at Mistake level or worse against the rival (a loss of 5% or more, whatever its name), the
-// same two shares on the old perfect-play measure, and how many games had every bid Best. Since plan
-// 6.15 also: the share of graded rounds that were flat (at least two thirds of the hand as good as
-// the best card), the share of Best bids that came in such rounds, and, against the Expert and Echo,
-// what their model made of the player (the read, in how many games, and the median round it dates
-// from). Runs in Node, no browser.
+// The first form reviews matches of players with known ways of bidding, and prints how their bids
+// were graded. The second judges every card of many hands twice, with the network's numbers and
+// with the exact solver's, and prints how many of the bids the network calls an error really are
+// one, how many real ones it finds, and how often it blames best play. Runs in Node, no browser.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -24,9 +19,7 @@ const option = (name, fallback) => {
   const index = args.indexOf(`--${name}`)
   return index >= 0 ? args[index + 1] : fallback
 }
-const games = Number(option('games', '30'))
 const seed = Number(option('seed', '1'))
-const jsonPath = option('json', null)
 const markdownPath = option('markdown', null)
 
 const folder = mkdtempSync(join(tmpdir(), 'gops-coach-'))
@@ -35,8 +28,6 @@ await build({ entryPoints: [resolve(web, 'scripts/coach-sim.ts')], bundle: true,
 const sim = await import(pathToFileURL(outfile).href)
 rmSync(folder, { recursive: true, force: true })
 
-const rivals = option('rivals', 'beginner,casual,skilled,expert').split(',')
-const styles = option('styles', Object.keys(sim.STYLES).join(',')).split(',')
 const file = (name) => readFileSync(resolve(web, 'public/models', name))
 const models = {
   beginner: file('beginner-v2.json').toString('utf8'),
@@ -44,68 +35,43 @@ const models = {
   skilled: file('skilled-v2.gmlp').toString('base64'),
   expert: file('expert-v2.gmlp').toString('base64'),
 }
+const percent = (share, digits = 0) => (Number.isFinite(share) ? `${(share * 100).toFixed(digits)}%` : '–')
 
-const NAMES = { beginner: 'Pip (Beginner)', casual: 'Juno (Casual)', skilled: 'Mara (Skilled)', expert: 'Sable (Expert)', echo: 'Echo (Adaptive)' }
-const GRADES = ['best', 'good', 'inaccuracy', 'missed', 'mistake', 'blunder']
-/** A loss of this much or more is at Mistake level (`GRADE_LIMITS.inaccuracy` in `game/review.ts`). */
-const MISTAKE_LEVEL = 0.05
-const percent = (share) => `${Math.round(share * 100)}%`
-
-const rows = []
-const all = {}
-/** Write what has been played so far, so a run that is cut short still leaves its results. */
-function save() {
-  if (jsonPath) writeFileSync(jsonPath, JSON.stringify({ games, seed, results: all }))
-  if (!markdownPath) return
-  const lines = [
-    `| Rival | Style | Score | Best | Good | Inaccuracy | Missed chance | Mistake | Blunder | Mistake level or worse | All-Best games | Perfect play: Best | Perfect play: mistake level or worse | Perfect play: all-Best games | Flat rounds | Best bids that were in flat rounds | The rival's read of the player |`,
-    `|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|`,
-    ...rows.map((row) => `| ${NAMES[row.rival]} | ${row.style} | ${percent(row.score)} | ${GRADES.map((grade) => percent(row.grades[grade])).join(' | ')} | ${percent(row.costly)} | ${row.allBest} of ${games} | ${percent(row.perfectBest)} | ${percent(row.perfectCostly)} | ${row.perfectAllBest} of ${games} | ${percent(row.flat)} | ${percent(row.flatBest)} | ${row.reads} |`),
-  ]
-  writeFileSync(markdownPath, `${lines.join('\n')}\n`)
+/** Print the table as it grows, and keep the file up to date so that a run cut short leaves its results. */
+const lines = []
+function print(line) {
+  console.log(line)
+  lines.push(line)
+  if (markdownPath) writeFileSync(markdownPath, `${lines.join('\n')}\n`)
 }
-for (const rival of rivals) {
-  for (const style of styles) {
-    const started = performance.now()
-    const samples = sim.simulate(models, rival, style, games, seed)
-    all[`${rival}/${style}`] = samples
-    const bids = samples.flatMap((sample) => sample.bids)
-    const share = (test) => bids.filter(test).length / Math.max(1, bids.length)
-    const best = bids.filter((bid) => bid.grade === 'best')
-    // What the rival's model made of the player: each read's games and the median round it dates from.
-    const reads = samples.filter((sample) => sample.read)
-    const kinds = {}
-    for (const { read } of reads) (kinds[read.kind ?? 'none'] ??= []).push(read.round)
-    const median = (values) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) / 2)]
-    const readText = reads.length === 0
-      ? 'keeps no model'
-      : Object.entries(kinds).sort((a, b) => b[1].length - a[1].length).map(([kind, rounds]) => `${kind} ${rounds.length} of ${reads.length}${kind === 'none' ? '' : ` (median round ${median(rounds)})`}`).join(', ')
-    rows.push({
-      rival,
-      style,
-      score: samples.reduce((sum, sample) => sum + sample.score, 0) / samples.length,
-      bids: bids.length,
-      grades: Object.fromEntries(GRADES.map((grade) => [grade, share((bid) => bid.grade === grade)])),
-      costly: share((bid) => bid.loss >= MISTAKE_LEVEL),
-      allBest: samples.filter((sample) => sample.bids.every((bid) => bid.grade === 'best')).length,
-      perfectBest: share((bid) => bid.perfectGrade === 'best'),
-      perfectCostly: share((bid) => bid.perfectLoss >= MISTAKE_LEVEL),
-      perfectAllBest: samples.filter((sample) => sample.bids.every((bid) => bid.perfectGrade === 'best')).length,
-      flat: share((bid) => bid.flat),
-      flatBest: best.filter((bid) => bid.flat).length / Math.max(1, best.length),
-      reads: readText,
-      drift: Math.max(...samples.map((sample) => sample.replayDrift)),
-      seconds: (performance.now() - started) / 1000,
-    })
-    const row = rows.at(-1)
-    console.log(
-      `${NAMES[rival].padEnd(16)} ${style.padEnd(14)} score ${percent(row.score).padStart(4)}  `
-      + GRADES.map((grade) => `${grade} ${percent(row.grades[grade]).padStart(4)}`).join('  ')
-      + `  | mistake level+ ${percent(row.costly).padStart(4)}  all-Best games ${String(row.allBest).padStart(2)}/${games}`
-      + `  | perfect play: best ${percent(row.perfectBest).padStart(4)}, mistake level+ ${percent(row.perfectCostly).padStart(4)}, all-Best ${String(row.perfectAllBest).padStart(2)}`
-      + `  | flat rounds ${percent(row.flat).padStart(4)}, of the Bests ${percent(row.flatBest).padStart(4)}  | read: ${row.reads}`
-      + `  (${row.seconds.toFixed(0)} s, replay drift ${row.drift.toExponential(1)})`,
-    )
-    save()
+
+if (option('check', null)) {
+  print('| Cards in hand | Positions | Bids | Called an error | Really one (1% or more) | Real errors of 6% or more | Of those found | Best play called an error |')
+  print('|---:|---:|---:|---:|---:|---:|---:|---:|')
+  for (const cards of option('check').split(',').map(Number)) {
+    const positions = sim.check(models, cards, Number(option('seconds', '50')), seed)
+    const bids = positions.flat()
+    const called = bids.filter((bid) => sim.gradeFor(bid.network) !== 'good')
+    const large = bids.filter((bid) => bid.exact >= 0.06)
+    const blamed = positions.reduce((sum, hand) => sum + hand.reduce((share, bid) => share + (sim.gradeFor(bid.network) !== 'good' ? bid.best : 0), 0), 0) / positions.length
+    print(`| ${cards} | ${positions.length} | ${bids.length} | ${called.length} | ${percent(called.filter((bid) => bid.exact >= 0.01).length / called.length, 1)} | ${large.length} | ${percent(large.filter((bid) => sim.gradeFor(bid.network) !== 'good').length / large.length)} | ${percent(blamed, 2)} |`)
+  }
+} else {
+  const NAMES = { beginner: 'Pip', casual: 'Juno', skilled: 'Mara', expert: 'Sable', echo: 'Echo' }
+  const games = Number(option('games', '30'))
+  const GRADES = ['good', 'inaccuracy', 'mistake', 'blunder']
+  // The app doesn't show the missed reads against Sable and Echo; they are here to show why.
+  print('| Rival | Player | Score | Good | Inaccuracy | Mistake | Blunder | Errors per match | Easy to read | Card guessed | Missed reads per match | Of those really better |')
+  print('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
+  for (const rival of option('rivals', 'beginner,casual,skilled,expert').split(',')) {
+    for (const style of option('styles', Object.keys(sim.STYLES).join(',')).split(',')) {
+      const samples = sim.simulate(models, rival, style, games, seed)
+      const bids = samples.flatMap((sample) => sample.bids)
+      const errors = bids.filter((bid) => bid.grade !== 'good').length
+      const patterns = samples.flatMap((sample) => sample.pattern ?? [])
+      const total = (key) => patterns.reduce((sum, pattern) => sum + pattern[key], 0)
+      const reads = samples.flatMap((sample) => sample.reads)
+      print(`| ${NAMES[rival]} | ${style} | ${percent(samples.reduce((sum, sample) => sum + sample.score, 0) / games)} | ${GRADES.map((grade) => percent(bids.filter((bid) => bid.grade === grade).length / bids.length, 1)).join(' | ')} | ${(errors / games).toFixed(1)} | ${percent(patterns.filter((pattern) => pattern.easy).length / patterns.length)} | ${percent(total('guessed') / total('rounds'))} | ${(reads.length / games).toFixed(1)} | ${percent(reads.filter((read) => read.real > 0).length / reads.length)} |`)
+    }
   }
 }

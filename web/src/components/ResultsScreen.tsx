@@ -73,7 +73,7 @@ export function ResultsScreen({ match, difficulty, daily, dailyResult, unlocks, 
         {failed && <LoadError name="Your next match" />}
         {unlocks.length > 0 && <MatchUnlocks unlocks={unlocks} />}
         {dailyResult && <DailyShare result={dailyResult} rivalName={rival.name} link={siteLink(window.location.href)} />}
-        <CoachReview review={review} rivalName={rival.name} />
+        <CoachReview review={review} rivalName={rival.name} adapts={difficulty === 'expert' || difficulty === 'adaptive'} />
         <KeyMoments match={match} labels={labels} rival={rival.name} />
         <ScoreChart match={match} rival={rival.name} />
         <RoundRecap match={match} labels={labels} rival={rival.name} reviews={review.state.status === 'done' ? review.state.reviews : undefined} />

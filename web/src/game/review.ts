@@ -1,47 +1,53 @@
 /**
- * The post-game review (plans 6.1 and 6.14): turns the coach's analysis of each position
- * (`bot/analysis.ts`, run in the worker) into a grade for each of the player's bids and the few
- * worth a look.
+ * The review of a finished match (plan P8.3): turns the coach's analysis of each bid
+ * (`bot/analysis.ts`, run in the worker) into one grade, and into the few numbers that explain it.
  *
- * A bid is graded against the mix the rival actually played in that round. The same bid's loss
- * against perfect play is kept beside it: it separates an outright error from a sound bid that
- * missed a chance this rival was offering.
+ * A bid is only called an error if another card was clearly better in both of the coach's measures:
+ * against perfect play, and against what the rival could be expected to bid from the cards it had
+ * played so far. A sound bid is never an error because of something the player couldn't know, and a
+ * bid that read the rival well is never one because perfect play wouldn't make it.
+ *
+ * Most weak play has few such errors: it loses because the next card is easy to guess, or because it
+ * doesn't guess the rival's. So the review also has `missedReads` and `readPattern`.
  */
-import type { PositionAnalysis, RivalAnalysis } from '../bot/analysis'
+import type { BidAnalysis, PositionAnalysis } from '../bot/analysis'
 import type { SearchPosition } from '../bot/search'
+import { bidLoss, SMALLEST_ERROR } from './bidLoss'
 import { dealOf, replayRound, type MatchState, type Rank, type RoundResult } from './engine'
 import { encodeBotObservation, type ObservationVersion } from './observation'
 import { discardedPoints, matchOutlook } from './table'
 
 /**
- * How a bid compares with the best one. Against the rival's mix a bid is an error (`inaccuracy`,
- * `mistake`, `blunder`) only if it was unsound against perfect play too. A sound bid that still
- * cost a Mistake's worth or more is `missed`, a missed chance against this rival, and one that cost
- * less is `good`. `decided` rounds came after the result was already settled, and `forced` is the
- * last round, where only one card is left; neither is graded.
+ * `decided` rounds came after the match could no longer turn, and `forced` is the last round, where
+ * only one card is left; neither is graded.
  */
-export type Grade = 'best' | 'good' | 'inaccuracy' | 'missed' | 'mistake' | 'blunder' | 'decided' | 'forced'
-
-/** Win chance a bid may give away (expected match score, 0.01 = 1 point) and still get each grade. */
-export const GRADE_LIMITS = { best: 0.005, good: 0.02, inaccuracy: 0.05, mistake: 0.12 } as const
+export type Grade = 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'decided' | 'forced'
 
 /**
- * A bid that gives away less than this against perfect play is sound: whatever it cost against the
- * rival's own mix, it was not an error.
+ * From this much of the chance to win given away, a bid gets each grade. Less is Good.
  */
-export const SOUND_LIMIT = GRADE_LIMITS.good
+export const GRADE_LIMITS = { inaccuracy: SMALLEST_ERROR, mistake: 0.06, blunder: 0.12 } as const
 
 /**
- * A round is flat when at least this share of the hand was as good as the best card (within the
- * Best limit of it): there was little to choose, so a Best there says little (plan 6.15).
+ * A read is worth a mention from round 4, if one card was more likely than not and knowing it gained
+ * enough. In simulated matches the named card then really was better 93% of the time (`coach-v4`).
+ * Sable and Echo change how they bid as they read the player, so their bids aren't read this way.
  */
-export const FLAT_SHARE = 2 / 3
+export const READ_FROM_ROUND = 4
+export const READ_LIMIT = 0.06
+const READ_SHARE = 0.5
+
+/**
+ * The player was easy to read if the evidence says that their cards follow the prizes, and enough of
+ * them could be guessed outright. With fewer than `PATTERN_CARDS` in hand anyone can be guessed.
+ */
+const PATTERN_CARDS = 4
+const EASY_FOLLOWS = 0.9
+const EASY_GUESSED = 0.4
 
 export const GRADE_LABELS: Record<Grade, string> = {
-  best: 'Best',
   good: 'Good',
   inaccuracy: 'Inaccuracy',
-  missed: 'Missed chance',
   mistake: 'Mistake',
   blunder: 'Blunder',
   decided: 'Decided',
@@ -56,18 +62,28 @@ export interface ReviewPosition {
   readonly decided: boolean
 }
 
-/** What the rival was doing in a round, and what that made of the player's bid and of the best reply. */
-export interface RivalRead {
-  /** The rival's likeliest bids here, likeliest first: at most three, each at least 15% of its mix. */
-  readonly likely: ReadonlyArray<{ readonly rank: Rank; readonly share: number }>
-  /** The best reply to the rival's mix. */
-  readonly reply: Rank
-  /** How often the best reply takes the pot against that mix, and how often it ties. */
-  readonly replyTakes: number
-  readonly replyTies: number
-  /** The same for the bid the player made. */
+/** What the coach has to say about an error. */
+export interface BidError {
+  /** The card that was better. */
+  readonly better: Rank
+  /** The chance to win with that card, and with the bid. */
+  readonly from: number
+  readonly to: number
+  /** What the rival could be expected to bid, lowest first: the cards that make up most of it. Empty when it could be almost anything. */
+  readonly expected: readonly Rank[]
+  /** How often the better card and the bid could be expected to take the prize. */
+  readonly betterTakes: number
   readonly bidTakes: number
-  readonly bidTies: number
+}
+
+/** A sound bid where the rival's earlier bids pointed to a better card. */
+export interface MissedRead {
+  readonly card: Rank
+  /** The chance to win with the bid, and with that card, if the rival went on as it had. */
+  readonly from: number
+  readonly to: number
+  /** The card the rival was likely to bid. */
+  readonly expected: Rank
 }
 
 export interface RoundReview {
@@ -76,24 +92,16 @@ export interface RoundReview {
   readonly pot: number
   readonly bid: Rank
   readonly grade: Grade
-  /** What the grade measures: the mix the rival actually played, or perfect play when that mix isn't known. Null for ungraded rounds. */
-  readonly versus: 'rival' | 'perfect' | null
-  /** Win chance the bid gave away on that measure (0 for ungraded rounds). */
+  /** How much of the chance to win the bid gave away: 0 when nothing was better, or for an ungraded round. */
   readonly loss: number
-  /** Win chance the bid gave away against perfect play, and its grade on that measure alone. */
-  readonly perfectLoss: number
-  readonly perfectGrade: Grade
-  /** The bids that did best on the grade's measure, best first (at most three). Empty for ungraded rounds and Best bids. */
-  readonly better: readonly Rank[]
-  /** Where the bid sat against those bids: below them all, above them all, or between. */
-  readonly direction: 'low' | 'high' | 'between' | null
-  /** Against the rival's mix: what the rival was likely to bid and what it meant for the pot. */
-  readonly read: RivalRead | null
-  /** Cards in the hand, and how many of them were as good as the best one: within the Best limit of it on the grade's measure (0 for ungraded rounds). */
-  readonly options: number
-  readonly fine: number
-  /** Most of the hand was fine (`FLAT_SHARE`), so the round offered little choice. */
-  readonly flat: boolean
+  /** Only for an inaccuracy, a mistake or a blunder. */
+  readonly error: BidError | null
+  /** Only for a Good bid. */
+  readonly missed: MissedRead | null
+  /** Whether the bid was the card to expect from the bids before it; null when that says nothing: in round 1, near the end and for an ungraded round. */
+  readonly guessed: boolean | null
+  /** How sure it was after this bid that the player's cards follow the prizes; null for an ungraded round. */
+  readonly follows: number | null
 }
 
 /** The position the player faced, the way the search sees it (with the prize order in an open-hand game, plan 6.7). */
@@ -124,8 +132,7 @@ export function reviewPositions(match: MatchState): ReviewPosition[] {
 }
 
 /**
- * Every round played as the bot saw it, for replaying the match through its engine: the coach reads
- * the rival's mix this way (`replayMixes`), and a resumed match brings the Expert or Echo up to date
+ * Every round played as the bot saw it, to bring Sable or Echo up to date with a resumed match
  * (`followRounds`). `version` is the observation version the bot's model reads.
  */
 export function rivalRounds(match: MatchState, version: ObservationVersion): { observation: number[]; legalRanks: Rank[] }[] {
@@ -143,24 +150,10 @@ export function needsAnalysis(position: ReviewPosition): boolean {
   return !position.decided && position.position.own.length > 1
 }
 
-/**
- * The grade for a loss. With `perfectLoss` the loss is against the rival's mix, and a bid that was
- * sound against perfect play is never an error: up to an Inaccuracy's worth it is Good, and beyond
- * that a missed chance.
- */
-export function gradeFor(loss: number, perfectLoss?: number): Grade {
-  const sound = perfectLoss !== undefined && perfectLoss < SOUND_LIMIT
-  if (loss < GRADE_LIMITS.best) return 'best'
-  if (loss < GRADE_LIMITS.good) return 'good'
-  if (loss < GRADE_LIMITS.inaccuracy) return sound ? 'good' : 'inaccuracy'
-  if (sound) return 'missed'
-  if (loss < GRADE_LIMITS.mistake) return 'mistake'
-  return 'blunder'
-}
-
-/** Whether a grade is at Mistake level or worse: the bid cost at least `GRADE_LIMITS.inaccuracy`, whatever it is called. */
-export function isCostly(grade: Grade): boolean {
-  return grade === 'missed' || grade === 'mistake' || grade === 'blunder'
+export function gradeFor(loss: number): Grade {
+  if (loss < GRADE_LIMITS.inaccuracy) return 'good'
+  if (loss < GRADE_LIMITS.mistake) return 'inaccuracy'
+  return loss < GRADE_LIMITS.blunder ? 'mistake' : 'blunder'
 }
 
 /** Best play's bids worth naming: those it plays at least 10% of the time, likeliest first, at most three. */
@@ -172,140 +165,95 @@ export function suggestedBids(analysis: PositionAnalysis, limit = 3): { rank: Ra
   return [...options].sort((a, b) => b.share - a.share || a.rank - b.rank).slice(0, 1)
 }
 
-/** The replies that do best against the rival's mix: the top one and any within a Best bid's margin of it, best first. */
-export function bestReplies(rival: RivalAnalysis, cards: readonly Rank[], limit = 3): Rank[] {
-  const top = Math.max(...rival.bidValues)
-  return cards
-    .map((rank, index) => ({ rank, value: rival.bidValues[index] }))
-    .filter((option) => top - option.value < GRADE_LIMITS.best)
-    .sort((a, b) => b.value - a.value || a.rank - b.rank)
-    .slice(0, limit)
-    .map((option) => option.rank)
-}
-
-/** How often `bid` takes the pot against the rival's mix, and how often it ties. */
-function potOdds(rival: RivalAnalysis, bid: Rank): { takes: number; ties: number } {
-  let takes = 0
-  let ties = 0
-  rival.cards.forEach((card, index) => {
-    if (card < bid) takes += rival.mix[index]
-    else if (card === bid) ties += rival.mix[index]
-  })
-  return { takes, ties }
-}
-
-function readRival(rival: RivalAnalysis, bid: Rank, reply: Rank): RivalRead {
-  const likely = rival.cards
-    .map((rank, index) => ({ rank, share: rival.mix[index] }))
-    .filter((option) => option.share >= 0.15)
-    .sort((a, b) => b.share - a.share || a.rank - b.rank)
-    .slice(0, 3)
-  const replyOdds = potOdds(rival, reply)
-  const bidOdds = potOdds(rival, bid)
-  return { likely, reply, replyTakes: replyOdds.takes, replyTies: replyOdds.ties, bidTakes: bidOdds.takes, bidTies: bidOdds.ties }
-}
-
-/** How much choice a round offered: the cards within the Best limit of the best one, out of the hand. */
-function choiceOf(bidValues: readonly number[]): { fine: number; flat: boolean } {
-  const top = Math.max(...bidValues)
-  const fine = bidValues.filter((value) => top - value < GRADE_LIMITS.best).length
-  return { fine, flat: fine >= FLAT_SHARE * bidValues.length - 1e-9 }
-}
-
-/** Where a bid sits against the named bids: below them all, above them all, or between. */
-function directionOf(bid: Rank, named: readonly Rank[]): RoundReview['direction'] {
-  if (named.length === 0) return null
-  return bid < Math.min(...named) ? 'low' : bid > Math.max(...named) ? 'high' : 'between'
-}
-
-/**
- * Grade one played round. `analysis` is required unless the round is decided or forced. When it
- * carries the rival's mix the bid is graded against that mix; otherwise against perfect play.
- */
-export function reviewRound(result: RoundResult, position: ReviewPosition, analysis: PositionAnalysis | null): RoundReview {
-  const base = { round: result.round, prize: result.prize, pot: result.potValue, bid: result.humanBid, options: position.position.own.length }
-  const ungraded = { versus: null, loss: 0, perfectLoss: 0, better: [], direction: null, read: null, fine: 0, flat: false } as const
-  if (position.position.own.length === 1) return { ...base, grade: 'forced', perfectGrade: 'forced', ...ungraded }
-  if (position.decided) return { ...base, grade: 'decided', perfectGrade: 'decided', ...ungraded }
-  if (!analysis) throw new Error(`Round ${result.round} has no analysis.`)
-  const index = analysis.cards.indexOf(result.humanBid)
-  if (index === -1) throw new Error(`The analysis of round ${result.round} does not include the bid.`)
-  const perfectLoss = Math.max(0, Math.max(...analysis.bidValues) - analysis.bidValues[index])
-  const perfectGrade = gradeFor(perfectLoss)
-  const rival = analysis.rival
-  if (!rival) {
-    // Name a direction only when the bid really missed; a good bid outside the named few is just another fine option.
-    const missed = perfectGrade !== 'best' && perfectGrade !== 'good'
-    const support = analysis.cards.filter((_, i) => analysis.best[i] >= 0.05)
-    return {
-      ...base,
-      grade: perfectGrade,
-      perfectGrade,
-      versus: 'perfect',
-      loss: perfectLoss,
-      perfectLoss,
-      better: perfectGrade === 'best' ? [] : suggestedBids(analysis).map((option) => option.rank),
-      direction: missed ? directionOf(result.humanBid, support) : null,
-      read: null,
-      ...choiceOf(analysis.bidValues),
-    }
+/** The rival's likely bids: the likeliest cards that together make up 60% of its mix, if four or fewer do. */
+function likelyBids(analysis: BidAnalysis): Rank[] {
+  const options = analysis.rivalCards.map((rank, index) => ({ rank, share: analysis.rivalMix[index] })).sort((a, b) => b.share - a.share)
+  const named: Rank[] = []
+  let total = 0
+  for (const { rank, share } of options) {
+    if (total >= 0.6) break
+    named.push(rank)
+    total += share
   }
-  const loss = Math.max(0, Math.max(...rival.bidValues) - rival.bidValues[index])
-  const grade = gradeFor(loss, perfectLoss)
-  const replies = bestReplies(rival, analysis.cards)
-  const fine = grade === 'best' || grade === 'good'
+  return named.length <= 4 ? named.sort((a, b) => a - b) : []
+}
+
+function takes(analysis: BidAnalysis, card: Rank): number {
+  return analysis.rivalCards.reduce((sum, rank, index) => sum + (rank < card ? analysis.rivalMix[index] : 0), 0)
+}
+
+/** Grade one round. `analysis` is required unless the round is decided or forced. */
+export function reviewRound(result: RoundResult, position: ReviewPosition, analysis: BidAnalysis | null): RoundReview {
+  const base = { round: result.round, prize: result.prize, pot: result.potValue, bid: result.humanBid }
+  const ungraded = { loss: 0, error: null, missed: null, guessed: null, follows: null }
+  if (position.position.own.length === 1) return { ...base, grade: 'forced', ...ungraded }
+  if (position.decided) return { ...base, grade: 'decided', ...ungraded }
+  if (!analysis) throw new Error(`Round ${result.round} has no analysis.`)
+  const { perfect, expected, better } = analysis
+  // The kinder of the two measures decides, and its numbers are the ones shown.
+  const measure = perfect.better - perfect.bid < expected.better - expected.bid ? perfect : expected
+  const loss = bidLoss(analysis)
+  const grade = gradeFor(loss)
+  const likely = likelyBids(analysis)
+  const share = Math.max(...analysis.rivalMix)
+  const read = grade === 'good' && result.round >= READ_FROM_ROUND && share >= READ_SHARE && analysis.replyChance - expected.bid >= READ_LIMIT
   return {
     ...base,
     grade,
-    perfectGrade,
-    versus: 'rival',
     loss,
-    perfectLoss,
-    better: grade === 'best' ? [] : replies,
-    direction: fine ? null : directionOf(result.humanBid, replies),
-    read: readRival(rival, result.humanBid, replies[0]),
-    ...choiceOf(rival.bidValues),
+    error: grade === 'good' ? null : {
+      better,
+      from: measure.better,
+      to: measure.bid,
+      expected: likely,
+      betterTakes: takes(analysis, better),
+      bidTakes: takes(analysis, result.humanBid),
+    },
+    missed: read ? { card: analysis.reply, from: expected.bid, to: analysis.replyChance, expected: analysis.rivalCards[analysis.rivalMix.indexOf(share)] } : null,
+    guessed: result.round === 1 || position.position.own.length < PATTERN_CARDS ? null : analysis.guess === result.humanBid,
+    follows: analysis.follows,
   }
 }
 
-/**
- * A Best in a flat round: the bid was one of the many cards that were as good as each other. The
- * headline counts leave these out, so they count only rounds with a real choice. A bid that missed
- * in a flat round keeps its grade: it was one of the few cards that weren't fine.
- */
-export function isFlatBest(review: RoundReview): boolean {
-  return review.flat && review.grade === 'best'
-}
-
-/** The costliest bids, worst first: at most `count`, and only errors and missed chances. */
-export function costliestBids(reviews: readonly RoundReview[], count = 3): RoundReview[] {
+/** The bids that weren't good, the costliest first. */
+export function bidErrors(reviews: readonly RoundReview[]): (RoundReview & { readonly error: BidError })[] {
   return reviews
-    .filter((review) => review.grade === 'inaccuracy' || isCostly(review.grade))
+    .filter((review): review is RoundReview & { readonly error: BidError } => review.error !== null)
     .sort((a, b) => b.loss - a.loss || a.round - b.round)
-    .slice(0, count)
 }
 
-const NO_GRADES: Record<Grade, number> = { best: 0, good: 0, inaccuracy: 0, missed: 0, mistake: 0, blunder: 0, decided: 0, forced: 0 }
+/** The reads that would have gained the most, in the order of the match. */
+export function missedReads(reviews: readonly RoundReview[], limit = 3): (RoundReview & { readonly missed: MissedRead })[] {
+  return reviews
+    .filter((review): review is RoundReview & { readonly missed: MissedRead } => review.missed !== null)
+    .sort((a, b) => (b.missed.to - b.missed.from) - (a.missed.to - a.missed.from) || a.round - b.round)
+    .slice(0, limit)
+    .sort((a, b) => a.round - b.round)
+}
+
+/** How often the player's card was the one to expect. */
+export interface Pattern {
+  readonly guessed: number
+  readonly rounds: number
+  readonly easy: boolean
+  /** Bids within one of the prize, of all the graded ones. */
+  readonly nearPrize: number
+  readonly bids: number
+}
+
+/** Null when there were too few bids to tell. */
+export function readPattern(reviews: readonly RoundReview[]): Pattern | null {
+  const graded = reviews.filter((review) => review.grade !== 'forced' && review.grade !== 'decided')
+  const judged = graded.filter((review) => review.guessed !== null)
+  if (judged.length < 4) return null
+  const guessed = judged.filter((review) => review.guessed).length
+  const easy = (graded.at(-1)?.follows ?? 0) >= EASY_FOLLOWS && guessed >= EASY_GUESSED * judged.length
+  return { guessed, rounds: judged.length, easy, nearPrize: graded.filter((review) => Math.abs(review.bid - review.prize) <= 1).length, bids: graded.length }
+}
 
 /** How many bids got each grade. */
 export function gradeCounts(reviews: readonly RoundReview[]): Record<Grade, number> {
-  const counts = { ...NO_GRADES }
+  const counts: Record<Grade, number> = { good: 0, inaccuracy: 0, mistake: 0, blunder: 0, decided: 0, forced: 0 }
   for (const review of reviews) counts[review.grade] += 1
-  return counts
-}
-
-/**
- * The headline counts: each grade over the rounds with a real choice, and the Bests in flat rounds
- * (`isFlatBest`) counted apart.
- */
-export function choiceCounts(reviews: readonly RoundReview[]): { counts: Record<Grade, number>; flat: number } {
-  const real = reviews.filter((review) => !isFlatBest(review))
-  return { counts: gradeCounts(real), flat: reviews.length - real.length }
-}
-
-/** The same count on the perfect-play measure alone. */
-export function perfectGradeCounts(reviews: readonly RoundReview[]): Record<Grade, number> {
-  const counts = { ...NO_GRADES }
-  for (const review of reviews) counts[review.perfectGrade] += 1
   return counts
 }

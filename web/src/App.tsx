@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { PositionAnalysis } from './bot/analysis'
 import { loadManifest, modelFor, modelsFolder } from './bot/catalogue'
 import { BotClient } from './bot/client'
-import type { BotEngine, ModelEntry, RivalReplay } from './bot/types'
+import type { BotEngine, ModelEntry } from './bot/types'
 import { CardLabelContext } from './components/cardLabels'
-import { useMatchReview } from './components/useMatchReview'
+import { useMatchReview, type Coach } from './components/useMatchReview'
 import { useReveal } from './components/useReveal'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { FriendInvite } from './components/FriendInvite'
@@ -20,7 +19,7 @@ import { coachTip } from './game/coach'
 import { dealtRules, isStandard, rulesOf, type Deal } from './game/deal'
 import { Crest } from './components/Crest'
 import { personaFor } from './game/personas'
-import { playerBids, type PlayerBid } from './game/habits'
+import { playerBids } from './game/habits'
 import { type AchievementStatus } from './game/achievements'
 import { friendSummary } from './game/friends'
 import { applyBidPair, createSeed, rankLabel, startMatch, type Difficulty, type MatchState, type Rank } from './game/engine'
@@ -55,7 +54,6 @@ import { discardedPoints, matchOutlook } from './game/table'
 import { dailyKey, dailyResultOf } from './game/daily'
 import { parseChallenge, type Challenge } from './game/challenge'
 import { playerPosition, rivalRounds, suggestedBids } from './game/review'
-import type { SearchPosition } from './bot/search'
 import { parseFriendLink, takeLocalSeat, type FriendLink, type TakeSeat } from './net/localRoom'
 import { parseRoomLink, relayUrl, roomUrl, takeOnlineSeat } from './net/onlineRoom'
 import { cleanName, STANDARD_RULES, type MatchRules, type Seat } from './net/protocol'
@@ -173,43 +171,24 @@ export function App() {
   /** The section the home screen opens on: the picker after "Change difficulty", or the friend section after a room. */
   const scrollTargetRef = useRef<'rival' | 'friend' | null>(null)
   const revealing = reveal !== null
-  /** What Echo had learned when the current match began; the coach replays Echo's bids from it (plan 6.14). */
-  const lessonRef = useRef<PlayerBid[]>([])
   const review = useMatchReview(screen === 'results' ? match : null, {
-    analyze: (position, rivalMix) => coachAnalysis(position, match ? rulesOf(match) : STANDARD_RULES, rivalMix),
-    rivalReplay,
+    review: (...bid) => reviewBid(match ? rulesOf(match) : STANDARD_RULES, ...bid),
   })
   const label = (rank: Rank) => rankLabel(rank, settings.cardLabels)
   const withLabels = (node: ReactNode) => <CardLabelContext value={settings.cardLabels}>{node}</CardLabelContext>
 
-  /**
-   * The coach reads positions with the Expert's search network for the deal's length, tie rule and
-   * prize order, loaded next to whichever tier is playing. With `rivalMix` (the rival's chance of each of
-   * its cards) the bids are also valued against what the rival actually played.
-   */
-  async function coachAnalysis(position: SearchPosition, played: MatchRules, rivalMix?: readonly number[]): Promise<PositionAnalysis> {
+  /** The coach works with the Expert's file for the deal's rules, loaded next to whichever rival is playing. */
+  async function coachModel(played: MatchRules) {
     const base = modelsBase(played)
     const manifest = await loadManifest(`${base}manifest.json`)
     const entry = manifest.models.find((item) => item.difficulty === 'expert')
     if (!entry || (entry.engine !== 'search' && entry.engine !== 'exploit')) throw new Error('The coach is not available with these models.')
-    return botRef.current.analyze(`${base}${entry.file}`, entry.sha256, position, engineRules(played), rivalMix)
+    return { url: `${base}${entry.file}`, sha256: entry.sha256, rules: engineRules(played) }
   }
 
-  /**
-   * The rival's side of a finished match (plans 6.14 and 6.15): the worker replays the rounds through
-   * an engine of the rival's that has seen no match, for the mix it played in each round and, from
-   * the Expert and Echo, what their model of the player held. Echo starts from what it had learned
-   * when the match began.
-   */
-  async function rivalReplay(played: MatchState): Promise<RivalReplay> {
-    if (!modelEntry || !isObservationVersion(modelEntry.observationVersion)) throw new Error('The rival\'s model is not loaded.')
-    const adaptive = modelEntry.engine === 'adaptive'
-    return botRef.current.mixes(
-      `${modelsBase(rulesOf(played))}${modelEntry.file}`,
-      modelEntry.sha256,
-      rivalRounds(played, modelEntry.observationVersion),
-      { rules: engineRules(rulesOf(played)), ...(adaptive ? { variant: 'adaptive' as const, lesson: lessonRef.current } : {}) },
-    )
+  async function reviewBid(played: MatchRules, ...[position, bid, rivalBid, evidence]: Parameters<Coach['review']>) {
+    const model = await coachModel(played)
+    return botRef.current.review(model.url, model.sha256, { position, bid, rivalBid, evidence }, model.rules)
   }
 
   async function requestHint() {
@@ -218,7 +197,8 @@ export function App() {
     const id = matchNumber
     setHint({ match: id, round, status: 'loading', options: [] })
     try {
-      const analysis = await coachAnalysis(playerPosition(match), rulesOf(match))
+      const model = await coachModel(rulesOf(match))
+      const analysis = await botRef.current.analyze(model.url, model.sha256, playerPosition(match), model.rules)
       setHint((current) => (current?.match === id && current.round === round ? { ...current, status: 'ready', options: suggestedBids(analysis) } : current))
     } catch {
       setHint((current) => (current?.match === id && current.round === round ? { ...current, status: 'error' } : current))
@@ -314,9 +294,8 @@ export function App() {
       }
       await bot.initialize(`${base}${entry.file}`, entry.sha256, variant, engineRules(dealt))
       if (resigning) resignSavedMatch(resigning)
-      // Echo starts every match from every full game saved so far, including a match just forfeited.
-      lessonRef.current = variant === 'adaptive' ? playerBids(fullGames(loadPlayerData().matches)) : []
-      if (variant === 'adaptive') await bot.learn(lessonRef.current)
+      // Echo starts every match from every full game saved so far, including a match just resigned.
+      if (variant === 'adaptive') await bot.learn(playerBids(fullGames(loadPlayerData().matches)))
       // The Expert and Echo read the player as a match goes: a resumed match picks that reading up again.
       if (resume) await bot.follow(rivalRounds(resume.state, entry.observationVersion))
       setModelEntry(entry)
@@ -544,7 +523,7 @@ export function App() {
 
   if (screen === 'friend' && friendTable) {
     return withLabels(
-      <FriendMatch link={friendTable.link} takeSeat={friendTable.takeSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} analyze={coachAnalysis} onFinished={friendTable.link.room ? recordFriendResult : undefined} />,
+      <FriendMatch link={friendTable.link} takeSeat={friendTable.takeSeat} settings={settings} onSettingsChange={updateSettings} onRulesClosed={rulesSeen} onExit={leaveFriend} reviewBid={reviewBid} onFinished={friendTable.link.room ? recordFriendResult : undefined} />,
     )
   }
 
